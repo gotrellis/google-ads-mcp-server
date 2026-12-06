@@ -272,6 +272,16 @@ class BuildOperationsTests(unittest.TestCase):
         )
         self.assertTrue(type(campaign).pb(campaign).HasField("maximize_conversions"))
 
+    def test_budget_name_is_unique_per_launch(self):
+        first = build_operations(_client(), "1234567890", _tree())[0][
+            0
+        ].campaign_budget_operation.create.name
+        second = build_operations(_client(), "1234567890", _tree())[0][
+            0
+        ].campaign_budget_operation.create.name
+        self.assertTrue(first.startswith("Shoes - Search budget"))
+        self.assertNotEqual(first, second)
+
     def test_enabled_only_when_asked_and_partners_network(self):
         tree = _tree()
         tree["campaign"].update(status="ENABLED", network="SEARCH_AND_PARTNERS")
@@ -499,6 +509,28 @@ class CallTests(unittest.TestCase):
         result = _result(tree_tool.call(client, {**_tree(), "validate_only": False}))
         self.assertEqual(result["status"], "unknown")
         service.mutate.assert_called_once()
+
+    def test_server_side_failures_after_send_are_unknown(self):
+        from google.api_core.exceptions import Cancelled, InternalServerError, Unknown
+
+        for error in (InternalServerError("boom"), Unknown("?"), Cancelled("x")):
+            with self.subTest(type(error).__name__):
+                client, service, _ = _call_client(error=error)
+                result = _result(
+                    tree_tool.call(client, {**_tree(), "validate_only": False})
+                )
+                self.assertEqual(result["status"], "unknown")
+                service.mutate.assert_called_once()
+
+    def test_an_unreadable_success_is_still_created(self):
+        broken = mock.MagicMock()
+        type(broken).pb = mock.MagicMock(
+            side_effect=TypeError("unexpected response shape")
+        )
+        client, _, _ = _call_client(responses=[broken])
+        result = _result(tree_tool.call(client, {**_tree(), "validate_only": False}))
+        self.assertEqual(result["status"], "created")
+        self.assertTrue(all(entry["id"] == "" for entry in result["created"]))
 
     def test_no_answer_on_a_dry_run_is_an_error(self):
         from google.api_core.exceptions import DeadlineExceeded

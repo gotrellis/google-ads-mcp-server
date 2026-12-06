@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from collections import Counter
 from typing import Any
 
@@ -543,7 +544,9 @@ def _add_campaign(builder: _Builder, spec: dict[str, Any]) -> str:
     budget.resource_name = builder.service.campaign_budget_path(
         builder.customer_id, builder.temp_id()
     )
-    budget.name = f"{str(spec['name']).strip()} budget"
+    # Budget names are unique per account, and a removed campaign's budget is not removed with it,
+    # so relaunching a former name would collide on a name the user never chose.
+    budget.name = f"{str(spec['name']).strip()} budget {uuid.uuid4().hex[:8]}"
     budget.amount_micros = int(spec["daily_budget_micros"])
     budget.delivery_method = builder.enums.BudgetDeliveryMethodEnum.STANDARD
     budget.explicitly_shared = False
@@ -699,6 +702,9 @@ _NO_ANSWER = (
     api_exceptions.DeadlineExceeded,
     api_exceptions.ServiceUnavailable,
     api_exceptions.Aborted,
+    api_exceptions.InternalServerError,
+    api_exceptions.Unknown,
+    api_exceptions.Cancelled,
 )
 
 _KINDS = {
@@ -750,23 +756,38 @@ def _located(exc: GoogleAdsException, paths: list[str]) -> list[dict[str, str]] 
 
 
 def _created(responses: Any, paths: list[str]) -> list[dict[str, str]]:
+    """Each entity's new id. Google has already applied the tree here, so this never raises:
+    an answer it cannot read still reports the tree as created, with the ids left blank."""
+    try:
+        responses = list(responses)
+    except TypeError:
+        responses = []
     created: list[dict[str, str]] = []
-    for path, response in zip(paths, responses, strict=False):
-        field = type(response).pb(response).WhichOneof("response")
-        resource_name = (
-            getattr(getattr(response, field), "resource_name", "") if field else ""
-        )
+    for index, path in enumerate(paths):
+        resource_name = ""
+        try:
+            response = responses[index]
+            field = type(response).pb(response).WhichOneof("response")
+            resource_name = (
+                str(getattr(getattr(response, field), "resource_name", "") or "")
+                if field
+                else ""
+            )
+        except Exception:
+            logger.warning(
+                "create_search_campaign_tree: could not read the id for %s",
+                path,
+                exc_info=True,
+            )
         entity_id = (
-            str(resource_name).rsplit("/", 1)[-1].split("~")[-1]
-            if resource_name
-            else ""
+            resource_name.rsplit("/", 1)[-1].split("~")[-1] if resource_name else ""
         )
         created.append(
             {
                 "path": path,
                 "kind": kind_of(path),
                 "id": entity_id,
-                "resource_name": str(resource_name),
+                "resource_name": resource_name,
             }
         )
     return created
