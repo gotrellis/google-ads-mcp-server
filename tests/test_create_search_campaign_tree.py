@@ -6,13 +6,15 @@ Run with: ``uv run python -m unittest discover -s tests``
 from __future__ import annotations
 
 import copy
+import json
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-from google_ads_mcp.tools import create_search_campaign_tree as tree_tool
 from google.ads.googleads.client import GoogleAdsClient
 from google.auth.credentials import AnonymousCredentials
 
+from google_ads_mcp.tools import create_search_campaign_tree as tree_tool
 from google_ads_mcp.tools.create_search_campaign_tree import (
     build_operations,
     validate_tree,
@@ -290,8 +292,7 @@ class BuildOperationsTests(unittest.TestCase):
         self.assertEqual(ad_group.cpc_bid_micros, 1_500_000)
         self.assertEqual(ad.status.name, "ENABLED")
         self.assertEqual(
-            [h.text for h in ad.ad.responsive_search_ad.headlines][0],
-            "Fast running shoes",
+            ad.ad.responsive_search_ad.headlines[0].text, "Fast running shoes"
         )
         self.assertEqual(list(ad.ad.final_urls), ["https://example.com/shoes"])
         self.assertEqual(keyword.keyword.text, "running shoes")
@@ -361,6 +362,178 @@ class BuildOperationsTests(unittest.TestCase):
             if getattr(op, kind).create.resource_name
         ]
         self.assertEqual(len(names), len(set(names)))
+
+
+def _call_client(*, responses=None, error=None):
+    client = mock.MagicMock()
+    service = mock.MagicMock()
+    service.campaign_budget_path.side_effect = lambda c, i: (
+        f"customers/{c}/campaignBudgets/{i}"
+    )
+    service.campaign_path.side_effect = lambda c, i: f"customers/{c}/campaigns/{i}"
+    service.ad_group_path.side_effect = lambda c, i: f"customers/{c}/adGroups/{i}"
+    client.get_service.return_value = service
+    request = mock.MagicMock(name="MutateGoogleAdsRequest")
+    client.get_type.side_effect = lambda name: (
+        request if name == "MutateGoogleAdsRequest" else mock.MagicMock(name=name)
+    )
+    if error is not None:
+        service.mutate.side_effect = error
+    else:
+        service.mutate.return_value = SimpleNamespace(
+            mutate_operation_responses=responses or []
+        )
+    return client, service, request
+
+
+def _response(kind, resource_name):
+    response = mock.MagicMock()
+    type(response).pb = mock.MagicMock(
+        return_value=SimpleNamespace(WhichOneof=lambda _f: kind)
+    )
+    getattr(response, kind).resource_name = resource_name
+    return response
+
+
+def _google_error(index, message="Too short.", field="mutate_operations"):
+    from google.ads.googleads.errors import GoogleAdsException
+
+    element = SimpleNamespace(field_name=field, index=index)
+    error = SimpleNamespace(
+        message=message,
+        location=SimpleNamespace(field_path_elements=[element]),
+        error_code=None,
+    )
+    exc = GoogleAdsException.__new__(GoogleAdsException)
+    exc.failure = SimpleNamespace(errors=[error])
+    exc.request_id = "req-1"
+    exc.error = None
+    exc.call = None
+    return exc
+
+
+def _result(content):
+    return json.loads(content[0].text)
+
+
+class CallTests(unittest.TestCase):
+    def test_validate_only_by_default_and_single_atomic_request(self):
+        client, service, request = _call_client()
+        result = _result(tree_tool.call(client, _tree()))
+        self.assertTrue(request.validate_only)
+        self.assertFalse(request.partial_failure)
+        self.assertEqual(request.customer_id, "1234567890")
+        service.mutate.assert_called_once()
+        self.assertIsNone(service.mutate.call_args.kwargs["retry"])
+        self.assertEqual(result["status"], "valid")
+        self.assertTrue(result["validate_only"])
+        self.assertEqual(
+            result["entities"][1], {"path": "campaign", "kind": "campaign"}
+        )
+        self.assertEqual(
+            result["entities"][-1],
+            {"path": "ad_groups[0].keywords[0]", "kind": "keyword"},
+        )
+
+    def test_local_problems_never_call_google(self):
+        client, service, _ = _call_client()
+        tree = _tree()
+        del tree["campaign"]["contains_eu_political_advertising"]
+        result = _result(tree_tool.call(client, tree))
+        self.assertEqual(result["status"], "invalid")
+        self.assertEqual(
+            result["invalid"][0]["path"], "campaign.contains_eu_political_advertising"
+        )
+        service.mutate.assert_not_called()
+
+    def test_google_refusal_maps_operation_index_to_path(self):
+        client, _service, _ = _call_client(
+            error=_google_error(6, "Headline is too long.")
+        )
+        result = _result(tree_tool.call(client, _tree()))
+        self.assertEqual(result["status"], "invalid")
+        self.assertEqual(
+            result["invalid"],
+            [{"path": "ad_groups[0].ads[0]", "reason": "Headline is too long."}],
+        )
+
+    def test_executed_tree_reports_created_ids(self):
+        responses = [
+            _response(
+                "campaign_budget_result", "customers/1234567890/campaignBudgets/101"
+            ),
+            _response("campaign_result", "customers/1234567890/campaigns/202"),
+            _response(
+                "campaign_criterion_result",
+                "customers/1234567890/campaignCriteria/202~2840",
+            ),
+            _response(
+                "campaign_criterion_result",
+                "customers/1234567890/campaignCriteria/202~1000",
+            ),
+            _response(
+                "campaign_criterion_result",
+                "customers/1234567890/campaignCriteria/202~9",
+            ),
+            _response("ad_group_result", "customers/1234567890/adGroups/303"),
+            _response("ad_group_ad_result", "customers/1234567890/adGroupAds/303~404"),
+            _response(
+                "ad_group_criterion_result",
+                "customers/1234567890/adGroupCriteria/303~505",
+            ),
+        ]
+        client, _, request = _call_client(responses=responses)
+        result = _result(tree_tool.call(client, {**_tree(), "validate_only": False}))
+        self.assertFalse(request.validate_only)
+        self.assertEqual(result["status"], "created")
+        created = {entry["path"]: entry for entry in result["created"]}
+        self.assertEqual(created["campaign"]["id"], "202")
+        self.assertEqual(created["ad_groups[0]"]["id"], "303")
+        self.assertEqual(created["ad_groups[0].ads[0]"]["id"], "404")
+        self.assertEqual(created["ad_groups[0].keywords[0]"]["id"], "505")
+
+    def test_no_answer_after_send_is_unknown_and_not_retried(self):
+        from google.api_core.exceptions import DeadlineExceeded
+
+        client, service, _ = _call_client(error=DeadlineExceeded("timed out"))
+        result = _result(tree_tool.call(client, {**_tree(), "validate_only": False}))
+        self.assertEqual(result["status"], "unknown")
+        service.mutate.assert_called_once()
+
+    def test_no_answer_on_a_dry_run_is_an_error(self):
+        from google.api_core.exceptions import DeadlineExceeded
+
+        client, _, _ = _call_client(error=DeadlineExceeded("timed out"))
+        with self.assertRaises(RuntimeError):
+            tree_tool.call(client, _tree())
+
+    def test_unlocated_google_error_raises(self):
+        client, _, _ = _call_client(
+            error=_google_error(0, "Not authorized.", field="customer_id")
+        )
+        with self.assertRaisesRegex(RuntimeError, "Not authorized"):
+            tree_tool.call(client, _tree())
+
+    def test_kind_of_every_path(self):
+        expected = {
+            "campaign": "campaign",
+            "campaign.budget": "campaign_budget",
+            "campaign.locations[0]": "location",
+            "campaign.languages[1]": "language",
+            "campaign.negative_keywords[0]": "negative_keyword",
+            "ad_groups[2]": "ad_group",
+            "ad_groups[0].ads[0]": "ad",
+            "ad_groups[0].keywords[3]": "keyword",
+            "ad_groups[0].negative_keywords[0]": "negative_keyword",
+            "ads[0]": "ad",
+            "keywords[0]": "keyword",
+        }
+        self.assertEqual({path: tree_tool.kind_of(path) for path in expected}, expected)
+
+    def test_registered_on_the_server(self):
+        from google_ads_mcp import server
+
+        self.assertIn(tree_tool, server.TOOL_MODULES)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ from .tools import (
     add_negative_keyword,
     apply_campaign_label,
     create_label,
+    create_search_campaign_tree,
     gaql_search,
     list_customers,
     remove_campaign_label,
@@ -78,6 +79,8 @@ TOOL_MODULES = [
     update_ad_group_criterion,
     add_negative_keyword,
     remove_negative_keyword,
+    # Writes — creation
+    create_search_campaign_tree,
 ]
 
 

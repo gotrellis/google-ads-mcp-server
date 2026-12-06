@@ -17,12 +17,19 @@ with one entry per refused entity path — because the caller stages from them. 
 
 from __future__ import annotations
 
+import json
+import logging
 from collections import Counter
 from typing import Any
 
-from mcp.types import Tool
+from google.ads.googleads.errors import GoogleAdsException
+from google.api_core import exceptions as api_exceptions
+from mcp.types import TextContent, Tool
 
+from ._errors import google_ads_error_message
 from ._limits import max_budget_micros, max_cpc_bid_micros
+
+logger = logging.getLogger(__name__)
 
 NAME = "create_search_campaign_tree"
 
@@ -683,3 +690,136 @@ def build_operations(
             )
         _add_ad_groups(builder, campaign, tree.get("ad_groups") or [])
     return builder.operations, builder.paths
+
+
+# ── Sending ─────────────────────────────────────────────────────────────────────────────────
+
+#: A request that may have reached Google and got no answer. Retrying one could create the tree twice.
+_NO_ANSWER = (
+    api_exceptions.DeadlineExceeded,
+    api_exceptions.ServiceUnavailable,
+    api_exceptions.Aborted,
+)
+
+_KINDS = {
+    "campaign": "campaign",
+    "budget": "campaign_budget",
+    "locations": "location",
+    "languages": "language",
+    "negative_keywords": "negative_keyword",
+    "keywords": "keyword",
+    "ads": "ad",
+    "ad_groups": "ad_group",
+}
+
+
+def kind_of(path: str) -> str:
+    """``ad_groups[0].ads[1]`` → ``ad``: the last segment names what the entity is."""
+    last = path.rsplit(".", 1)[-1].split("[", 1)[0]
+    return _KINDS.get(last, last)
+
+
+def _payload(**fields: Any) -> list[TextContent]:
+    return [TextContent(type="text", text=json.dumps(fields))]
+
+
+def _located(exc: GoogleAdsException, paths: list[str]) -> list[dict[str, str]] | None:
+    """Each Google error on its entity path, or None when an error names no operation."""
+    located: list[dict[str, str]] = []
+    for error in getattr(getattr(exc, "failure", None), "errors", []) or []:
+        elements = (
+            getattr(getattr(error, "location", None), "field_path_elements", None) or []
+        )
+        index = next(
+            (
+                getattr(e, "index", None)
+                for e in elements
+                if getattr(e, "field_name", "") == "mutate_operations"
+            ),
+            None,
+        )
+        if index is None or not 0 <= int(index) < len(paths):
+            return None
+        located.append(
+            {
+                "path": paths[int(index)],
+                "reason": str(getattr(error, "message", "") or "Refused."),
+            }
+        )
+    return located or None
+
+
+def _created(responses: Any, paths: list[str]) -> list[dict[str, str]]:
+    created: list[dict[str, str]] = []
+    for path, response in zip(paths, responses, strict=False):
+        field = type(response).pb(response).WhichOneof("response")
+        resource_name = (
+            getattr(getattr(response, field), "resource_name", "") if field else ""
+        )
+        entity_id = (
+            str(resource_name).rsplit("/", 1)[-1].split("~")[-1]
+            if resource_name
+            else ""
+        )
+        created.append(
+            {
+                "path": path,
+                "kind": kind_of(path),
+                "id": entity_id,
+                "resource_name": str(resource_name),
+            }
+        )
+    return created
+
+
+def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
+    customer_id = str(arguments.get("customer_id", "")).replace("-", "")
+    validate_only = arguments.get("validate_only", True) is not False
+    problems = validate_tree(arguments)
+    if problems:
+        return _payload(status="invalid", validate_only=validate_only, invalid=problems)
+
+    operations, paths = build_operations(client, customer_id, arguments)
+    request = client.get_type("MutateGoogleAdsRequest")
+    request.customer_id = customer_id
+    request.mutate_operations.extend(operations)
+    request.partial_failure = False
+    request.validate_only = validate_only
+    service = client.get_service("GoogleAdsService")
+    try:
+        # retry=None: the SDK's own retry would resend a create that may already have been applied.
+        response = service.mutate(request=request, retry=None)
+    except GoogleAdsException as exc:
+        located = _located(exc, paths)
+        if located is None:
+            raise RuntimeError(google_ads_error_message(exc)) from exc
+        return _payload(status="invalid", validate_only=validate_only, invalid=located)
+    except _NO_ANSWER as exc:
+        if validate_only:
+            raise RuntimeError(
+                f"Google Ads did not answer the validation request: {exc}"
+            ) from exc
+        logger.warning(
+            "create_search_campaign_tree: no answer after send for customer %s",
+            customer_id,
+        )
+        return _payload(
+            status="unknown",
+            validate_only=False,
+            message=(
+                "Google Ads did not answer, so the campaign tree may or may not have been created. "
+                "Do not send it again: look the campaign up by name first."
+            ),
+        )
+
+    if validate_only:
+        return _payload(
+            status="valid",
+            validate_only=True,
+            entities=[{"path": p, "kind": kind_of(p)} for p in paths],
+        )
+    return _payload(
+        status="created",
+        validate_only=False,
+        created=_created(response.mutate_operation_responses, paths),
+    )
