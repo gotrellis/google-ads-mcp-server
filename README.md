@@ -45,6 +45,7 @@ exposes tools via the MCP protocol.
 | `update_ad_group_criterion` | Edit a keyword criterion — any of `status`, `cpc_bid_micros`; addressed by `ad_group_id` + `criterion_id` (`AdGroupCriterionService.mutate_ad_group_criteria`). |
 | `add_negative_keyword` | Add a negative keyword at ad-group level (`AdGroupCriterionService`) or campaign level (`CampaignCriterionService`) — pass exactly one of `ad_group_id` / `campaign_id`. `match_type` EXACT/PHRASE/BROAD, default EXACT. |
 | `remove_negative_keyword` | Remove a negative keyword — exactly one of `ad_group_id` / `campaign_id`, plus the `criterion_id` from a read where `negative=true`. |
+| `create_search_campaign_tree` | Create a Search campaign tree in **one atomic request** (`GoogleAdsService.mutate`, temporary resource names, `partial_failure=false`): a new campaign (budget, bidding, network, locations, languages, negatives, EU political declaration) with ad groups, responsive search ads and keywords — or new ad groups under `existing_campaign_id`, or new ads/keywords under `existing_ad_group_id`. `validate_only` **defaults to true**. New campaigns are PAUSED unless `status: ENABLED`. Refusals return `status: "invalid"` per entity path; an unanswered execute returns `status: "unknown"` and is never retried. |
 
 Writes call the official `google-ads` SDK mutate services directly. Pass
 `validate_only=true` on a write for a dry run (the API validates without
