@@ -458,3 +458,228 @@ def validate_tree(arguments: dict[str, Any]) -> list[dict[str, str]]:
         _campaign(problems, campaign)
     _ad_groups(problems, arguments.get("ad_groups"))
     return problems.entries
+
+
+# ── Operations ──────────────────────────────────────────────────────────────────────────────
+
+
+class _Builder:
+    """Accumulates MutateOperations in dependency order, one entity path per operation."""
+
+    def __init__(self, client: Any, customer_id: str) -> None:
+        self.client = client
+        self.customer_id = customer_id
+        self.service = client.get_service("GoogleAdsService")
+        self.enums = client.enums
+        self.operations: list[Any] = []
+        self.paths: list[str] = []
+        self._next_temp = -1
+
+    def temp_id(self) -> str:
+        value = self._next_temp
+        self._next_temp -= 1
+        return str(value)
+
+    def add(self, path: str, field: str) -> Any:
+        operation = self.client.get_type("MutateOperation")
+        self.operations.append(operation)
+        self.paths.append(path)
+        return getattr(operation, field).create
+
+    def keyword(self, entity: Any, keyword: dict[str, Any]) -> None:
+        entity.keyword.text = str(keyword["text"]).strip()
+        entity.keyword.match_type = self.enums.KeywordMatchTypeEnum[
+            str(keyword["match_type"]).upper()
+        ]
+
+
+def _set_bidding(builder: _Builder, campaign: Any, spec: dict[str, Any]) -> None:
+    strategy = str(spec["bidding_strategy"]).upper()
+    if strategy == "MANUAL_CPC":
+        campaign.manual_cpc.enhanced_cpc_enabled = False
+    elif strategy == "MAXIMIZE_CONVERSIONS":
+        builder.client.copy_from(
+            campaign.maximize_conversions,
+            builder.client.get_type("MaximizeConversions"),
+        )
+        if spec.get("target_cpa_micros") is not None:
+            campaign.maximize_conversions.target_cpa_micros = int(
+                spec["target_cpa_micros"]
+            )
+    elif strategy == "MAXIMIZE_CONVERSION_VALUE":
+        builder.client.copy_from(
+            campaign.maximize_conversion_value,
+            builder.client.get_type("MaximizeConversionValue"),
+        )
+        if spec.get("target_roas") is not None:
+            campaign.maximize_conversion_value.target_roas = float(spec["target_roas"])
+    elif strategy == "TARGET_SPEND":
+        builder.client.copy_from(
+            campaign.target_spend, builder.client.get_type("TargetSpend")
+        )
+        if spec.get("cpc_bid_ceiling_micros") is not None:
+            campaign.target_spend.cpc_bid_ceiling_micros = int(
+                spec["cpc_bid_ceiling_micros"]
+            )
+
+
+def _date_time(value: Any, *, end: bool) -> str:
+    """Google Ads v24 takes campaign dates as ``YYYY-MM-DD HH:MM:SS`` in the account's time zone."""
+    day = str(value).strip().replace("/", "-")
+    if len(day) == 8 and day.isdigit():
+        day = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+    return f"{day} {'23:59:59' if end else '00:00:00'}"
+
+
+def _add_campaign(builder: _Builder, spec: dict[str, Any]) -> str:
+    budget = builder.add("campaign.budget", "campaign_budget_operation")
+    budget.resource_name = builder.service.campaign_budget_path(
+        builder.customer_id, builder.temp_id()
+    )
+    budget.name = f"{str(spec['name']).strip()} budget"
+    budget.amount_micros = int(spec["daily_budget_micros"])
+    budget.delivery_method = builder.enums.BudgetDeliveryMethodEnum.STANDARD
+    budget.explicitly_shared = False
+
+    campaign = builder.add("campaign", "campaign_operation")
+    campaign.resource_name = builder.service.campaign_path(
+        builder.customer_id, builder.temp_id()
+    )
+    campaign.name = str(spec["name"]).strip()
+    campaign.campaign_budget = budget.resource_name
+    campaign.advertising_channel_type = builder.enums.AdvertisingChannelTypeEnum.SEARCH
+    # Created paused unless the caller explicitly asked for it live (ADR 0002 in clio-idx).
+    campaign.status = builder.enums.CampaignStatusEnum[
+        str(spec.get("status") or "PAUSED").upper()
+    ]
+    partners = str(spec.get("network") or "SEARCH").upper() == "SEARCH_AND_PARTNERS"
+    campaign.network_settings.target_google_search = True
+    campaign.network_settings.target_search_network = partners
+    campaign.network_settings.target_content_network = False
+    campaign.network_settings.target_partner_search_network = False
+    campaign.contains_eu_political_advertising = (
+        builder.enums.EuPoliticalAdvertisingStatusEnum[
+            str(spec["contains_eu_political_advertising"]).upper()
+        ]
+    )
+    _set_bidding(builder, campaign, spec)
+    if spec.get("start_date"):
+        campaign.start_date_time = _date_time(spec["start_date"], end=False)
+    if spec.get("end_date"):
+        campaign.end_date_time = _date_time(spec["end_date"], end=True)
+
+    for index, geo in enumerate(spec.get("locations") or []):
+        criterion = builder.add(
+            f"campaign.locations[{index}]", "campaign_criterion_operation"
+        )
+        criterion.campaign = campaign.resource_name
+        criterion.location.geo_target_constant = (
+            builder.service.geo_target_constant_path(str(geo).split("/")[-1])
+        )
+    for index, language in enumerate(spec.get("languages") or []):
+        criterion = builder.add(
+            f"campaign.languages[{index}]", "campaign_criterion_operation"
+        )
+        criterion.campaign = campaign.resource_name
+        criterion.language.language_constant = builder.service.language_constant_path(
+            str(language).split("/")[-1]
+        )
+    for index, negative in enumerate(spec.get("negative_keywords") or []):
+        criterion = builder.add(
+            f"campaign.negative_keywords[{index}]", "campaign_criterion_operation"
+        )
+        criterion.campaign = campaign.resource_name
+        criterion.negative = True
+        builder.keyword(criterion, negative)
+    return campaign.resource_name
+
+
+def _add_ad(builder: _Builder, path: str, ad_group: str, spec: dict[str, Any]) -> None:
+    entity = builder.add(path, "ad_group_ad_operation")
+    entity.ad_group = ad_group
+    entity.status = builder.enums.AdGroupAdStatusEnum.ENABLED
+    entity.ad.final_urls.append(str(spec["final_url"]).strip())
+    rsa = entity.ad.responsive_search_ad
+    for field, assets in (
+        ("headlines", spec["headlines"]),
+        ("descriptions", spec["descriptions"]),
+    ):
+        for asset in assets:
+            text_asset = builder.client.get_type("AdTextAsset")
+            text_asset.text = asset_text(asset).strip()
+            if isinstance(asset, dict) and asset.get("pinned_field"):
+                text_asset.pinned_field = builder.enums.ServedAssetFieldTypeEnum[
+                    str(asset["pinned_field"]).upper()
+                ]
+            getattr(rsa, field).append(text_asset)
+    for key in ("path1", "path2"):
+        if spec.get(key):
+            setattr(rsa, key, str(spec[key]).strip())
+
+
+def _add_ad_group_children(
+    builder: _Builder, prefix: str, ad_group: str, node: dict[str, Any]
+) -> None:
+    for index, ad in enumerate(node.get("ads") or []):
+        _add_ad(builder, f"{prefix}ads[{index}]", ad_group, ad)
+    for index, keyword in enumerate(node.get("keywords") or []):
+        criterion = builder.add(
+            f"{prefix}keywords[{index}]", "ad_group_criterion_operation"
+        )
+        criterion.ad_group = ad_group
+        criterion.status = builder.enums.AdGroupCriterionStatusEnum.ENABLED
+        builder.keyword(criterion, keyword)
+        if keyword.get("cpc_bid_micros") is not None:
+            criterion.cpc_bid_micros = int(keyword["cpc_bid_micros"])
+    for index, negative in enumerate(node.get("negative_keywords") or []):
+        criterion = builder.add(
+            f"{prefix}negative_keywords[{index}]", "ad_group_criterion_operation"
+        )
+        criterion.ad_group = ad_group
+        criterion.negative = True
+        builder.keyword(criterion, negative)
+
+
+def _add_ad_groups(
+    builder: _Builder, campaign: str, ad_groups: list[dict[str, Any]]
+) -> None:
+    for index, spec in enumerate(ad_groups):
+        path = f"ad_groups[{index}]"
+        group = builder.add(path, "ad_group_operation")
+        group.resource_name = builder.service.ad_group_path(
+            builder.customer_id, builder.temp_id()
+        )
+        group.name = str(spec["name"]).strip()
+        group.campaign = campaign
+        group.type_ = builder.enums.AdGroupTypeEnum.SEARCH_STANDARD
+        group.status = builder.enums.AdGroupStatusEnum[
+            str(spec.get("status") or "ENABLED").upper()
+        ]
+        if spec.get("cpc_bid_micros") is not None:
+            group.cpc_bid_micros = int(spec["cpc_bid_micros"])
+        _add_ad_group_children(builder, f"{path}.", group.resource_name, spec)
+
+
+def build_operations(
+    client: Any, customer_id: str, tree: dict[str, Any]
+) -> tuple[list[Any], list[str]]:
+    """The tree as MutateOperations, parents before children, and each operation's entity path.
+
+    Call only on a tree ``validate_tree`` accepted.
+    """
+    builder = _Builder(client, customer_id)
+    root = root_of(tree)
+    if root == "existing_ad_group_id":
+        ad_group = builder.service.ad_group_path(
+            customer_id, str(tree["existing_ad_group_id"]).split("/")[-1]
+        )
+        _add_ad_group_children(builder, "", ad_group, tree)
+    else:
+        if root == "campaign":
+            campaign = _add_campaign(builder, tree["campaign"])
+        else:
+            campaign = builder.service.campaign_path(
+                customer_id, str(tree["existing_campaign_id"]).split("/")[-1]
+            )
+        _add_ad_groups(builder, campaign, tree.get("ad_groups") or [])
+    return builder.operations, builder.paths
