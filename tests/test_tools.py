@@ -299,6 +299,21 @@ class BiddingStrategyTests(unittest.TestCase):
         client.get_type.side_effect = get_type
         return client, service, operation, request
 
+    def test_target_cpa_over_budget_ceiling_rejected(self):
+        client, service, operation, request = self._client()
+        with mock.patch.dict("os.environ", {"GOOGLE_ADS_MAX_BUDGET_MICROS": "1000"}):
+            with self.assertRaisesRegex(ValueError, "1000"):
+                set_campaign_bidding_strategy.call(
+                    client,
+                    {
+                        "customer_id": "123",
+                        "campaign_id": "55",
+                        "bidding_strategy": "MAXIMIZE_CONVERSIONS",
+                        "target_cpa_micros": 5000,
+                    },
+                )
+        service.mutate_campaigns.assert_not_called()
+
     def test_maximize_conversions_with_target_cpa(self):
         client, service, operation, request = self._client()
         result = set_campaign_bidding_strategy.call(
@@ -392,6 +407,18 @@ class ErrorMessageTests(unittest.TestCase):
         self.assertIn("Google Ads API error", google_ads_error_message(exc))
 
 
+    def test_eu_error_is_plain(self):
+        code = SimpleNamespace(mutate_error=SimpleNamespace(name="EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED"))
+        exc = SimpleNamespace(
+            failure=SimpleNamespace(errors=[SimpleNamespace(message="raw proto text", error_code=code)]),
+            request_id="req-9",
+        )
+        msg = google_ads_error_message(exc)
+        self.assertTrue(msg.startswith("EU political advertising declaration required"))
+        self.assertIn("req-9", msg)
+        self.assertNotIn("raw proto text", msg)
+
+
 class UpdateCampaignTests(unittest.TestCase):
     def _client(self):
         client = mock.MagicMock()
@@ -408,6 +435,28 @@ class UpdateCampaignTests(unittest.TestCase):
 
         client.get_type.side_effect = get_type
         return client, service, operation, request
+
+    def test_eu_declaration_only_is_a_valid_update(self):
+        client, service, operation, request = self._client()
+        value = "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+        result = update_campaign.call(
+            client, {"customer_id": "123", "campaign_id": "55", "contains_eu_political_advertising": value}
+        )
+        client.enums.EuPoliticalAdvertisingStatusEnum.__getitem__.assert_called_once_with(value)
+        self.assertEqual(
+            operation.update.contains_eu_political_advertising,
+            client.enums.EuPoliticalAdvertisingStatusEnum.__getitem__.return_value,
+        )
+        operation.update_mask.paths.append.assert_called_once_with("contains_eu_political_advertising")
+        self.assertEqual(_payload(result)["updated_fields"], ["contains_eu_political_advertising"])
+
+    def test_eu_declaration_rejects_unknown_value(self):
+        client, service, operation, request = self._client()
+        with self.assertRaisesRegex(ValueError, "contains_eu_political_advertising must be one of"):
+            update_campaign.call(
+                client, {"customer_id": "123", "campaign_id": "55", "contains_eu_political_advertising": "NO"}
+            )
+        service.mutate_campaigns.assert_not_called()
 
     def test_rename_sets_name_and_mask(self):
         client, service, operation, request = self._client()

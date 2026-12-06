@@ -26,13 +26,17 @@ from ._errors import google_ads_error_message
 
 # Editable scalar fields, in a stable order for the update mask / response.
 _DATE_FIELDS = ("start_date", "end_date")
+_EU_FIELD = "contains_eu_political_advertising"
+_EU_VALUES = ("CONTAINS_EU_POLITICAL_ADVERTISING", "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING")
 
 
 TOOL = Tool(
     name="update_campaign",
     description=(
         "Edit Google Ads campaign metadata (CampaignService.mutate_campaigns). "
-        "Provide any of: name (rename), start_date, end_date (YYYY-MM-DD). Only "
+        "Provide any of: name (rename), start_date, end_date (YYYY-MM-DD), "
+        "contains_eu_political_advertising (the EU political advertising declaration Google "
+        "requires on every campaign). Only "
         "the fields you pass are updated. At least one is required. Pass "
         "validate_only=true for a dry run that validates without applying."
     ),
@@ -55,6 +59,11 @@ TOOL = Tool(
             "end_date": {
                 "type": "string",
                 "description": "New serving end date, YYYY-MM-DD (optional). Omit to leave unchanged.",
+            },
+            _EU_FIELD: {
+                "type": "string",
+                "enum": list(_EU_VALUES),
+                "description": "EU political advertising declaration (optional). Ask the user; never assume.",
             },
             "validate_only": {
                 "type": "boolean",
@@ -110,8 +119,16 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             setattr(campaign, field, _normalize_date(raw))
             updated_fields.append(field)
 
+    eu_value = arguments.get(_EU_FIELD)
+    if eu_value is not None and str(eu_value).strip():
+        eu_value = str(eu_value).strip().upper()
+        if eu_value not in _EU_VALUES:
+            raise ValueError(f"{_EU_FIELD} must be one of {list(_EU_VALUES)}, got {arguments.get(_EU_FIELD)!r}")
+        campaign.contains_eu_political_advertising = client.enums.EuPoliticalAdvertisingStatusEnum[eu_value]
+        updated_fields.append(_EU_FIELD)
+
     if not updated_fields:
-        raise ValueError("update_campaign requires at least one of: name, start_date, end_date")
+        raise ValueError(f"update_campaign requires at least one of: name, start_date, end_date, {_EU_FIELD}")
 
     for path in updated_fields:
         operation.update_mask.paths.append(path)

@@ -31,6 +31,7 @@ from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
 from ._errors import google_ads_error_message
+from ._limits import max_budget_micros
 
 # strategy name -> (Campaign oneof field, its message type, mutable subfield paths
 # for the update mask). The mask must reference these *subfields*, never the parent
@@ -115,7 +116,14 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         # eCPC defaults off; set it explicitly so the masked leaf carries a value.
         campaign.manual_cpc.enhanced_cpc_enabled = bool(arguments.get("enhanced_cpc") or False)
     elif strategy == "MAXIMIZE_CONVERSIONS" and arguments.get("target_cpa_micros") is not None:
-        campaign.maximize_conversions.target_cpa_micros = int(arguments["target_cpa_micros"])
+        target_cpa_micros = int(arguments["target_cpa_micros"])
+        ceiling = max_budget_micros()
+        if target_cpa_micros > ceiling:
+            raise ValueError(
+                f"target_cpa_micros {target_cpa_micros} exceeds the safety ceiling {ceiling} "
+                f"(~{ceiling // 1_000_000:,} in account currency). Set GOOGLE_ADS_MAX_BUDGET_MICROS to raise it."
+            )
+        campaign.maximize_conversions.target_cpa_micros = target_cpa_micros
     elif strategy == "MAXIMIZE_CONVERSION_VALUE" and arguments.get("target_roas") is not None:
         campaign.maximize_conversion_value.target_roas = float(arguments["target_roas"])
 
