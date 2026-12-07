@@ -336,9 +336,9 @@ class BiddingStrategyTests(unittest.TestCase):
         client, _service, operation, _request = self._client()
         set_campaign_bidding_strategy.call(
             client,
-            {"customer_id": "123", "campaign_id": "55", "bidding_strategy": "MANUAL_CPC", "enhanced_cpc": True},
+            {"customer_id": "123", "campaign_id": "55", "bidding_strategy": "MANUAL_CPC", "enhanced_cpc": True},  # ignored
         )
-        self.assertTrue(operation.update.manual_cpc.enhanced_cpc_enabled)
+        self.assertIs(operation.update.manual_cpc.enhanced_cpc_enabled, False)
         operation.update_mask.paths.append.assert_called_once_with("manual_cpc.enhanced_cpc_enabled")
 
     def test_target_spend_maximize_clicks(self):

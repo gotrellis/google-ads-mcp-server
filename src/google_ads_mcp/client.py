@@ -16,7 +16,10 @@ from google.ads.googleads.client import GoogleAdsClient
 from .config import ServerConfig
 
 
-def build_client(config: ServerConfig) -> GoogleAdsClient:
+_FROM_CONFIG = object()
+
+
+def build_client(config: ServerConfig, login_customer_id: object = _FROM_CONFIG) -> GoogleAdsClient:
     """Construct a GoogleAdsClient using OAuth refresh-token credentials.
 
     The official client accepts a ``credentials`` dict alongside the
@@ -31,7 +34,8 @@ def build_client(config: ServerConfig) -> GoogleAdsClient:
         "refresh_token": config.refresh_token,
         "use_proto_plus": True,
     }
-    if config.login_customer_id:
-        init_kwargs["login_customer_id"] = config.login_customer_id
+    login = config.login_customer_id if login_customer_id is _FROM_CONFIG else login_customer_id
+    if login:
+        init_kwargs["login_customer_id"] = login
 
-    return GoogleAdsClient.load_from_dict(init_kwargs)
+    return GoogleAdsClient.load_from_dict(init_kwargs, version=config.api_version or None)

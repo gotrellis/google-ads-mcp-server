@@ -81,17 +81,37 @@ TOOL_MODULES = [
 ]
 
 
-def _build_server() -> Server:
-    # Lazy client — first tool call builds it. Lets list_tools succeed even
-    # if env-var config is bad, so the LLM gets a clear "Google Ads tools
-    # are available" signal before any auth issue surfaces.
-    state: dict[str, Any] = {"client": None}
+def _build_dispatch():
+    """The tool dispatcher, with its lazily built config and per-manager clients."""
+    state: dict[str, Any] = {"config": None, "clients": {}}
 
-    def _get_client():
-        if state["client"] is None:
-            config = load_config()
-            state["client"] = build_client(config)
-        return state["client"]
+    def _config():
+        if state["config"] is None:
+            state["config"] = load_config()
+        return state["config"]
+
+    def _get_client(arguments: dict[str, Any]):
+        """The client for the account a call names.
+
+        With an account map (``GOOGLE_ADS_ACCOUNTS``) the call's ``customer_id`` must be one of the
+        connection's accounts, and its manager id is looked up there; one client is kept per manager
+        id. Without a map (a connection made before accounts were chosen) the env login is used.
+        """
+        config = _config()
+        login: Any = config.login_customer_id
+        if config.accounts is not None and "customer_id" in arguments:
+            customer_id = str(arguments.get("customer_id") or "").replace("-", "").strip()
+            entry = config.accounts.get(customer_id)
+            if entry is None:
+                raise ValueError(
+                    f"{customer_id or '(none)'} is not one of this connection's Google Ads accounts. "
+                    "Call list_accessible_customers for the accounts it can use."
+                )
+            login = entry.login_customer_id
+        key = login or ""
+        if key not in state["clients"]:
+            state["clients"][key] = build_client(config, login)
+        return state["clients"][key]
 
     def _dispatch(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         # Dispatch by tool name — keep this body small; per-tool logic lives in
@@ -102,9 +122,19 @@ def _build_server() -> Server:
         # (not during listing).
         for mod in TOOL_MODULES:
             if mod.TOOL.name == name:
-                client = _get_client()
-                return mod.call(client, arguments)
+                if mod is list_customers and _config().accounts is not None:
+                    return list_customers.from_account_map(_config().accounts)
+                return mod.call(_get_client(arguments), arguments)
         raise ValueError(f"Unknown tool: {name!r}")
+
+    return _dispatch
+
+
+def _build_server() -> Server:
+    # Lazy client — first tool call builds it. Lets list_tools succeed even
+    # if env-var config is bad, so the LLM gets a clear "Google Ads tools
+    # are available" signal before any auth issue surfaces.
+    _dispatch = _build_dispatch()
 
     async def on_list_tools(ctx: Any, params: Any) -> ListToolsResult:
         return ListToolsResult(tools=[mod.TOOL for mod in TOOL_MODULES])
