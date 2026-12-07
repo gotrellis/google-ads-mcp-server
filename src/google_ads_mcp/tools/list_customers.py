@@ -11,6 +11,7 @@ which requires only OAuth + developer token (no login_customer_id).
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from google.ads.googleads.client import GoogleAdsClient
@@ -19,10 +20,9 @@ from mcp.types import TextContent, Tool
 TOOL = Tool(
     name="list_accessible_customers",
     description=(
-        "List the Google Ads customer accounts the authenticated user can "
-        "access. Returns resource names of the form 'customers/{customer_id}'. "
-        "No arguments. Useful as a first call to verify the OAuth token is "
-        "valid and to discover available customer IDs for subsequent tools."
+        "List the Google Ads accounts this connection can use: each one's "
+        "customer_id, name and currency. No arguments. Call it first to find "
+        "the customer_id every other tool needs; an account not listed here is refused."
     ),
     inputSchema={
         "type": "object",
@@ -47,6 +47,16 @@ def call(client: GoogleAdsClient, _arguments: dict[str, Any]) -> list[TextConten
         "resource_names": resource_names,
         "customer_ids": customer_ids,
     }
-    import json
+    return [TextContent(type="text", text=json.dumps(payload))]
 
+
+def from_account_map(accounts: dict[str, Any]) -> list[TextContent]:
+    """The connection's own accounts, without calling Google: a connection may use only these."""
+    payload = {
+        "customer_ids": list(accounts),
+        "accounts": [
+            {"customer_id": cid, "name": entry.name, "currency_code": entry.currency_code}
+            for cid, entry in accounts.items()
+        ],
+    }
     return [TextContent(type="text", text=json.dumps(payload))]

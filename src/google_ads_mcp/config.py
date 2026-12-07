@@ -10,12 +10,22 @@ clio-idx side have one place to update on this side.
 
 from __future__ import annotations
 
+import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class ConfigError(RuntimeError):
     """Raised when required environment variables are missing or invalid."""
+
+
+@dataclass(frozen=True)
+class AccountEntry:
+    """One advertiser account this connection may use, and the manager it is reached through."""
+
+    login_customer_id: str | None
+    name: str = ""
+    currency_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -28,6 +38,36 @@ class ServerConfig:
     # like ``"google_ads"`` to the API surfaces as a cryptic INVALID_CUSTOMER_ID,
     # so we only honor numeric values — anything else is dropped at the source.
     login_customer_id: str | None
+    # The connection's ticked accounts (``GOOGLE_ADS_ACCOUNTS``). ``None`` = no map: a connection made
+    # before accounts were chosen, served on ``login_customer_id`` alone and never refused.
+    accounts: dict[str, AccountEntry] | None = field(default=None)
+
+
+def _digits(value: object) -> str:
+    text = str(value or "").replace("-", "").strip()
+    return text if text.isdigit() else ""
+
+
+def _parse_accounts(raw: str) -> dict[str, AccountEntry] | None:
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ConfigError(f"GOOGLE_ADS_ACCOUNTS is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError("GOOGLE_ADS_ACCOUNTS must be a JSON object of customer id -> account.")
+    accounts: dict[str, AccountEntry] = {}
+    for customer_id, entry in data.items():
+        cid = _digits(customer_id)
+        if not cid or not isinstance(entry, dict):
+            raise ConfigError(f"GOOGLE_ADS_ACCOUNTS has an invalid entry for {customer_id!r}.")
+        accounts[cid] = AccountEntry(
+            login_customer_id=_digits(entry.get("login_customer_id")) or None,
+            name=str(entry.get("name") or ""),
+            currency_code=str(entry.get("currency_code") or ""),
+        )
+    return accounts
 
 
 def load_config() -> ServerConfig:
@@ -72,4 +112,5 @@ def load_config() -> ServerConfig:
         refresh_token=oauth_vars["GOOGLE_ADS_REFRESH_TOKEN"],
         developer_token=developer_token,
         login_customer_id=login_customer_id,
+        accounts=_parse_accounts(os.environ.get("GOOGLE_ADS_ACCOUNTS", "")),
     )
