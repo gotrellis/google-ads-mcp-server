@@ -12,10 +12,14 @@ subfield left unset is written as its default (no target / no bid ceiling).
 
 Supported strategies (the modern standard set):
 
-    MANUAL_CPC                 — manual CPC (optional ``enhanced_cpc``)
+    MANUAL_CPC                 — manual CPC (Enhanced CPC is deprecated by Google and always written off)
     MAXIMIZE_CONVERSIONS       — maximize conversions (optional ``target_cpa_micros`` = "Target CPA")
     MAXIMIZE_CONVERSION_VALUE  — maximize conversion value (optional ``target_roas`` = "Target ROAS")
     TARGET_SPEND               — maximize clicks
+
+A switch never silently wipes what the campaign has: the current strategy is read first, and a switch
+that would drop an existing target CPA, target ROAS or bid ceiling is refused unless the call passes the
+new value or ``clear_existing_targets=true``. Detaching a portfolio strategy needs ``detach_portfolio=true``.
 
 ``validate_only`` performs a dry run — strongly recommended, since a strategy
 switch is often rejected on ineligible campaigns (e.g. conversion-based strategies
@@ -51,7 +55,9 @@ TOOL = Tool(
         "Switch a Google Ads campaign's standard bidding strategy. bidding_strategy is one of "
         "MANUAL_CPC, MAXIMIZE_CONVERSIONS, MAXIMIZE_CONVERSION_VALUE, TARGET_SPEND (maximize clicks). "
         "Optional targets: target_cpa_micros (Target CPA, MAXIMIZE_CONVERSIONS only), target_roas "
-        "(Target ROAS ratio e.g. 4.0, MAXIMIZE_CONVERSION_VALUE only), enhanced_cpc (MANUAL_CPC only). "
+        "(Target ROAS ratio e.g. 4.0, MAXIMIZE_CONVERSION_VALUE only), cpc_bid_ceiling_micros (TARGET_SPEND only). "
+        "A switch that would remove the campaign's existing target or bid ceiling is refused unless you pass "
+        "the new value or clear_existing_targets=true; leaving a portfolio strategy needs detach_portfolio=true. "
         "Pass validate_only=true for a dry run — recommended, as a switch can be rejected on "
         "ineligible campaigns."
     ),
@@ -73,9 +79,17 @@ TOOL = Tool(
                 "type": "number",
                 "description": "Target ROAS as a ratio, e.g. 4.0 = 400% (MAXIMIZE_CONVERSION_VALUE only, optional).",
             },
-            "enhanced_cpc": {
+            "cpc_bid_ceiling_micros": {
+                "type": "integer",
+                "description": "Maximum CPC bid in micros (TARGET_SPEND only, optional).",
+            },
+            "clear_existing_targets": {
                 "type": "boolean",
-                "description": "Enable Enhanced CPC (MANUAL_CPC only, optional).",
+                "description": "Allow the switch to remove the campaign's existing target CPA/ROAS or bid ceiling.",
+            },
+            "detach_portfolio": {
+                "type": "boolean",
+                "description": "Allow the switch to move the campaign off its portfolio bidding strategy.",
             },
             "validate_only": {
                 "type": "boolean",
@@ -92,6 +106,83 @@ def _last_segment(value: Any) -> str:
     return str(value).rstrip("/").split("/")[-1]
 
 
+_CURRENT_QUERY = (
+    "SELECT campaign.bidding_strategy_type, campaign.bidding_strategy, "
+    "campaign.target_cpa.target_cpa_micros, campaign.maximize_conversions.target_cpa_micros, "
+    "campaign.target_roas.target_roas, campaign.maximize_conversion_value.target_roas, "
+    "campaign.target_spend.cpc_bid_ceiling_micros "
+    "FROM campaign WHERE campaign.id = {campaign_id}"
+)
+
+
+def _attr(obj: Any, path: str) -> Any:
+    for part in path.split("."):
+        obj = getattr(obj, part, None)
+        if obj is None:
+            return None
+    return obj
+
+
+def _number(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _current(client: Any, customer_id: str, campaign_id: str) -> dict[str, Any]:
+    """What the campaign's bidding holds now: targets that a switch could wipe, and its portfolio."""
+    service = client.get_service("GoogleAdsService")
+    try:
+        stream = service.search_stream(customer_id=customer_id, query=_CURRENT_QUERY.format(campaign_id=campaign_id))
+        rows = [row for batch in stream for row in batch.results]
+    except GoogleAdsException as exc:
+        raise RuntimeError(google_ads_error_message(exc)) from exc
+    if not rows:
+        return {"target_cpa_micros": 0.0, "target_roas": 0.0, "cpc_bid_ceiling_micros": 0.0, "portfolio": ""}
+    campaign = rows[0].campaign
+    return {
+        "target_cpa_micros": max(
+            _number(_attr(campaign, "target_cpa.target_cpa_micros")),
+            _number(_attr(campaign, "maximize_conversions.target_cpa_micros")),
+        ),
+        "target_roas": max(
+            _number(_attr(campaign, "target_roas.target_roas")),
+            _number(_attr(campaign, "maximize_conversion_value.target_roas")),
+        ),
+        "cpc_bid_ceiling_micros": _number(_attr(campaign, "target_spend.cpc_bid_ceiling_micros")),
+        "portfolio": str(_attr(campaign, "bidding_strategy") or ""),
+    }
+
+
+def _refusal(strategy: str, arguments: dict[str, Any], current: dict[str, Any]) -> str | None:
+    """Why this switch would silently lose something the campaign has now, or None."""
+    if current["portfolio"] and not arguments.get("detach_portfolio"):
+        return (
+            f"This campaign uses the portfolio bidding strategy {current['portfolio']}; switching would move it off. "
+            "Pass detach_portfolio=true to do that on purpose."
+        )
+    if arguments.get("clear_existing_targets"):
+        return None
+    keeps = {
+        "target_cpa_micros": strategy == "MAXIMIZE_CONVERSIONS" and arguments.get("target_cpa_micros") is not None,
+        "target_roas": strategy == "MAXIMIZE_CONVERSION_VALUE" and arguments.get("target_roas") is not None,
+        "cpc_bid_ceiling_micros": strategy == "TARGET_SPEND" and arguments.get("cpc_bid_ceiling_micros") is not None,
+    }
+    labels = {
+        "target_cpa_micros": "target CPA",
+        "target_roas": "target ROAS",
+        "cpc_bid_ceiling_micros": "maximum CPC bid ceiling",
+    }
+    for key, label in labels.items():
+        if current[key] > 0 and not keeps[key]:
+            return (
+                f"This switch would remove the campaign's {label} ({current[key]:g}). Pass the new {key} to keep one, "
+                "or clear_existing_targets=true to remove it on purpose."
+            )
+    return None
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     customer_id = str(arguments["customer_id"]).replace("-", "")
     campaign_id = _last_segment(arguments["campaign_id"])
@@ -100,6 +191,14 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
 
     if strategy not in _STRATEGIES:
         raise ValueError(f"bidding_strategy must be one of {list(_STRATEGIES)}, got {arguments.get('bidding_strategy')!r}")
+
+    for key in ("target_cpa_micros", "target_roas", "cpc_bid_ceiling_micros"):
+        if arguments.get(key) is not None and _number(arguments[key]) <= 0:
+            raise ValueError(f"{key} must be greater than 0, got {arguments[key]!r}.")
+
+    refusal = _refusal(strategy, arguments, _current(client, customer_id, campaign_id))
+    if refusal:
+        raise ValueError(refusal)
 
     service = client.get_service("CampaignService")
     operation = client.get_type("CampaignOperation")
@@ -112,12 +211,15 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     # clicks) needs.
     client.copy_from(getattr(campaign, field), client.get_type(type_name))
     if strategy == "MANUAL_CPC":
-        # eCPC defaults off; set it explicitly so the masked leaf carries a value.
-        campaign.manual_cpc.enhanced_cpc_enabled = bool(arguments.get("enhanced_cpc") or False)
+        # Google deprecated Enhanced CPC: always off. The leaf is still masked, because masking a
+        # subfield of the member is what selects ManualCpc.
+        campaign.manual_cpc.enhanced_cpc_enabled = False
     elif strategy == "MAXIMIZE_CONVERSIONS" and arguments.get("target_cpa_micros") is not None:
         campaign.maximize_conversions.target_cpa_micros = int(arguments["target_cpa_micros"])
     elif strategy == "MAXIMIZE_CONVERSION_VALUE" and arguments.get("target_roas") is not None:
         campaign.maximize_conversion_value.target_roas = float(arguments["target_roas"])
+    elif strategy == "TARGET_SPEND" and arguments.get("cpc_bid_ceiling_micros") is not None:
+        campaign.target_spend.cpc_bid_ceiling_micros = int(arguments["cpc_bid_ceiling_micros"])
 
     # Mask the strategy's *subfields*, never the parent message field: a mask path
     # that points at a message with subfields is rejected (FIELD_HAS_SUBFIELDS).
