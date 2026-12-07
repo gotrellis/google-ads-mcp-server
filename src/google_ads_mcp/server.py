@@ -32,6 +32,7 @@ from .config import load_config
 from .tools import (
     add_negative_keyword,
     apply_campaign_label,
+    check_fields,
     create_label,
     gaql_search,
     list_customers,
@@ -64,6 +65,7 @@ TOOL_MODULES = [
     list_customers,
     search,
     gaql_search,
+    check_fields,
     # Writes — campaigns
     set_campaign_status,
     update_campaign_budget,

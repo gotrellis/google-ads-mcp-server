@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import unittest
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest import mock
 
 from google_ads_mcp.tools import (
     add_negative_keyword,
     apply_campaign_label,
+    check_fields,
     create_label,
     remove_campaign_label,
     remove_negative_keyword,
@@ -962,3 +964,78 @@ class RemoveNegativeKeywordTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── check_fields: field rules from GoogleAdsFieldService ──────────────────────
+
+
+def _field(name, category="ATTRIBUTE", selectable=True, selectable_with=(), enum_values=()):
+    return SimpleNamespace(
+        name=name,
+        category=SimpleNamespace(name=category),
+        selectable=selectable,
+        filterable=True,
+        sortable=category != "SEGMENT",
+        data_type=SimpleNamespace(name="STRING"),
+        enum_values=list(enum_values),
+        selectable_with=list(selectable_with),
+    )
+
+
+class CheckFieldsTests(unittest.TestCase):
+    FIELDS: ClassVar = [
+        _field("campaign", "RESOURCE", selectable_with=["metrics.clicks", "segments.date", "customer"]),
+        _field("metrics.clicks", "METRIC"),
+        _field("campaign.name"),
+        _field("customer.currency_code"),
+        _field("segments.keyword.info.text", "SEGMENT"),
+    ]
+
+    def _call(self, arguments, found=None):
+        service = mock.Mock()
+        service.search_google_ads_fields.return_value = self.FIELDS if found is None else found
+        client = mock.Mock()
+        client.get_service.return_value = service
+        return check_fields.call(client, arguments), service
+
+    def test_marks_each_field_compatible_or_not(self):
+        result, service = self._call(
+            {
+                "resource": "campaign",
+                "fields": [
+                    "campaign.name",
+                    "metrics.clicks",
+                    "customer.currency_code",
+                    "segments.keyword.info.text",
+                    "metrics.clikcs",
+                ],
+            }
+        )
+        payload = _payload(result)
+        compatible = {entry["name"]: entry["compatible"] for entry in payload["fields"]}
+        self.assertEqual(
+            compatible,
+            {
+                "campaign.name": True,
+                "metrics.clicks": True,
+                "customer.currency_code": True,
+                "segments.keyword.info.text": False,
+            },
+        )
+        self.assertEqual(payload["unknown"], ["metrics.clikcs"])
+        service.search_google_ads_fields.assert_called_once()
+        query = service.search_google_ads_fields.call_args.kwargs["query"]
+        self.assertIn("selectable_with", query)
+        self.assertIn("WHERE name IN ('campaign', 'campaign.name'", query)
+
+    def test_without_fields_lists_what_goes_with_the_resource(self):
+        result, _ = self._call({"resource": "campaign"})
+        self.assertEqual(_payload(result)["selectable_with"], ["customer", "metrics.clicks", "segments.date"])
+
+    def test_unknown_resource_is_refused_by_name(self):
+        with self.assertRaisesRegex(ValueError, "Unknown resource 'campain'"):
+            self._call({"resource": "campain", "fields": ["metrics.clicks"]}, found=[_field("metrics.clicks")])
+
+    def test_a_field_name_cannot_inject_query_text(self):
+        with self.assertRaisesRegex(ValueError, "not a Google Ads field name"):
+            self._call({"resource": "campaign", "fields": ["x') OR name LIKE ('%"]})
