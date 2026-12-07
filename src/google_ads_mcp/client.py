@@ -38,4 +38,4 @@ def build_client(config: ServerConfig, login_customer_id: object = _FROM_CONFIG)
     if login:
         init_kwargs["login_customer_id"] = login
 
-    return GoogleAdsClient.load_from_dict(init_kwargs)
+    return GoogleAdsClient.load_from_dict(init_kwargs, version=config.api_version or None)

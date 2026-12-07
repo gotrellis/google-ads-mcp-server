@@ -17,6 +17,7 @@ _FULL_ENV = {
     "GOOGLE_ADS_REFRESH_TOKEN": "rt-xyz",
     "GOOGLE_ADS_DEVELOPER_TOKEN": "dev-token-abc",
     "GOOGLE_ADS_LOGIN_CUSTOMER_ID": "1234567890",
+    "GOOGLE_ADS_API_VERSION": "v24",
 }
 
 
@@ -68,6 +69,7 @@ class BuildClientTests(unittest.TestCase):
             refresh_token="rt-xyz",
             developer_token="dev-token-abc",
             login_customer_id=login_customer_id,
+            api_version="v24",
         )
 
     @mock.patch("google_ads_mcp.client.GoogleAdsClient.load_from_dict")
