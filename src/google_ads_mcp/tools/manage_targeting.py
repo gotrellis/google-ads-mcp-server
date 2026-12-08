@@ -135,6 +135,15 @@ def _device(client: Any, cid: str, item: dict[str, Any], ad_group: str | None, c
                       entity=f"{device.title()} devices", name=f"{device.title()} devices", labels=LABELS)
 
 
+def _noted(client: Any, cid: str, campaign: str, kind: str, change: ItemChange) -> ItemChange:
+    """``change`` with a warning when Google won't use its bid adjustment under the campaign's bid strategy."""
+    if "bid_modifier" in change.fields:
+        note = _area.adjustment_note(kind, float(change.fields["bid_modifier"]), *_area.bidding_of(client, cid, campaign=campaign))
+        if note:
+            change.warnings.append(note)
+    return change
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes: list[ItemChange] = []
@@ -149,7 +158,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if kind == "DEVICE":
             if action != "SET_ADJUSTMENT":
                 raise ValueError("Devices are always targeted; use SET_ADJUSTMENT (0 excludes a device).")
-            changes.append(_device(client, cid, item, ad_group, campaign))
+            changes.append(_noted(client, cid, campaign, "DEVICE", _device(client, cid, item, ad_group, campaign)))
             continue
         if ad_group and kind != "AUDIENCE":
             raise ValueError(f"{kind} is set on the campaign, not the ad group.")
@@ -161,9 +170,10 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                     raise ValueError("An excluded item or a language takes no bid adjustment.")
                 fields["bid_modifier"] = _adjustment(item["bid_adjustment"])
             hidden = {path: "" for path in fields if path.startswith(_TITLED) or path == "negative"}
-            changes.append(ItemChange(resource=resource, key=f"{campaign}/new-{index + 1}", operation="CREATE", fields=fields,
-                                      entity=kind.replace("_", " ").title(), name=item.pop("_title"),
-                                      labels={**LABELS, **hidden}))
+            changes.append(_noted(client, cid, campaign, kind,
+                                  ItemChange(resource=resource, key=f"{campaign}/new-{index + 1}", operation="CREATE", fields=fields,
+                                             entity=kind.replace("_", " ").title(), name=item.pop("_title"),
+                                             labels={**LABELS, **hidden})))
             continue
         criterion_id = _area.digits(item.get("criterion_id"), "criterion_id")
         key = (f"customers/{cid}/adGroupCriteria/{ad_group_id}~{criterion_id}" if ad_group
@@ -172,7 +182,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             changes.append(ItemChange(resource=resource, key=key, operation="REMOVE", entity=kind.replace("_", " ").title(),
                                       name=f"{kind.replace('_', ' ').title()} {criterion_id}", name_field="display_name", reads=["status"]))
         else:
-            changes.append(ItemChange(resource=resource, key=key, operation="UPDATE", fields={"bid_modifier": _adjustment(item.get("bid_adjustment"))},
-                                      entity=kind.replace("_", " ").title(), name=f"{kind.replace('_', ' ').title()} {criterion_id}",
-                                      name_field="display_name", labels=LABELS))
+            changes.append(_noted(client, cid, campaign, kind,
+                                  ItemChange(resource=resource, key=key, operation="UPDATE",
+                                             fields={"bid_modifier": _adjustment(item.get("bid_adjustment"))},
+                                             entity=kind.replace("_", " ").title(), name=f"{kind.replace('_', ' ').title()} {criterion_id}",
+                                             name_field="display_name", labels=LABELS)))
     return _area.respond(client, arguments, cid, changes)

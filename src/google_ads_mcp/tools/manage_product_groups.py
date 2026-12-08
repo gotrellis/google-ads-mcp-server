@@ -54,5 +54,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             raise ValueError(f"Product group {criterion} was not found in ad group {ad_group}.")
         if now.get("negative") is True:
             raise ValueError(f"Product group {criterion} is excluded, so it has no bid; include it again in Google Ads first.")
+        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=f"customers/{cid}/adGroups/{ad_group}")[0])
+        if note:
+            change.warnings.append(note)
         changes.append(change)
     return _area.respond(client, arguments, cid, changes)

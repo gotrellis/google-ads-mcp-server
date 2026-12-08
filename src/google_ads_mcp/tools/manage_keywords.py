@@ -76,6 +76,13 @@ def _url(value: Any) -> list[str]:
     return [url]
 
 
+def _bid_warnings(client: Any, cid: str, ad_group: str, fields: dict[str, Any]) -> list[str]:
+    if "cpc_bid_micros" not in fields:
+        return []
+    note = _area.bid_note(_area.bidding_of(client, cid, ad_group=ad_group)[0])
+    return [note] if note else []
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     operation = str(arguments.get("operation") or "UPDATE").upper()
@@ -107,7 +114,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 fields["final_urls"] = _url(item["final_url"])
             changes.append(ItemChange(resource="ad_group_criterion", key=f"customers/{cid}/adGroupCriteria/{ad_group_id}~-{index + 1}",
                                       operation="CREATE", fields=fields, entity="Keyword", name=f"{text} ({match.lower()})",
-                                      labels=LABELS))
+                                      labels=LABELS, warnings=_bid_warnings(client, cid, ad_group, fields)))
             continue
         criterion_id = _area.digits(item.get("criterion_id"), "criterion_id")
         key = f"customers/{cid}/adGroupCriteria/{ad_group_id}~{criterion_id}"
@@ -129,5 +136,5 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if not fields:
             raise ValueError(f"Keyword {criterion_id}: nothing to change.")
         changes.append(ItemChange(resource="ad_group_criterion", key=key, operation="UPDATE", fields=fields, entity="Keyword",
-                                  name_field="keyword.text", labels=LABELS))
+                                  name_field="keyword.text", labels=LABELS, warnings=_bid_warnings(client, cid, ad_group, fields)))
     return _area.respond(client, arguments, cid, changes, {"skipped": skipped} if skipped else None)

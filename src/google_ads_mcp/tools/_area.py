@@ -91,6 +91,45 @@ def current(client: Any, cid: str, resource: str, key: str, paths: list[str]) ->
     return _engine.read_current(client, cid, [probe]).get(key, {})
 
 
+#: Which bid strategies use what a user sets, from Google's bid adjustment table (support.google.com/google-ads/answer/2732132).
+#: Bids on keywords, ad groups and product groups count only under manual bidding.
+USES_BIDS = ("MANUAL_CPC", "ENHANCED_CPC", "MANUAL_CPM", "MANUAL_CPV")
+#: Location, ad schedule and audience adjustments count under manual bidding and Maximize clicks.
+USES_ADJUSTMENTS = (*USES_BIDS, "TARGET_SPEND")
+#: Device adjustments also count under target CPA (in the API: Maximize conversions with a target CPA).
+USES_DEVICE_ADJUSTMENTS = (*USES_ADJUSTMENTS, "TARGET_CPA")
+
+
+def bidding_of(client: Any, cid: str, *, campaign: str = "", ad_group: str = "") -> tuple[str, int]:
+    """(bid strategy type, target CPA micros) of a campaign, or of an ad group's campaign."""
+    if not campaign:
+        campaign = str(current(client, cid, "ad_group", ad_group, ["campaign"]).get("campaign") or "")
+    now = current(client, cid, "campaign", campaign, ["bidding_strategy_type", "maximize_conversions.target_cpa_micros"])
+    return str(now.get("bidding_strategy_type") or ""), int(now.get("maximize_conversions.target_cpa_micros") or 0)
+
+
+def bid_note(strategy: str) -> str | None:
+    """The card's warning for a max CPC bid Google won't use under ``strategy``."""
+    if not strategy or strategy in USES_BIDS:
+        return None
+    return (f"Google ignores this bid while the campaign bids with {strategy}; switch the campaign to MANUAL_CPC "
+            "(manage_campaigns) for bids to count.")
+
+
+def adjustment_note(kind: str, value: float, strategy: str, target_cpa: int) -> str | None:
+    """The card's warning for a bid adjustment Google won't use under ``strategy``. Excluding a device always counts."""
+    if not strategy or value == 1.0 or (kind == "DEVICE" and value == 0):
+        return None
+    if kind == "DEVICE":
+        used = strategy in USES_DEVICE_ADJUSTMENTS or (strategy == "MAXIMIZE_CONVERSIONS" and target_cpa > 0)
+    else:
+        used = strategy in USES_ADJUSTMENTS
+    if used:
+        return None
+    return (f"Google ignores this adjustment while the campaign bids with {strategy}"
+            + ("; only excluding the device (0) counts." if kind == "DEVICE" else "; only Manual CPC and Maximize clicks use it."))
+
+
 def respond(
     client: Any,
     arguments: dict[str, Any],

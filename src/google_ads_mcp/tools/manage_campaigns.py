@@ -140,6 +140,11 @@ def _bidding(client: Any, cid: str, key: str, item: dict[str, Any]) -> tuple[dic
             if not roas_path:
                 raise ValueError(f"This campaign bids with {kind or 'no strategy'}, which has no target ROAS; switch bidding_strategy.")
             fields[roas_path] = _roas(item["target_roas"])
+        if item.get("max_cpc_limit") is not None:
+            if kind != "TARGET_SPEND":
+                raise ValueError(f"A max CPC limit is only for Maximize clicks (TARGET_SPEND); this campaign bids with "
+                                 f"{kind or 'no strategy'}. Switch bidding_strategy to TARGET_SPEND to set one.")
+            fields["target_spend.cpc_bid_ceiling_micros"] = _area.micros(item["max_cpc_limit"], "max_cpc_limit")
         return fields, []
 
     strategy = str(strategy).upper()
@@ -147,6 +152,12 @@ def _bidding(client: Any, cid: str, key: str, item: dict[str, Any]) -> tuple[dic
         raise ValueError(f"bidding_strategy must be one of {', '.join(STRATEGIES)}.")
     if now.get("bidding_strategy"):
         raise ValueError("This campaign uses a portfolio bid strategy shared with other campaigns; change it in Google Ads.")
+    # Only the new strategy's own input is written; another one is refused rather than dropped.
+    takes = {"MAXIMIZE_CONVERSIONS": "target_cpa", "MAXIMIZE_CONVERSION_VALUE": "target_roas", "TARGET_SPEND": "max_cpc_limit"}
+    names = {"target_cpa": "target CPA", "target_roas": "target ROAS", "max_cpc_limit": "max CPC limit"}
+    for given in ("target_cpa", "target_roas", "max_cpc_limit"):
+        if item.get(given) is not None and takes.get(strategy) != given:
+            raise ValueError(f"{strategy} has no {names[given]}; leave it out, or pick the strategy that takes it.")
     new = {
         "MANUAL_CPC": {"manual_cpc.enhanced_cpc_enabled": False},
         "MAXIMIZE_CONVERSIONS": {
@@ -173,7 +184,7 @@ def _bidding(client: Any, cid: str, key: str, item: dict[str, Any]) -> tuple[dic
             f"Switching to {strategy} would drop the campaign's {', '.join(dropped)}; give the new value or "
             "clear_existing_targets=true."
         )
-    warnings = [f"Switches the bid strategy from {kind or 'unknown'} to {strategy}."]
+    warnings = [f"Switches the bid strategy from {kind or 'unknown'} to {strategy}; Google relearns for up to 7 days."]
     if dropped:
         warnings.append(f"Removes the campaign's {', '.join(dropped)}.")
     return new, warnings
@@ -200,7 +211,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             fields["start_date_time"] = f"{_day(item['start_date'], 'start_date')} 00:00:00"
         if item.get("end_date"):
             fields["end_date_time"] = f"{_day(item['end_date'], 'end_date')} 23:59:59"
-        if item.get("bidding_strategy") or item.get("target_cpa") is not None or item.get("target_roas") is not None:
+        if item.get("bidding_strategy") or any(item.get(k) is not None for k in ("target_cpa", "target_roas", "max_cpc_limit")):
             bidding, notes = _bidding(client, cid, key, item)
             fields.update(bidding)
             warnings += notes
@@ -233,6 +244,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                     fields={"biddable": bool(goal["biddable"])},
                     entity="Campaign conversion goal",
                     name=f"{category} / {origin}",
+                    warnings=["Changes what the bid strategy optimises for; Google may relearn for up to 7 days."],
                 )
             )
     return _area.respond(client, arguments, cid, changes)

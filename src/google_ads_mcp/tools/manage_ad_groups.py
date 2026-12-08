@@ -55,8 +55,10 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             fields["cpc_bid_micros"] = _area.micros(item["cpc_bid"], "cpc_bid")
         if not fields:
             raise ValueError(f"Ad group {ad_group_id}: nothing to change.")
+        key = f"customers/{cid}/adGroups/{ad_group_id}"
+        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=key)[0]) if "cpc_bid_micros" in fields else None
         changes.append(
-            ItemChange(resource="ad_group", key=f"customers/{cid}/adGroups/{ad_group_id}", operation="UPDATE",
-                       fields=fields, entity="Ad group", name_field="name", labels=LABELS)
+            ItemChange(resource="ad_group", key=key, operation="UPDATE",
+                       fields=fields, entity="Ad group", name_field="name", labels=LABELS, warnings=[note] if note else [])
         )
     return _area.respond(client, arguments, cid, changes)

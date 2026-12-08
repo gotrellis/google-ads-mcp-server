@@ -69,7 +69,7 @@ class RecommendationTests(unittest.TestCase):
         ads, recs = RecFake(_state(), rec), RecService()
         out = _call(ads, recs, operation="APPLY", items=[{"recommendation_id": "9"}])
         lines = [(l["field_readable"], l["original_value_readable"], l["value_readable"]) for l in out["change_items"]]
-        self.assertEqual(lines, [("target CPA", "80.00 USD", "87.00 USD"), ("amount", "40.00 USD", "52.00 USD")])
+        self.assertEqual(lines, [("target CPA", "80.00 USD", "87.00 USD"), ("daily budget", "40.00 USD", "52.00 USD")])
         self.assertEqual(recs.applied, [])
         recs_apply = RecService()
 

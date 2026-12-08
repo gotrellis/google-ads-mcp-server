@@ -28,7 +28,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 
 from . import _limits, _planning
-from ._errors import google_ads_error_message
+from ._errors import explain, google_ads_error_message
 
 #: An amount more than this many times its current value (or less than its inverse) needs ``allow_large_change``.
 JUMP_FACTOR = 5
@@ -272,7 +272,7 @@ def _failed_indexes(response: Any) -> dict[int, str]:
             elements = list(error.location.field_path_elements)
             index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)
             if index is not None:
-                out.setdefault(int(index), error.message)
+                out.setdefault(int(index), explain(error))
     return out
 
 

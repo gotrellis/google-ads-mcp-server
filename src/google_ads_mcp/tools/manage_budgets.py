@@ -54,6 +54,22 @@ def _sharing(client: Any, cid: str, budget: str) -> list[str]:
     return sorted(str(row.campaign.name) for row in service.search(customer_id=cid, query=query))
 
 
+def budget_change(client: Any, cid: str, budget: str, amount: int) -> ItemChange:
+    """A new amount for an existing budget, of the kind it is: daily, or one total for the campaign's whole run
+    (CUSTOM_PERIOD; Google can't switch a campaign between the two). A shared budget names every campaign on it."""
+    now = _area.current(client, cid, "campaign_budget", budget, ["period", "reference_count"])
+    path, label = (
+        ("total_amount_micros", "total budget (whole run)") if str(now.get("period") or "").endswith("CUSTOM_PERIOD")
+        else ("amount_micros", "daily budget")
+    )
+    change = ItemChange(resource="campaign_budget", key=budget, operation="UPDATE", fields={path: amount},
+                        entity="Campaign budget", name_field="name", labels={path: label})
+    if int(now.get("reference_count") or 0) > 1:
+        names = _sharing(client, cid, budget)
+        change.warnings.append(f"Shared by {len(names)} campaigns, all affected: {', '.join(names)}.")
+    return change
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     operation = str(arguments.get("operation") or "UPDATE").upper()
@@ -84,19 +100,5 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             budget = str(_area.current(client, cid, "campaign", campaign, ["campaign_budget"]).get("campaign_budget") or "")
             if not budget:
                 raise ValueError(f"Campaign {campaign} was not found in this account.")
-        # A budget is either daily or one total for the campaign's whole run (CUSTOM_PERIOD); change the kind it is,
-        # and say which on the card. Switching kinds is not offered.
-        period = str(_area.current(client, cid, "campaign_budget", budget, ["period"]).get("period") or "")
-        path, label = (
-            ("total_amount_micros", "total budget (whole run)") if period.endswith("CUSTOM_PERIOD")
-            else ("amount_micros", "daily budget")
-        )
-        change = ItemChange(
-            resource="campaign_budget", key=budget, operation="UPDATE", fields={path: amount},
-            entity="Campaign budget", name_field="name", labels={path: label},
-        )
-        names = _sharing(client, cid, budget)
-        if len(names) > 1:
-            change.warnings.append(f"Shared by {len(names)} campaigns, all affected: {', '.join(names)}.")
-        changes.append(change)
+        changes.append(budget_change(client, cid, budget, amount))
     return _area.respond(client, arguments, cid, changes)

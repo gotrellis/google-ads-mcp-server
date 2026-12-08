@@ -112,7 +112,8 @@ class ManageBudgetsTests(unittest.TestCase):
         self.assertEqual(out["change_items"][0]["field_readable"], "daily budget")
 
     def test_a_shared_budget_names_every_campaign_on_it(self):
-        ads = SharedFake(_state(**{CAMP2: ("campaign", {"name": "Brand", "status": "ENABLED", "campaign_budget": BUDGET})}))
+        ads = SharedFake(_state(**{CAMP2: ("campaign", {"name": "Brand", "status": "ENABLED", "campaign_budget": BUDGET}),
+                                   BUDGET: ("campaign_budget", {"name": "Runners budget", "amount_micros": 15_000_000, "reference_count": 2})}))
         out = _call(manage_budgets, ads, items=[{"budget_id": "22", "amount": 18}])
         self.assertIn("Brand", out["change_items"][0]["warnings"][0])
         self.assertIn("Custom Runners", out["change_items"][0]["warnings"][0])
