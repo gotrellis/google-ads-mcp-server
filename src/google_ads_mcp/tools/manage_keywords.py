@@ -11,7 +11,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from . import _area
+from . import _area, _engine
 from ._engine import ItemChange
 
 MATCH_TYPES = ("EXACT", "PHRASE", "BROAD")
@@ -54,18 +54,19 @@ TOOL = Tool(
 )
 
 
-def existing_keywords(client: Any, cid: str, ad_group: str) -> set[tuple[str, str]]:
+def existing_keywords(client: Any, cid: str, ad_group: str) -> dict[tuple[str, str], str]:
+    """(text lowercased, match type) -> resource name of each keyword in the ad group that isn't removed."""
     query = (
         "SELECT ad_group_criterion.resource_name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type "
         f"FROM ad_group_criterion WHERE ad_group_criterion.ad_group = '{ad_group}' AND ad_group_criterion.type = 'KEYWORD' "
         "AND ad_group_criterion.negative = FALSE AND ad_group_criterion.status != 'REMOVED'"
     )
     service = client.get_service("GoogleAdsService")
-    out = set()
+    out = {}
     for row in service.search(customer_id=cid, query=query):
         keyword = row.ad_group_criterion.keyword
         match = getattr(keyword.match_type, "name", keyword.match_type)
-        out.add((str(keyword.text).lower(), str(match)))
+        out[(str(keyword.text).lower(), str(match))] = str(row.ad_group_criterion.resource_name)
     return out
 
 
@@ -104,10 +105,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 raise ValueError(f"'{text[:30]}' is over 80 characters or 10 words.")
             if ad_group not in known:
                 known[ad_group] = existing_keywords(client, cid, ad_group)
-            if (text.lower(), match) in known[ad_group]:
-                skipped.append({"ad_group_id": ad_group_id, "text": text, "match_type": match, "reason": "already in the ad group"})
+            there = known[ad_group].get((text.lower(), match))
+            if there is not None:
+                skipped.append({"ad_group_id": ad_group_id, "text": text, "match_type": match, "reason": "already in the ad group",
+                                **({"criterion_id": there.rsplit("~", 1)[-1], "item_key": there} if there else {})})
                 continue
-            known[ad_group].add((text.lower(), match))
+            known[ad_group][(text.lower(), match)] = ""  # added by this call
             fields: dict[str, Any] = {"ad_group": ad_group, "status": "ENABLED", "keyword.text": text, "keyword.match_type": match}
             if item.get("cpc_bid") is not None:
                 fields["cpc_bid_micros"] = _area.micros(item["cpc_bid"], "cpc_bid")
@@ -138,4 +141,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             raise ValueError(f"Keyword {criterion_id}: nothing to change.")
         changes.append(ItemChange(resource="ad_group_criterion", key=key, operation="UPDATE", fields=fields, entity="Keyword",
                                   name_field="keyword.text", labels=LABELS, warnings=_bid_warnings(client, cid, ad_group, fields, seen)))
+    if skipped:  # how each existing keyword stands (paused, its ad group paused...), so the caller can act on it
+        state = _engine.read_state(client, cid, [s["item_key"] for s in skipped if s.get("item_key")])
+        for skip in skipped:
+            if skip.get("item_key") in state:
+                skip["state"] = state[skip["item_key"]]
     return _area.respond(client, arguments, cid, changes, {"skipped": skipped} if skipped else None)

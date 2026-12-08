@@ -42,8 +42,8 @@ def _kw(text, match="PHRASE", campaign="Custom Runners", ad_group="Runners"):
     return _ns(ad_group_criterion=_ns(keyword=keyword), campaign=_ns(name=campaign), ad_group=_ns(name=ad_group))
 
 
-def _negative(resource, text, match):
-    return _ns(**{resource: _ns(keyword=_ns(text=text, match_type=_ns(name=match)))})
+def _negative(resource, text, match, resource_name=f"customers/{CID}/campaignCriteria/11~901"):
+    return _ns(**{resource: _ns(resource_name=resource_name, keyword=_ns(text=text, match_type=_ns(name=match)))})
 
 
 def _call(tool, ads, **args):
@@ -79,6 +79,7 @@ class NegativeKeywordTests(unittest.TestCase):
         self.assertIn("one-word broad", warnings)
         self.assertIn("ikea rugs 8x10", warnings)
         self.assertEqual(out["skipped"][0]["text"], "cheap")
+        self.assertEqual(out["skipped"][0]["criterion_id"], "901")  # which negative it is, to remove or keep
 
     def test_shared_list_names_the_campaigns_it_reaches(self):
         ads = ScopeFake({SET: ("shared_set", {"name": "Competitors", "type": "NEGATIVE_KEYWORDS"})}, {

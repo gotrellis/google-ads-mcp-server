@@ -71,17 +71,18 @@ def _search(client: Any, cid: str, query: str) -> list[Any]:
     return list(service.search(customer_id=cid, query=query))
 
 
-def _existing(client: Any, cid: str, level: str, parent: str) -> set[tuple[str, str]]:
+def _existing(client: Any, cid: str, level: str, parent: str) -> dict[tuple[str, str], str]:
+    """(text lowercased, match type) -> resource name of each negative already on ``parent``."""
     resource, parent_field, _, _ = LEVELS[level]
     negative = "" if level == "SHARED_SET" else f" AND {resource}.negative = TRUE"
     query = (
-        f"SELECT {resource}.keyword.text, {resource}.keyword.match_type FROM {resource} "
+        f"SELECT {resource}.resource_name, {resource}.keyword.text, {resource}.keyword.match_type FROM {resource} "
         f"WHERE {resource}.{parent_field} = '{parent}' AND {resource}.type = 'KEYWORD'{negative}"
     )
-    out = set()
+    out = {}
     for row in _search(client, cid, query):
-        keyword = getattr(row, resource).keyword
-        out.add((str(keyword.text).lower(), str(_engine._plain(keyword.match_type))))
+        found = getattr(row, resource)
+        out[(str(found.keyword.text).lower(), str(_engine._plain(found.keyword.match_type)))] = str(found.resource_name)
     return out
 
 
@@ -125,10 +126,12 @@ def _create(client: Any, cid: str, level: str, target: str, keywords: Any) -> tu
         match = str((keyword or {}).get("match_type") or "").upper()
         if not text or match not in MATCH_TYPES:
             raise ValueError("Each keyword needs text and match_type (EXACT, PHRASE or BROAD).")
-        if (text.lower(), match) in existing:
-            skipped.append({"text": text, "match_type": match, "reason": "already a negative here"})
+        there = existing.get((text.lower(), match))
+        if there is not None:
+            skipped.append({"text": text, "match_type": match, "reason": "already a negative here",
+                            **({"criterion_id": there.rsplit("~", 1)[-1]} if there else {})})
             continue
-        existing.add((text.lower(), match))
+        existing[(text.lower(), match)] = ""  # added by this call
         warnings = []
         if match == "BROAD" and len(text.split()) == 1:
             warnings.append(f"A one-word broad negative blocks every search containing '{text}'.")

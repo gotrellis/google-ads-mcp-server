@@ -101,7 +101,9 @@ class KeywordTests(unittest.TestCase):
         creates = [op["ad_group_criterion_operation"]["create"] for op in ads.requests[0]["mutate_operations"]]
         self.assertEqual([c["keyword"] for c in creates], [{"text": "washable rugs", "match_type": "EXACT"}])
         self.assertEqual(creates[0]["cpc_bid_micros"], 1_100_000)
-        self.assertEqual(out["skipped"], [{"ad_group_id": "7", "text": "Wool Rugs", "match_type": "PHRASE", "reason": "already in the ad group"}])
+        self.assertEqual(out["skipped"], [{"ad_group_id": "7", "text": "Wool Rugs", "match_type": "PHRASE", "reason": "already in the ad group",
+                                           "criterion_id": "555", "item_key": KW,
+                                           "state": {"status": "ENABLED", "primary_status": None, "primary_status_reasons": None}}])
 
     def test_text_or_match_type_cannot_change_in_place(self):
         with self.assertRaisesRegex(ValueError, "add the new keyword"):

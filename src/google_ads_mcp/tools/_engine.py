@@ -33,6 +33,13 @@ from ._errors import explain, google_ads_error_message
 #: An amount more than this many times its current value (or less than its inverse) needs ``allow_large_change``.
 JUMP_FACTOR = 5
 
+#: Items Google reports serving for (resource-name segment -> resource). ``primary_status`` says whether one can run,
+#: and its reasons why not, with its campaign and ad group taken into account (AD_GROUP_PAUSED, CAMPAIGN_ENDED...).
+SERVING = {"campaigns": "campaign", "adGroups": "ad_group", "adGroupCriteria": "ad_group_criterion",
+           "adGroupAds": "ad_group_ad", "assetGroups": "asset_group"}
+STATE = ["status", "primary_status", "primary_status_reasons"]
+NOT_RUNNING = {"PAUSED", "REMOVED", "ENDED", "PENDING", "NOT_ELIGIBLE", "MISCONFIGURED"}
+
 
 @dataclass
 class ItemChange:
@@ -159,6 +166,47 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
             obj = getattr(row, resource)
             out[obj.resource_name] = {p: _get(obj, p) for p in paths}
     return out
+
+
+def _serving(name: Any) -> str | None:
+    """The resource of an existing item Google reports serving for, from its resource name; None otherwise."""
+    parts = str(name).split("/")
+    if len(parts) != 4 or parts[0] != "customers" or "-" in parts[3]:  # a temporary id: nothing to read yet
+        return None
+    return SERVING.get(parts[2])
+
+
+def _state_keys(items: list[ItemChange]) -> list[str]:
+    """What the state is read for: each changed item, and for a new item what it goes into (its ad group...)."""
+    keys: list[str] = []
+    for item in items:
+        names = [v for v in item.fields.values() if isinstance(v, str)] if item.operation == "CREATE" else [item.key]
+        keys += [n for n in names if _serving(n) and n not in keys]
+    return keys
+
+
+def read_state(client: Any, customer_id: str, names: list[str]) -> dict[str, dict[str, Any]]:
+    """Google's status, primary_status and primary_status_reasons per item. Context for the caller, never part of the
+    checksum (serving can change on its own between preview and confirm); a failed read gives {}."""
+    probes = [ItemChange(resource=_serving(n) or "", key=n, operation="UPDATE", fields=dict.fromkeys(STATE))
+              for n in names if _serving(n)]
+    try:
+        return read_current(client, customer_id, probes) if probes else {}
+    except Exception:
+        return {}
+
+
+def _not_running(item: ItemChange, state: dict[str, dict]) -> str | None:
+    """The card's warning for a new keyword or ad going into an ad group or campaign that isn't running."""
+    if item.operation != "CREATE" or item.resource not in ("ad_group_criterion", "ad_group_ad") or item.fields.get("negative"):
+        return None
+    for value in item.fields.values():
+        now = state.get(value) if isinstance(value, str) else None
+        if now and now.get("primary_status") in NOT_RUNNING:
+            why = ", ".join(str(r).lower().replace("_", " ") for r in now.get("primary_status_reasons") or [])
+            what = (_serving(value) or "").replace("_", " ")
+            return f"Its {what} isn't running ({why or str(now['primary_status']).lower()}), so this won't serve until that changes."
+    return None
 
 
 def checksum(customer_id: str, operations: list[dict], current: dict[str, dict]) -> str:
@@ -345,6 +393,11 @@ def run(
     expected = globals()["checksum"](customer_id, operations, current)
 
     if validate_only:
+        state = read_state(client, customer_id, _state_keys(items))
+        for item in items:
+            note = _not_running(item, state)
+            if note:
+                item.warnings.append(note)
         if send is None:
             _planning.with_retry(
                 lambda: service.mutate(
@@ -357,6 +410,7 @@ def run(
             "customer_id": customer_id,
             "checksum": expected,
             "change_items": _change_items(items, current, currency),
+            "state": state,
             "message": (
                 "Nothing has changed. Show change_items to the user and wait for approval, then call again with "
                 "validate_only=false, the same parameters and this checksum."
@@ -408,4 +462,5 @@ def run(
         else "PARTIAL" if "applied" in outcomes
         else "NOT_APPLIED"
     )
-    return {"status": status, "customer_id": customer_id, "results": settled}
+    return {"status": status, "customer_id": customer_id, "results": settled,
+            "state": read_state(client, customer_id, _state_keys(items))}

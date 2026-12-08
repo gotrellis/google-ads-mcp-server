@@ -40,8 +40,9 @@ def _state(kind="MANUAL_CPC", **campaign):
     }
 
 
-def _call(tool, state, **args):
-    return json.loads(tool.call(_client(FakeAds(state)), {"customer_id": CID, "_account_currency": "USD", **args})[0].text)
+def _call(tool, state, _ads=None, **args):
+    ads = _ads or FakeAds(state)
+    return json.loads(tool.call(_client(ads), {"customer_id": CID, "_account_currency": "USD", **args})[0].text)
 
 
 def _warnings(out):
@@ -166,3 +167,51 @@ class BiddingReadsTests(unittest.TestCase):
                                              "items": [{"ad_group_id": "5", "cpc_bid": 1.5}, {"ad_group_id": "5", "status": "PAUSED"},
                                                        {"ad_group_id": "5", "cpc_bid": 1.6}]})
         self.assertEqual(sum("FROM campaign " in q for q in queries), 1)
+
+
+class ItemStateTests(unittest.TestCase):
+    """Every answer carries Google's own state of the items it touches (and of what a new item goes into): status,
+    primary_status and its reasons, so the caller can act on how things stand, not just on what was asked."""
+
+    def _ads(self, ad_group_status="ENABLED", ad_group_serving="ELIGIBLE", reasons=()):
+        from tests.test_area_adgroups_ads_keywords import KeywordFake, _state as kw_state
+        state = kw_state()
+        state["customers/6584437513/adGroups/7"][1].update(
+            {"status": ad_group_status, "primary_status": ad_group_serving, "primary_status_reasons": list(reasons)})
+        state["customers/6584437513/adGroupCriteria/7~555"][1].update(
+            {"status": "PAUSED", "primary_status": "PAUSED", "primary_status_reasons": ["AD_GROUP_CRITERION_PAUSED"]})
+        return KeywordFake(state)
+
+    def test_adding_a_keyword_that_is_there_but_paused_says_so_with_its_id(self):
+        out = _call(manage_keywords, None, operation="CREATE",
+                    items=[{"ad_group_id": "7", "text": "Wool Rugs", "match_type": "PHRASE"}], _ads=self._ads())
+        self.assertEqual(out["status"], "NOTHING_TO_DO")
+        skip = out["skipped"][0]
+        self.assertEqual(skip["criterion_id"], "555")
+        self.assertEqual(skip["state"]["status"], "PAUSED")
+        self.assertEqual(skip["state"]["primary_status_reasons"], ["AD_GROUP_CRITERION_PAUSED"])
+
+    def test_a_preview_carries_the_state_of_the_item_it_changes(self):
+        out = _call(manage_keywords, None, items=[{"ad_group_id": "7", "criterion_id": "555", "cpc_bid": 1.0}],
+                    _ads=self._ads())
+        self.assertEqual(out["state"]["customers/6584437513/adGroupCriteria/7~555"]["primary_status"], "PAUSED")
+
+    def test_a_new_keyword_in_a_paused_ad_group_warns_it_will_not_run(self):
+        out = _call(manage_keywords, None, operation="CREATE",
+                    items=[{"ad_group_id": "7", "text": "jute rugs", "match_type": "EXACT"}],
+                    _ads=self._ads("PAUSED", "PAUSED", ["AD_GROUP_PAUSED"]))
+        self.assertEqual(out["state"]["customers/6584437513/adGroups/7"]["primary_status"], "PAUSED")
+        self.assertIn("ad group isn't running (ad group paused)", " ".join(_warnings(out)))
+
+    def test_a_new_keyword_in_a_running_ad_group_has_no_such_warning(self):
+        out = _call(manage_keywords, None, operation="CREATE",
+                    items=[{"ad_group_id": "7", "text": "jute rugs", "match_type": "EXACT"}], _ads=self._ads())
+        self.assertEqual(_warnings(out), [])
+
+    def test_a_failed_state_read_never_blocks_the_change(self):
+        ads = self._ads()
+        search = ads.search
+        ads.search = lambda customer_id, query: (_ for _ in ()).throw(RuntimeError("boom")) if "primary_status" in query else search(customer_id, query)
+        out = _call(manage_keywords, None, items=[{"ad_group_id": "7", "criterion_id": "555", "cpc_bid": 1.0}], _ads=ads)
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(out["state"], {})
