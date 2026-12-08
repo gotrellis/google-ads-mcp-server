@@ -46,6 +46,8 @@ class ItemChange:
     name_field: str | None = None
     name: str = ""
     warnings: list[str] = field(default_factory=list)
+    #: A create other operations in the same request refer to by ``key`` (a temporary ``.../-1`` resource name).
+    temp_id: bool = False
     #: Extra fields to read (e.g. ``status`` to confirm a removal).
     reads: list[str] = field(default_factory=list)
     #: Field path -> what people call it ("search partners"); defaults to the path in words.
@@ -102,7 +104,8 @@ def _operation(item: ItemChange) -> dict[str, Any]:
     if item.operation == "UPDATE":
         return {kind: {"update": {"resource_name": item.key, **_nested(item.fields)}, "update_mask": {"paths": list(item.fields)}}}
     if item.operation == "CREATE":
-        return {kind: {"create": _nested(item.fields)}}
+        body = _nested(item.fields)
+        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body}}
     if item.operation == "REMOVE":
         return {kind: {"remove": item.key}}
     raise ValueError(f"Unknown operation {item.operation!r}.")
@@ -304,6 +307,7 @@ def run(
     currency: str,
     allow_large_change: bool = False,
     send: Callable[[], tuple[dict[int, str], list[Any]]] | None = None,
+    atomic: bool = False,
 ) -> dict[str, Any]:
     """Preview or confirm ``items`` on one account; see the module docstring.
 
@@ -358,7 +362,8 @@ def run(
                 request={
                     "customer_id": customer_id,
                     "mutate_operations": operations,
-                    "partial_failure": True,
+                    # Linked creates (temporary ids) must succeed or fail together (Google's partial-failure guide).
+                    "partial_failure": not atomic,
                     "response_content_type": "MUTABLE_RESOURCE",
                 }
             )

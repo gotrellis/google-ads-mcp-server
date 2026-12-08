@@ -1,0 +1,113 @@
+"""manage_asset_groups, manage_product_groups, manage_assets, manage_experiments, manage_labels,
+manage_label_associations.
+
+Run with: ``uv run python -m unittest tests.test_area_more``
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from types import SimpleNamespace as NS
+
+from google_ads_mcp.tools import (
+    manage_asset_groups,
+    manage_assets,
+    manage_experiments,
+    manage_label_associations,
+    manage_labels,
+    manage_product_groups,
+)
+from tests.test_engine import CID, FakeAds, _client
+
+
+def _call(tool, ads, client=None, **args):
+    return json.loads(tool.call(client or _client(ads), {"customer_id": CID, "_account_currency": "USD", **args})[0].text)
+
+
+def _ops(ads):
+    return ads.requests[0]["mutate_operations"]
+
+
+class AssetGroupTests(unittest.TestCase):
+    def test_status_and_assets(self):
+        ag = f"customers/{CID}/assetGroups/5"
+        ads = FakeAds({ag: ("asset_group", {"name": "Rugs", "status": "ENABLED"})})
+        _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "status": "PAUSED"},
+                                               {"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
+        self.assertEqual(_ops(ads)[0]["asset_group_operation"]["update"], {"resource_name": ag, "status": "PAUSED"})
+        self.assertEqual(_ops(ads)[1]["asset_group_asset_operation"]["create"],
+                         {"asset_group": ag, "asset": f"customers/{CID}/assets/77", "field_type": "HEADLINE"})
+
+
+class ProductGroupTests(unittest.TestCase):
+    def test_bid_on_a_product_group(self):
+        key = f"customers/{CID}/adGroupCriteria/7~88"
+        ads = FakeAds({key: ("ad_group_criterion", {"display_name": "Wool rugs", "cpc_bid_micros": 500_000, "negative": False})})
+        out = _call(manage_product_groups, ads, items=[{"ad_group_id": "7", "criterion_id": "88", "cpc_bid": 0.6}])
+        self.assertEqual(out["change_items"][0]["original_value_readable"], "0.50 USD")
+
+    def test_an_excluded_product_group_has_no_bid(self):
+        key = f"customers/{CID}/adGroupCriteria/7~88"
+        ads = FakeAds({key: ("ad_group_criterion", {"display_name": "Wool rugs", "cpc_bid_micros": 0, "negative": True})})
+        with self.assertRaisesRegex(ValueError, "excluded"):
+            _call(manage_product_groups, ads, items=[{"ad_group_id": "7", "criterion_id": "88", "cpc_bid": 0.6}])
+
+
+class AssetTests(unittest.TestCase):
+    def test_a_new_callout_on_a_campaign_is_one_atomic_create_and_link(self):
+        ads = FakeAds({})
+        out = _call(manage_assets, ads, items=[{"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+                                                "callout_text": "Free shipping"}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["create"]["callout_asset"], {"callout_text": "Free shipping"})
+        self.assertEqual(_ops(ads)[1]["campaign_asset_operation"]["create"]["field_type"], "CALLOUT")
+        self.assertIn("Free shipping", [l["value_readable"] for l in out["change_items"]])
+
+    def test_sitelink_needs_text_and_url(self):
+        with self.assertRaisesRegex(ValueError, "link_text"):
+            _call(manage_assets, FakeAds({}), items=[{"kind": "SITELINK", "action": "ADD", "level": "ACCOUNT", "final_url": "https://a.com"}])
+
+    def test_remove_a_link(self):
+        key = f"customers/{CID}/campaignAssets/11~77~CALLOUT"
+        ads = FakeAds({key: ("campaign_asset", {"status": "ENABLED"})})
+        _call(manage_assets, ads, items=[{"kind": "CALLOUT", "action": "REMOVE", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "77"}])
+        self.assertEqual(_ops(ads)[0]["campaign_asset_operation"], {"remove": key})
+
+
+class ExperimentTests(unittest.TestCase):
+    def test_promote_is_reported_as_running_at_google(self):
+        key = f"customers/{CID}/experiments/3"
+        ads = FakeAds({key: ("experiment", {"name": "Broad test", "status": "ENABLED"})})
+        service = NS(promote_experiment=lambda **kw: NS(), end_experiment=lambda **kw: NS())
+        client = NS(get_service=lambda name: service if name == "ExperimentService" else ads)
+        proposal = _call(manage_experiments, ads, client, operation="PROMOTE", items=[{"experiment_id": "3"}])
+        self.assertIn("promote", proposal["change_items"][0]["value_readable"].lower())
+        done = _call(manage_experiments, ads, client, operation="PROMOTE", items=[{"experiment_id": "3"}],
+                     validate_only=False, checksum=proposal["checksum"])
+        self.assertEqual(done["results"][0]["outcome"], "unknown")
+        self.assertIn("background", done["results"][0]["reason"])
+
+    def test_creating_an_experiment_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "Google Ads"):
+            _call(manage_experiments, FakeAds({}), operation="CREATE", items=[{"experiment_id": "3"}])
+
+
+class LabelTests(unittest.TestCase):
+    def test_create_a_label_with_googles_inputs(self):
+        ads = FakeAds({})
+        _call(manage_labels, ads, operation="CREATE", name="Q1 test", background_color="#FF5733", description="Test")
+        self.assertEqual(_ops(ads)[0]["label_operation"]["create"],
+                         {"name": "Q1 test", "text_label": {"background_color": "#FF5733", "description": "Test"}})
+
+    def test_associate_a_label_with_a_campaign_and_remove_it(self):
+        ads = FakeAds({f"customers/{CID}/campaignLabels/11~9": ("campaign_label", {"label": "x"})})
+        _call(manage_label_associations, ads, operation="CREATE", association_type="CAMPAIGN", resource_id="11", label_id="9")
+        self.assertEqual(_ops(ads)[0]["campaign_label_operation"]["create"],
+                         {"campaign": f"customers/{CID}/campaigns/11", "label": f"customers/{CID}/labels/9"})
+        ads2 = FakeAds({f"customers/{CID}/campaignLabels/11~9": ("campaign_label", {"label": "x"})})
+        _call(manage_label_associations, ads2, operation="REMOVE", association_type="CAMPAIGN", resource_id="11", label_id="9")
+        self.assertEqual(_ops(ads2)[0]["campaign_label_operation"], {"remove": f"customers/{CID}/campaignLabels/11~9"})
+
+
+if __name__ == "__main__":
+    unittest.main()

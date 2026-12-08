@@ -311,3 +311,16 @@ class CustomSendTests(unittest.TestCase):
 
     def test_an_unset_target_roas_reads_as_not_set(self):
         self.assertEqual(_engine._readable("maximize_conversion_value.target_roas", 0.0, "USD"), "not set")
+
+
+class LinkedCreateTests(unittest.TestCase):
+    def test_a_temporary_id_goes_into_the_create_and_atomic_turns_off_partial_failure(self):
+        ads = FakeAds({})
+        asset = ItemChange(resource="asset", key=f"customers/{CID}/assets/-1", operation="CREATE",
+                           fields={"callout_asset.callout_text": "Free shipping"}, temp_id=True)
+        link = ItemChange(resource="campaign_asset", key="link", operation="CREATE",
+                          fields={"campaign": CAMPAIGN, "asset": f"customers/{CID}/assets/-1", "field_type": "CALLOUT"})
+        proposal = _engine.run(_client(ads), CID, [asset, link], validate_only=True, checksum=None, currency="USD", atomic=True)
+        self.assertEqual(ads.requests[0]["mutate_operations"][0]["asset_operation"]["create"]["resource_name"], f"customers/{CID}/assets/-1")
+        _engine.run(_client(ads), CID, [asset, link], validate_only=False, checksum=proposal["checksum"], currency="USD", atomic=True)
+        self.assertFalse(ads.requests[-1]["partial_failure"])

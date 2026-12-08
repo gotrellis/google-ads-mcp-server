@@ -81,7 +81,13 @@ def current(client: Any, cid: str, resource: str, key: str, paths: list[str]) ->
 
 
 def respond(
-    client: Any, arguments: dict[str, Any], cid: str, changes: list[ItemChange], extra: dict[str, Any] | None = None
+    client: Any,
+    arguments: dict[str, Any],
+    cid: str,
+    changes: list[ItemChange],
+    extra: dict[str, Any] | None = None,
+    *,
+    atomic: bool = False,
 ) -> list[TextContent]:
     if not changes:
         return [TextContent(type="text", text=json.dumps({"status": "NOTHING_TO_DO", "customer_id": cid, **(extra or {})}))]
@@ -93,5 +99,6 @@ def respond(
         checksum=arguments.get("checksum"),
         currency=str(arguments.get("_account_currency") or ""),
         allow_large_change=bool(arguments.get("allow_large_change")),
+        atomic=atomic,
     )
     return [TextContent(type="text", text=json.dumps({**answer, **(extra or {})}))]
