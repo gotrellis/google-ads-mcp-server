@@ -12,7 +12,7 @@ from unittest import mock
 
 from google.ads.googleads.errors import GoogleAdsException
 
-from google_ads_mcp.tools import _planning
+from google_ads_mcp.tools import _planning, find_locations, keyword_ideas, keyword_volumes
 
 
 def _google_error(code_name: str, message: str = "boom") -> GoogleAdsException:
@@ -165,6 +165,154 @@ class MetricsRowTests(unittest.TestCase):
     def test_a_zero_bid_is_unknown_not_free(self):
         row = _planning.metrics_row("x", _metrics(low_top_of_page_bid_micros=0, high_top_of_page_bid_micros=0), "")
         self.assertEqual((row["top_of_page_bid_low"], row["top_of_page_bid_high"]), (None, None))
+
+
+def _payload(result):
+    assert len(result) == 1, result
+    return json.loads(result[0].text)
+
+
+def _idea(text, brand=None):
+    concepts = [SimpleNamespace(name=brand, concept_group=SimpleNamespace(name="Brand", type_=SimpleNamespace(name="OTHER_BRANDS")))] if brand else []
+    return SimpleNamespace(text=text, keyword_idea_metrics=_metrics(), keyword_annotations=SimpleNamespace(concepts=concepts))
+
+
+class _Client:
+    """A client whose services are mocks; the language lookup always knows English."""
+
+    def __init__(self):
+        self.idea_service = mock.Mock()
+        self.geo_service = mock.Mock()
+        self.ads_service = mock.Mock()
+        self.ads_service.search.return_value = [
+            SimpleNamespace(language_constant=SimpleNamespace(id=1000, code="en", name="English"))
+        ]
+        self.enums = SimpleNamespace(
+            KeywordPlanNetworkEnum=SimpleNamespace(GOOGLE_SEARCH="GS", GOOGLE_SEARCH_AND_PARTNERS="GSP"),
+            KeywordPlanKeywordAnnotationEnum=SimpleNamespace(KEYWORD_CONCEPT="CONCEPT"),
+        )
+
+    def get_service(self, name):
+        return {
+            "KeywordPlanIdeaService": self.idea_service,
+            "GeoTargetConstantService": self.geo_service,
+            "GoogleAdsService": self.ads_service,
+        }[name]
+
+
+class _ToolTest(unittest.TestCase):
+    def setUp(self):
+        _planning._LAST_CALL.clear()
+        _planning._LANGUAGES.clear()
+        self.client = _Client()
+        patcher = mock.patch.object(_planning, "MIN_GAP", 0.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class KeywordIdeasTests(_ToolTest):
+    def _call(self, **arguments):
+        return _payload(keyword_ideas.call(self.client, {"customer_id": "6584437513", **arguments}))
+
+    def test_keyword_seed_request_and_rows(self):
+        self.client.idea_service.generate_keyword_ideas.return_value = [_idea("wool rugs"), _idea("ikea rug", brand="IKEA")]
+        out = self._call(keywords=["wool rugs"], locations=["2840"], language="English", _account_currency="USD")
+        request = self.client.idea_service.generate_keyword_ideas.call_args.kwargs["request"]
+        self.assertEqual(request["keyword_seed"], {"keywords": ["wool rugs"]})
+        self.assertEqual(request["geo_target_constants"], ["geoTargetConstants/2840"])
+        self.assertEqual(request["language"], "languageConstants/1000")
+        self.assertEqual(request["keyword_plan_network"], "GS")
+        self.assertEqual(request["keyword_annotation"], ["CONCEPT"])
+        self.assertFalse(request["include_adult_keywords"])
+        self.assertEqual(out["ideas"][0]["top_of_page_bid_low"], 0.77)
+        self.assertEqual(out["ideas"][0]["currency"], "USD")
+        self.assertEqual(out["ideas"][1]["concepts"], [{"name": "IKEA", "group": "Brand", "group_type": "OTHER_BRANDS"}])
+        self.assertEqual(
+            out["settings"],
+            {
+                "account": "6584437513",
+                "locations": ["2840"],
+                "language": "English",
+                "network": "google_search",
+                "months": "last 12 months (Google's default)",
+                "seed": {"keywords": ["wool rugs"]},
+            },
+        )
+
+    def test_limit_stops_reading(self):
+        self.client.idea_service.generate_keyword_ideas.return_value = [_idea(f"k{n}") for n in range(50)]
+        out = self._call(keywords=["rugs"], limit=3)
+        self.assertEqual([idea["keyword"] for idea in out["ideas"]], ["k0", "k1", "k2"])
+
+    def test_keywords_and_url_together(self):
+        self.client.idea_service.generate_keyword_ideas.return_value = []
+        self._call(keywords=["rugs"], url="https://abanirugs.com/wool")
+        request = self.client.idea_service.generate_keyword_ideas.call_args.kwargs["request"]
+        self.assertEqual(request["keyword_and_url_seed"], {"keywords": ["rugs"], "url": "https://abanirugs.com/wool"})
+
+    def test_site_seed(self):
+        self.client.idea_service.generate_keyword_ideas.return_value = []
+        self._call(site="abanirugs.com")
+        request = self.client.idea_service.generate_keyword_ideas.call_args.kwargs["request"]
+        self.assertEqual(request["site_seed"], {"site": "abanirugs.com"})
+
+    def test_bad_seeds_refused_before_google(self):
+        for arguments, message in (
+            ({}, "keywords, url or site"),
+            ({"keywords": ["x"] * 21}, "1 to 20"),
+            ({"keywords": ["a" * 81]}, "80 characters"),
+            ({"keywords": ["one two three four five six seven eight nine ten eleven"]}, "10 words"),
+            ({"site": "a.com", "keywords": ["x"]}, "site"),
+            ({"keywords": ["x"], "limit": 5000}, "limit"),
+        ):
+            with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, message):
+                self._call(**arguments)
+        self.client.idea_service.generate_keyword_ideas.assert_not_called()
+
+    def test_legacy_connection_currency_blank(self):
+        self.client.idea_service.generate_keyword_ideas.return_value = [_idea("wool rugs")]
+        out = self._call(keywords=["wool rugs"])
+        self.assertEqual((out["currency"], out["ideas"][0]["currency"], out["ideas"][0]["top_of_page_bid_high"]), ("", "", 3.5))
+
+
+class KeywordVolumesTests(_ToolTest):
+    def test_rows_with_close_variants(self):
+        result = SimpleNamespace(text="wool area rug", close_variants=["wool area rugs"], keyword_metrics=_metrics())
+        self.client.idea_service.generate_keyword_historical_metrics.return_value = SimpleNamespace(results=[result])
+        out = _payload(
+            keyword_volumes.call(
+                self.client,
+                {"customer_id": "6584437513", "keywords": ["wool area rug"], "network": "google_search_and_partners", "_account_currency": "CAD"},
+            )
+        )
+        request = self.client.idea_service.generate_keyword_historical_metrics.call_args.kwargs["request"]
+        self.assertEqual((request["keywords"], request["keyword_plan_network"]), (["wool area rug"], "GSP"))
+        self.assertEqual(out["keywords"][0]["close_variants"], ["wool area rugs"])
+        self.assertEqual(out["keywords"][0]["currency"], "CAD")
+        self.assertEqual(out["settings"]["network"], "google_search_and_partners")
+
+    def test_too_many_keywords_refused(self):
+        with self.assertRaisesRegex(ValueError, "10,000"):
+            keyword_volumes.call(self.client, {"customer_id": "1", "keywords": ["k"] * 10_001})
+        self.client.idea_service.generate_keyword_historical_metrics.assert_not_called()
+
+
+class FindLocationsTests(_ToolTest):
+    def test_request_and_rows(self):
+        geo = SimpleNamespace(id=1002451, name="Toronto", canonical_name="Toronto,Ontario,Canada", target_type="City", country_code="CA")
+        suggestion = SimpleNamespace(search_term="Toronto", geo_target_constant=geo, reach=5600000)
+        self.client.geo_service.suggest_geo_target_constants.return_value = SimpleNamespace(geo_target_constant_suggestions=[suggestion])
+        out = _payload(find_locations.call(self.client, {"names": ["Toronto"], "country_code": "ca"}))
+        request = self.client.geo_service.suggest_geo_target_constants.call_args.kwargs["request"]
+        self.assertEqual(request, {"locale": "en", "country_code": "CA", "location_names": {"names": ["Toronto"]}})
+        self.assertEqual(
+            out["locations"],
+            [{"query": "Toronto", "id": "1002451", "name": "Toronto,Ontario,Canada", "type": "City", "country_code": "CA", "reach": 5600000}],
+        )
+
+    def test_names_required(self):
+        with self.assertRaisesRegex(ValueError, "1 to 10"):
+            find_locations.call(self.client, {"names": []})
 
 
 if __name__ == "__main__":

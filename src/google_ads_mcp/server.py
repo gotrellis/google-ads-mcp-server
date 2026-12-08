@@ -34,7 +34,10 @@ from .tools import (
     apply_campaign_label,
     check_fields,
     create_label,
+    find_locations,
     gaql_search,
+    keyword_ideas,
+    keyword_volumes,
     list_customers,
     remove_campaign_label,
     remove_negative_keyword,
@@ -66,6 +69,9 @@ TOOL_MODULES = [
     search,
     gaql_search,
     check_fields,
+    keyword_ideas,
+    keyword_volumes,
+    find_locations,
     # Writes — campaigns
     set_campaign_status,
     update_campaign_budget,
@@ -81,6 +87,10 @@ TOOL_MODULES = [
     add_negative_keyword,
     remove_negative_keyword,
 ]
+
+
+#: Tools that report money and need the account's currency, which only the account map knows.
+_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes)
 
 
 def _build_dispatch():
@@ -126,7 +136,13 @@ def _build_dispatch():
             if mod.TOOL.name == name:
                 if mod is list_customers and _config().accounts is not None:
                     return list_customers.from_account_map(_config().accounts)
-                return mod.call(_get_client(arguments), arguments)
+                client = _get_client(arguments)
+                accounts = _config().accounts
+                if mod in _CURRENCY_TOOLS and accounts is not None:
+                    customer_id = str(arguments.get("customer_id") or "").replace("-", "").strip()
+                    entry = accounts.get(customer_id)
+                    arguments = {**arguments, "_account_currency": entry.currency_code if entry else ""}
+                return mod.call(client, arguments)
         raise ValueError(f"Unknown tool: {name!r}")
 
     return _dispatch
