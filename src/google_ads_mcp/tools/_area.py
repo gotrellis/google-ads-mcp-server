@@ -67,13 +67,24 @@ def items_of(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+def status(value: Any) -> str:
+    text = str(value or "").upper()
+    if text not in ("ENABLED", "PAUSED"):
+        raise ValueError("status must be ENABLED or PAUSED.")
+    return text
+
+
 def current(client: Any, cid: str, resource: str, key: str, paths: list[str]) -> dict[str, Any]:
     """Current values of ``paths`` on one item (empty dict when it does not exist)."""
     probe = ItemChange(resource=resource, key=key, operation="UPDATE", fields=dict.fromkeys(paths))
     return _engine.read_current(client, cid, [probe]).get(key, {})
 
 
-def respond(client: Any, arguments: dict[str, Any], cid: str, changes: list[ItemChange]) -> list[TextContent]:
+def respond(
+    client: Any, arguments: dict[str, Any], cid: str, changes: list[ItemChange], extra: dict[str, Any] | None = None
+) -> list[TextContent]:
+    if not changes:
+        return [TextContent(type="text", text=json.dumps({"status": "NOTHING_TO_DO", "customer_id": cid, **(extra or {})}))]
     answer = _engine.run(
         client,
         cid,
@@ -83,4 +94,4 @@ def respond(client: Any, arguments: dict[str, Any], cid: str, changes: list[Item
         currency=str(arguments.get("_account_currency") or ""),
         allow_large_change=bool(arguments.get("allow_large_change")),
     )
-    return [TextContent(type="text", text=json.dumps(answer))]
+    return [TextContent(type="text", text=json.dumps({**answer, **(extra or {})}))]

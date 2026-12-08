@@ -243,3 +243,34 @@ class RealEnumTests(unittest.TestCase):
 class NotSetTests(unittest.TestCase):
     def test_a_zero_amount_reads_as_not_set(self):
         self.assertEqual(_engine._readable("target_cpa_micros", 0, "USD"), "not set")
+
+
+class ListValueTests(unittest.TestCase):
+    def test_a_list_of_text_assets_reads_and_compares_as_texts(self):
+        read = _engine._plain([SimpleNamespace(text="A"), SimpleNamespace(text="B")])
+        self.assertEqual(read, ["A", "B"])
+        self.assertEqual(_engine._comparable([{"text": "A"}, {"text": "B"}]), ["A", "B"])
+
+
+class DisplayTests(unittest.TestCase):
+    def test_a_removal_reads_as_removed(self):
+        item = ItemChange(resource="ad_group_criterion", key="k", operation="REMOVE", entity="Keyword", name="wool rugs")
+        line = _engine._change_items([item], {"k": {}}, "USD")[0]
+        self.assertEqual((line["field_readable"], line["original_value_readable"], line["value_readable"]),
+                         ("keyword", "wool rugs", "removed"))
+
+    def test_references_to_other_items_are_not_shown_as_lines(self):
+        item = ItemChange(resource="ad_group_criterion", key="k", operation="CREATE",
+                          fields={"ad_group": "customers/1/adGroups/7", "keyword.text": "rugs"}, name="rugs")
+        self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
+
+    def test_the_jump_message_uses_the_items_label(self):
+        ads = FakeAds({BUDGET: ("campaign_budget", {"name": "B", "amount_micros": 10_000})})
+        change = ItemChange(resource="campaign_budget", key=BUDGET, operation="UPDATE", fields={"amount_micros": 1_500_000},
+                            labels={"amount_micros": "daily budget"})
+        with self.assertRaisesRegex(ValueError, "^daily budget"):
+            _engine.run(_client(ads), CID, [change], validate_only=True, checksum=None, currency="USD")
+
+    def test_moving_onto_another_item_is_still_shown_on_an_update(self):
+        item = ItemChange(resource="campaign", key="k", operation="UPDATE", fields={"campaign_budget": "customers/1/campaignBudgets/9"})
+        self.assertEqual(len(_engine._change_items([item], {"k": {}}, "USD")), 1)

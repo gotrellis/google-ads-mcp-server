@@ -39,8 +39,11 @@ from .tools import (
     keyword_ideas,
     keyword_volumes,
     list_customers,
+    manage_ad_groups,
+    manage_ads,
     manage_budgets,
     manage_campaigns,
+    manage_keywords,
     remove_campaign_label,
     remove_negative_keyword,
     search,
@@ -77,6 +80,9 @@ TOOL_MODULES = [
     # Writes — area tools (preview, confirm, verify)
     manage_campaigns,
     manage_budgets,
+    manage_ad_groups,
+    manage_ads,
+    manage_keywords,
     # Writes — campaigns
     set_campaign_status,
     update_campaign_budget,

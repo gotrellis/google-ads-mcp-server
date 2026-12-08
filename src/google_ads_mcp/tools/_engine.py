@@ -45,6 +45,8 @@ class ItemChange:
     name_field: str | None = None
     name: str = ""
     warnings: list[str] = field(default_factory=list)
+    #: Extra fields to read (e.g. ``status`` to confirm a removal).
+    reads: list[str] = field(default_factory=list)
     #: Field path -> what people call it ("search partners"); defaults to the path in words.
     labels: dict[str, str] = field(default_factory=dict)
 
@@ -55,8 +57,24 @@ def _plain(value: Any) -> Any:
         return value.name
     if value is None or isinstance(value, str | int | float | bool):
         return value
+    text = getattr(value, "text", None)
+    if isinstance(text, str):  # an ad text asset (headline, description)
+        return text
     name = getattr(value, "name", None)
-    return name if isinstance(name, str) else value
+    if isinstance(name, str):
+        return name
+    if not isinstance(value, dict) and hasattr(value, "__iter__"):  # a repeated field
+        return [_plain(v) for v in value]
+    return value
+
+
+def _comparable(value: Any) -> Any:
+    """A value as asked (``[{"text": ...}]``) or as read (``["..."]``), in one form for comparing and showing."""
+    if isinstance(value, dict) and "text" in value:
+        return value["text"]
+    if isinstance(value, list):
+        return [_comparable(v) for v in value]
+    return value
 
 
 def _get(obj: Any, path: str) -> Any:
@@ -94,8 +112,11 @@ def money(micros: Any, currency: str) -> str:
 
 
 def _readable(path: str, value: Any, currency: str) -> str:
+    value = _comparable(value)
     if value is None:
         return ""
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return " | ".join(value)
     if path.endswith("_micros") and isinstance(value, int | float):
         return money(value, currency) if value else "not set"
     if isinstance(value, list | dict):
@@ -116,7 +137,11 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
     out: dict[str, dict[str, Any]] = {}
     service = client.get_service("GoogleAdsService")
     for resource, group in by_resource.items():
-        paths = sorted({p for item in group for p in item.fields} | {item.name_field for item in group if item.name_field})
+        paths = sorted(
+            {p for item in group for p in item.fields}
+            | {item.name_field for item in group if item.name_field}
+            | {p for item in group for p in item.reads}
+        )
         select = ", ".join([f"{resource}.resource_name", *[f"{resource}.{p}" for p in paths]])
         keys = ", ".join(f"'{item.key}'" for item in group)
         query = f"SELECT {select} FROM {resource} WHERE {resource}.resource_name IN ({keys})"
@@ -150,7 +175,7 @@ def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, a
         for path, value in item.fields.items():
             if path.endswith("_micros") and _jump(now.get(path), value):
                 message = (
-                    f"{_field_label(path)} {_readable(path, now.get(path), currency)} → {_readable(path, value, currency)} "
+                    f"{item.labels.get(path) or _field_label(path)} {_readable(path, now.get(path), currency)} → {_readable(path, value, currency)} "
                     f"is more than {JUMP_FACTOR}× up or down"
                 )
                 if not allow_large_change:
@@ -162,8 +187,23 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
     lines = []
     for item in items:
         now = current.get(item.key, {})
-        fields = item.fields or {"": None}
-        for path, value in fields.items():
+        if item.operation == "REMOVE":
+            lines.append(
+                {
+                    "operation": "REMOVE",
+                    "entity_readable": item.entity or item.resource,
+                    "primary_key_readable": item.name or item.key,
+                    "field_readable": (item.entity or item.resource).lower(),
+                    "value_readable": "removed",
+                    "original_value_readable": item.name or item.key,
+                    "item_key": item.key,
+                    "warnings": list(item.warnings),
+                }
+            )
+            continue
+        for path, value in item.fields.items():
+            if item.operation == "CREATE" and isinstance(value, str) and value.startswith("customers/"):
+                continue  # a link to another item (its ad group, budget...): named by the item, not a change line
             lines.append(
                 {
                     "operation": item.operation,
@@ -224,7 +264,7 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
         return {**base, "outcome": "applied" if gone else "not_applied", **({} if gone else {"reason": "Still there in Google Ads."})}
     if now is None:
         return {**base, "outcome": "unknown", "reason": "The item could not be found after the change."}
-    kept = {p: v for p, v in item.fields.items() if str(now.get(p)) != str(v)}
+    kept = {p: v for p, v in item.fields.items() if str(_comparable(now.get(p))) != str(_comparable(v))}
     nows = "; ".join(_readable(p, now.get(p), currency) for p in item.fields)
     if not kept:
         return {**base, "outcome": "applied", "now": nows}
