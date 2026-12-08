@@ -34,8 +34,11 @@ def _languages_client(rows=None):
     return client, service
 
 
+_MONTHS = {"OCTOBER": 11, "NOVEMBER": 12}  # MonthOfYear values: JANUARY = 2
+
+
 def _month(name: str) -> SimpleNamespace:
-    return SimpleNamespace(name=name)
+    return SimpleNamespace(name=name, value=_MONTHS[name])
 
 
 def _metrics(**overrides):
@@ -163,6 +166,9 @@ class LocationAndNetworkTests(unittest.TestCase):
 
 
 class MetricsRowTests(unittest.TestCase):
+    def test_month_labels_once(self):
+        self.assertEqual(_planning.month_labels(_metrics()), ["2026-10", "2026-11"])
+
     def test_metrics_row_converts_micros(self):
         row = _planning.metrics_row("wool rugs", _metrics(), "USD")
         self.assertEqual(
@@ -170,10 +176,7 @@ class MetricsRowTests(unittest.TestCase):
             {
                 "keyword": "wool rugs",
                 "avg_monthly_searches": 33100,
-                "monthly_searches": [
-                    {"month": "2026-10", "searches": 27100},
-                    {"month": "2026-11", "searches": 33100},
-                ],
+                "monthly_searches": [27100, 33100],
                 "competition": "HIGH",
                 "competition_index": 100,
                 "top_of_page_bid_low": 0.77,
@@ -255,9 +258,16 @@ class KeywordIdeasTests(_ToolTest):
                 "language": "English",
                 "network": "google_search",
                 "months": "last 12 months (Google's default)",
+                "trend_months": ["2026-10", "2026-11"],
                 "seed": {"keywords": ["wool rugs"]},
             },
         )
+
+    def test_default_is_50_ideas(self):
+        self.client.idea_service.generate_keyword_ideas.return_value = [_idea(f"k{n}") for n in range(80)]
+        out = self._call(keywords=["rugs"])
+        self.assertEqual(len(out["ideas"]), 50)
+        self.assertEqual(self.client.idea_service.generate_keyword_ideas.call_args.kwargs["request"]["page_size"], 50)
 
     def test_limit_stops_reading(self):
         self.client.idea_service.generate_keyword_ideas.return_value = [_idea(f"k{n}") for n in range(50)]

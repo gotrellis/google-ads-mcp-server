@@ -15,7 +15,8 @@ from mcp.types import TextContent, Tool
 
 from . import _planning
 
-DEFAULT_LIMIT = 200
+# ponytail: 50 keeps one answer under chat's 80,000-character tool limit; Q asks for more when it needs them.
+DEFAULT_LIMIT = 50
 MAX_LIMIT = 1000
 MAX_SEEDS = 20
 
@@ -27,7 +28,7 @@ TOOL = Tool(
         "trend, competition (advertisers bidding), the top-of-page bid range in the account's currency and "
         "Google's concept labels (BRAND / OTHER_BRANDS / NON_BRAND groups). `locations` are Google location ids "
         "(use find_locations for place names); `language` is a name or code (English, en). Defaults: Google "
-        "search only, last 12 months, 200 ideas. Read-only. Allows about one call per second per account."
+        "search only, last 12 months, 50 ideas (`limit` up to 1000). `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only. Allows about one call per second per account."
     ),
     inputSchema={
         "type": "object",
@@ -113,6 +114,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             "language": language[1] if language else "all languages",
             "network": network_name,
             "months": "last 12 months (Google's default)",
+            "trend_months": _planning.month_labels(ideas[0].keyword_idea_metrics) if ideas else [],
             "seed": seed,
         },
         "currency": currency,

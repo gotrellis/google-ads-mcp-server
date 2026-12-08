@@ -21,7 +21,7 @@ TOOL = Tool(
         "Google Keyword Planner: search volume for exact `keywords` (up to 10,000) on one account: average "
         "monthly searches, monthly trend, competition and the top-of-page bid range in the account's currency, "
         "with the close variants Google counts together. `locations` are Google location ids (find_locations); "
-        "`language` is a name or code. Default network Google search only, last 12 months. Read-only."
+        "`language` is a name or code. Default network Google search only, last 12 months. `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only."
     ),
     inputSchema={
         "type": "object",
@@ -67,6 +67,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             "language": language[1] if language else "all languages",
             "network": network_name,
             "months": "last 12 months (Google's default)",
+            "trend_months": _planning.month_labels(response.results[0].keyword_metrics) if response.results else [],
         },
         "currency": currency,
         "keywords": [

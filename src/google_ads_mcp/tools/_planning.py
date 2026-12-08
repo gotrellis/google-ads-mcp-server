@@ -7,7 +7,6 @@ come from Google (``language_constant``), never from a table of our own.
 
 from __future__ import annotations
 
-import calendar
 import threading
 import time
 from collections.abc import Callable
@@ -113,20 +112,23 @@ def _money(micros: Any) -> float | None:
     return round(micros / 1_000_000, 2) if micros else None
 
 
+def _known_months(metrics: Any) -> list[Any]:
+    # MonthOfYear: UNSPECIFIED = 0, UNKNOWN = 1, JANUARY = 2 ... DECEMBER = 13.
+    return [v for v in metrics.monthly_search_volumes if 2 <= int(v.month.value) <= 13]
+
+
+def month_labels(metrics: Any) -> list[str]:
+    """The trend's months as YYYY-MM, once per answer (every keyword in one call shares them)."""
+    return [f"{v.year}-{int(v.month.value) - 1:02d}" for v in _known_months(metrics)]
+
+
 def metrics_row(text: str, metrics: Any, currency: str) -> dict[str, Any]:
-    """One keyword's numbers, flat, with money in the account's currency."""
-    months = [
-        {
-            "month": f"{volume.year}-{list(calendar.month_name).index(volume.month.name.title()):02d}",
-            "searches": volume.monthly_searches,
-        }
-        for volume in metrics.monthly_search_volumes
-        if volume.month.name.title() in calendar.month_name
-    ]
+    """One keyword's numbers, flat, with money in the account's currency; the trend is bare counts
+    in the order of ``settings.trend_months`` (labels per keyword made a 200-idea answer too big for chat)."""
     return {
         "keyword": text,
         "avg_monthly_searches": metrics.avg_monthly_searches,
-        "monthly_searches": months,
+        "monthly_searches": [v.monthly_searches for v in _known_months(metrics)],
         "competition": metrics.competition.name,
         "competition_index": metrics.competition_index,
         "top_of_page_bid_low": _money(metrics.low_top_of_page_bid_micros),
