@@ -151,7 +151,9 @@ def _bidding(client: Any, cid: str, key: str, item: dict[str, Any]) -> tuple[dic
     if strategy not in STRATEGIES:
         raise ValueError(f"bidding_strategy must be one of {', '.join(STRATEGIES)}.")
     if now.get("bidding_strategy"):
-        raise ValueError("This campaign uses a portfolio bid strategy shared with other campaigns; change it in Google Ads.")
+        raise ValueError("This campaign uses a portfolio bid strategy shared with other campaigns: "
+                         "change it on the portfolio strategy in Google Ads (Tools > Bid strategies), which changes "
+                         "every campaign on it.")
     # Only the new strategy's own input is written; another one is refused rather than dropped.
     takes = {"MAXIMIZE_CONVERSIONS": "target_cpa", "MAXIMIZE_CONVERSION_VALUE": "target_roas", "TARGET_SPEND": "max_cpc_limit"}
     names = {"target_cpa": "target CPA", "target_roas": "target ROAS", "max_cpc_limit": "max CPC limit"}
@@ -193,7 +195,8 @@ def _bidding(client: Any, cid: str, key: str, item: dict[str, Any]) -> tuple[dic
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     if str(arguments.get("operation") or "UPDATE").upper() != "UPDATE":
-        raise ValueError("operation must be UPDATE; creating campaigns is not a change to an existing one.")
+        raise ValueError("operation must be UPDATE: this tool changes existing campaigns; a new campaign is created in "
+                         "Google Ads (Campaigns > New campaign).")
     changes: list[ItemChange] = []
     for item in _area.items_of(arguments):
         campaign_id = _area.digits(item.get("campaign_id"), "campaign_id")

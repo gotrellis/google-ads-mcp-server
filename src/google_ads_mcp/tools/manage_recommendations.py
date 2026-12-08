@@ -87,7 +87,8 @@ def _campaign_target(client: Any, cid: str, campaign: str, which: str) -> tuple[
     now = _area.current(client, cid, "campaign", campaign, ["bidding_strategy_type", "bidding_strategy", *[
         p for pair in TARGET_PATHS.values() for p in pair if p]])
     if now.get("bidding_strategy"):
-        raise ValueError("The campaign uses a portfolio bid strategy; apply this in Google Ads.")
+        raise ValueError("The campaign uses a portfolio bid strategy shared with other campaigns, so this target is the "
+                         "strategy's: apply it in Google Ads (Recommendations), where it changes every campaign on it.")
     cpa_path, roas_path = TARGET_PATHS.get(str(now.get("bidding_strategy_type") or ""), (None, None))
     path = cpa_path if which == "cpa" else roas_path
     if not path:
@@ -146,7 +147,8 @@ def _apply_plan(client: Any, cid: str, rec: Any, item: dict[str, Any]) -> tuple[
         multiplier = float(getattr(getattr(block, "target_adjustment", block), "recommended_target_multiplier", 0) or 0)
         path, now = _campaign_target(client, cid, campaign, which)
         if not multiplier or not now:
-            raise ValueError("The campaign has no target of its own to multiply; apply this in Google Ads.")
+            raise ValueError("The campaign has no target of its own to multiply: set one with manage_campaigns (target_cpa "
+                             "or target_roas), or apply this in Google Ads (Recommendations).")
         new = round(now * multiplier) if which == "cpa" else round(float(now) * multiplier, 2)
         change = _campaign(campaign, {path: new}, [f"Google's multiplier {multiplier} on the current target."])
         # Google applies the multiplier itself and may round: a cent on a CPA, 0.01 on a ROAS.

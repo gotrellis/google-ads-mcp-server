@@ -332,6 +332,23 @@ class LinkedCreateTests(unittest.TestCase):
         self.assertFalse(ads.requests[-1]["partial_failure"])
 
 
+class CreatedIdTests(unittest.TestCase):
+    def test_a_create_answers_with_the_new_items_id_for_a_later_step(self):
+        class Creates(FakeAds):
+            def mutate(self, request):
+                self.requests.append(request)
+                return SimpleNamespace(mutate_operation_responses=[SimpleNamespace(resource_name=f"customers/{CID}/campaignBudgets/99")],
+                                       partial_failure_error=None)
+
+        ads = Creates({})
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"name": "Brand only", "amount_micros": 20_000_000})
+        proposal = _engine.run(_client(ads), CID, [item], validate_only=True, checksum=None, currency="USD")
+        out = _engine.run(_client(ads), CID, [item], validate_only=False, checksum=proposal["checksum"], currency="USD")
+        self.assertEqual(out["results"][0]["item_key"], f"customers/{CID}/campaignBudgets/99")
+        self.assertEqual(out["results"][0]["id"], "99")
+
+
 class CeilingTests(unittest.TestCase):
     def test_an_absurd_bid_with_nothing_to_compare_is_refused(self):
         ads = FakeAds({"kw": ("ad_group_criterion", {"cpc_bid_micros": 0})})

@@ -300,7 +300,7 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
     if item.operation == "CREATE":
         made = _result_name(results[index]) if index < len(results) else ""
         if made:
-            return {**base, "outcome": "applied", "item_key": made}
+            return {**base, "outcome": "applied", "item_key": made, "id": made.rsplit("/", 1)[-1].rsplit("~", 1)[-1]}
         return {**base, "outcome": "unknown", "reason": f"No answer from Google ({lost}); check before adding again."}
     if after is None:
         return {**base, "outcome": "unknown", "reason": f"Could not read the item back ({lost or 'read failed'})."}

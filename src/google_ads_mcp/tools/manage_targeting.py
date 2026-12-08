@@ -161,7 +161,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             changes.append(_noted(client, cid, campaign, "DEVICE", _device(client, cid, item, ad_group, campaign)))
             continue
         if ad_group and kind != "AUDIENCE":
-            raise ValueError(f"{kind} is set on the campaign, not the ad group.")
+            raise ValueError(f"{kind} is set on the campaign, not the ad group: give campaign_id without ad_group_id.")
         resource = "ad_group_criterion" if ad_group else "campaign_criterion"
         if action == "ADD":
             fields = {("ad_group" if ad_group else "campaign"): ad_group or campaign, **_criterion_fields(client, cid, item, kind)}
