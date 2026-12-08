@@ -66,6 +66,16 @@ class AccountMapTests(unittest.TestCase):
             self._run(env, "search", [{"customer_id": "3758854568"}])
         self.assertIn("3758854568 is not one of this connection's Google Ads accounts", str(ctx.exception))
 
+    def test_currency_comes_from_the_account_map(self):
+        env = {**_BASE_ENV, "GOOGLE_ADS_ACCOUNTS": json.dumps(_MAP)}
+        calls, _, _ = self._run(env, "keyword_ideas", [{"customer_id": "6584437513", "keywords": ["rugs"]}])
+        self.assertEqual(calls[0][2]["_account_currency"], "USD")
+
+    def test_keyword_research_on_an_unticked_account_refused(self):
+        env = {**_BASE_ENV, "GOOGLE_ADS_ACCOUNTS": json.dumps(_MAP)}
+        with self.assertRaisesRegex(ValueError, "is not one of this connection's Google Ads accounts"):
+            self._run(env, "keyword_volumes", [{"customer_id": "3758854568", "keywords": ["rugs"]}])
+
     def test_client_per_login(self):
         env = {**_BASE_ENV, "GOOGLE_ADS_ACCOUNTS": json.dumps(_MAP)}
         calls, built, _ = self._run(

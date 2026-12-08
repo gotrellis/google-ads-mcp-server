@@ -36,6 +36,9 @@ exposes tools via the MCP protocol.
 | `search` | Structured GAQL read: `resource` + `fields` (+ optional `conditions` / `orderings` / `limit`); the server assembles the GAQL. Rows are keyed by the selected dotted field names (enums as names). This is the read path clio-idx uses. |
 | `gaql_search` | Run a raw GAQL query string against a customer. |
 | `check_fields` | Check fields against a FROM resource before a search: compatible, filterable, sortable, type, enum values (GoogleAdsFieldService; no account). |
+| `keyword_ideas` | Keyword Planner ideas from seed keywords, a url, both, or a site: monthly searches, trend, competition, top-of-page bid range (account currency), concept labels. Paced to 1 call/s per account. Read-only. |
+| `keyword_volumes` | Keyword Planner numbers for exact keywords (up to 10,000), with close variants. Read-only. |
+| `find_locations` | Google location ids for place names (SuggestGeoTargetConstants), for the two keyword tools. No account. |
 | `set_campaign_status` | Pause or enable a campaign (`CampaignService.mutate_campaigns`, `status` only). |
 | `update_campaign_budget` | Update a campaign budget's `amount_micros` (`CampaignBudgetService.mutate_campaign_budgets`). The budget is the shared `CampaignBudget` entity. |
 | `set_campaign_bidding_strategy` | Switch a campaign's standard bidding strategy — `MANUAL_CPC`, `MAXIMIZE_CONVERSIONS` (+`target_cpa_micros`), `MAXIMIZE_CONVERSION_VALUE` (+`target_roas`), `TARGET_SPEND` (`CampaignService.mutate_campaigns`, bidding oneof). |
