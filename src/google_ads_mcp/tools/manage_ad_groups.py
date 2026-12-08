@@ -44,6 +44,7 @@ TOOL = Tool(
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes = []
+    seen: dict[str, tuple[str, int]] = {}
     for item in _area.items_of(arguments):
         ad_group_id = _area.digits(item.get("ad_group_id"), "ad_group_id")
         fields: dict[str, Any] = {}
@@ -56,7 +57,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if not fields:
             raise ValueError(f"Ad group {ad_group_id}: nothing to change.")
         key = f"customers/{cid}/adGroups/{ad_group_id}"
-        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=key)[0]) if "cpc_bid_micros" in fields else None
+        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=key, seen=seen)[0]) if "cpc_bid_micros" in fields else None
         changes.append(
             ItemChange(resource="ad_group", key=key, operation="UPDATE",
                        fields=fields, entity="Ad group", name_field="name", labels=LABELS, warnings=[note] if note else [])

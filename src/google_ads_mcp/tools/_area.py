@@ -100,12 +100,19 @@ USES_ADJUSTMENTS = (*USES_BIDS, "TARGET_SPEND")
 USES_DEVICE_ADJUSTMENTS = (*USES_ADJUSTMENTS, "TARGET_CPA")
 
 
-def bidding_of(client: Any, cid: str, *, campaign: str = "", ad_group: str = "") -> tuple[str, int]:
-    """(bid strategy type, target CPA micros) of a campaign, or of an ad group's campaign."""
-    if not campaign:
-        campaign = str(current(client, cid, "ad_group", ad_group, ["campaign"]).get("campaign") or "")
-    now = current(client, cid, "campaign", campaign, ["bidding_strategy_type", "maximize_conversions.target_cpa_micros"])
-    return str(now.get("bidding_strategy_type") or ""), int(now.get("maximize_conversions.target_cpa_micros") or 0)
+def bidding_of(
+    client: Any, cid: str, *, campaign: str = "", ad_group: str = "", seen: dict[str, tuple[str, int]] | None = None
+) -> tuple[str, int]:
+    """(bid strategy type, target CPA micros) of a campaign, or of an ad group's campaign; ("", 0) when not found.
+    ``seen`` keeps what one call has read already."""
+    seen = {} if seen is None else seen
+    key = campaign or ad_group
+    if key not in seen:
+        if not campaign:
+            campaign = str(current(client, cid, "ad_group", ad_group, ["campaign"]).get("campaign") or "")
+        now = current(client, cid, "campaign", campaign, ["bidding_strategy_type", "maximize_conversions.target_cpa_micros"]) if campaign else {}
+        seen[key] = (str(now.get("bidding_strategy_type") or ""), int(now.get("maximize_conversions.target_cpa_micros") or 0))
+    return seen[key]
 
 
 def bid_note(strategy: str) -> str | None:

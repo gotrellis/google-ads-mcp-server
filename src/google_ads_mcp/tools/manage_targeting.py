@@ -135,10 +135,10 @@ def _device(client: Any, cid: str, item: dict[str, Any], ad_group: str | None, c
                       entity=f"{device.title()} devices", name=f"{device.title()} devices", labels=LABELS)
 
 
-def _noted(client: Any, cid: str, campaign: str, kind: str, change: ItemChange) -> ItemChange:
+def _noted(client: Any, cid: str, campaign: str, kind: str, change: ItemChange, seen: dict[str, tuple[str, int]]) -> ItemChange:
     """``change`` with a warning when Google won't use its bid adjustment under the campaign's bid strategy."""
     if "bid_modifier" in change.fields:
-        note = _area.adjustment_note(kind, float(change.fields["bid_modifier"]), *_area.bidding_of(client, cid, campaign=campaign))
+        note = _area.adjustment_note(kind, float(change.fields["bid_modifier"]), *_area.bidding_of(client, cid, campaign=campaign, seen=seen))
         if note:
             change.warnings.append(note)
     return change
@@ -147,6 +147,7 @@ def _noted(client: Any, cid: str, campaign: str, kind: str, change: ItemChange) 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes: list[ItemChange] = []
+    seen: dict[str, tuple[str, int]] = {}
     for index, item in enumerate(_area.items_of(arguments)):
         campaign_id = _area.digits(item.get("campaign_id"), "campaign_id")
         campaign = f"customers/{cid}/campaigns/{campaign_id}"
@@ -158,7 +159,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if kind == "DEVICE":
             if action != "SET_ADJUSTMENT":
                 raise ValueError("Devices are always targeted; use SET_ADJUSTMENT (0 excludes a device).")
-            changes.append(_noted(client, cid, campaign, "DEVICE", _device(client, cid, item, ad_group, campaign)))
+            changes.append(_noted(client, cid, campaign, "DEVICE", _device(client, cid, item, ad_group, campaign), seen))
             continue
         if ad_group and kind != "AUDIENCE":
             raise ValueError(f"{kind} is set on the campaign, not the ad group: give campaign_id without ad_group_id.")
@@ -173,7 +174,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             changes.append(_noted(client, cid, campaign, kind,
                                   ItemChange(resource=resource, key=f"{campaign}/new-{index + 1}", operation="CREATE", fields=fields,
                                              entity=kind.replace("_", " ").title(), name=item.pop("_title"),
-                                             labels={**LABELS, **hidden})))
+                                             labels={**LABELS, **hidden}), seen))
             continue
         criterion_id = _area.digits(item.get("criterion_id"), "criterion_id")
         key = (f"customers/{cid}/adGroupCriteria/{ad_group_id}~{criterion_id}" if ad_group
@@ -186,5 +187,5 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                   ItemChange(resource=resource, key=key, operation="UPDATE",
                                              fields={"bid_modifier": _adjustment(item.get("bid_adjustment"))},
                                              entity=kind.replace("_", " ").title(), name=f"{kind.replace('_', ' ').title()} {criterion_id}",
-                                             name_field="display_name", labels=LABELS)))
+                                             name_field="display_name", labels=LABELS), seen))
     return _area.respond(client, arguments, cid, changes)

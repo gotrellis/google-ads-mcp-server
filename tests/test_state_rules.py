@@ -149,3 +149,20 @@ class GoogleRefusalsNameTheFixTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BiddingReadsTests(unittest.TestCase):
+    def test_an_ad_group_that_is_not_found_reads_no_campaign(self):
+        ads = FakeAds({})
+        ads.search = lambda customer_id, query: [] if "FROM ad_group" in query else self.fail(f"queried: {query}")
+        self.assertEqual(_area.bidding_of(_client(ads), CID, ad_group=AG), ("", 0))
+
+    def test_one_campaign_is_read_once_per_call(self):
+        ads = FakeAds(_state("TARGET_SPEND"))
+        queries = []
+        search = ads.search
+        ads.search = lambda customer_id, query: queries.append(query) or search(customer_id, query)
+        manage_ad_groups.call(_client(ads), {"customer_id": CID, "_account_currency": "USD", "validate_only": True,
+                                             "items": [{"ad_group_id": "5", "cpc_bid": 1.5}, {"ad_group_id": "5", "status": "PAUSED"},
+                                                       {"ad_group_id": "5", "cpc_bid": 1.6}]})
+        self.assertEqual(sum("FROM campaign " in q for q in queries), 1)

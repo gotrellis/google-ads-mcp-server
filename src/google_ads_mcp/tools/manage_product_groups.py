@@ -41,6 +41,7 @@ TOOL = Tool(
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes = []
+    seen: dict[str, tuple[str, int]] = {}
     for item in _area.items_of(arguments):
         ad_group = _area.digits(item.get("ad_group_id"), "ad_group_id")
         criterion = _area.digits(item.get("criterion_id"), "criterion_id")
@@ -54,7 +55,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             raise ValueError(f"Product group {criterion} was not found in ad group {ad_group}.")
         if now.get("negative") is True:
             raise ValueError(f"Product group {criterion} is excluded, so it has no bid; include it again in Google Ads first.")
-        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=f"customers/{cid}/adGroups/{ad_group}")[0])
+        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=f"customers/{cid}/adGroups/{ad_group}", seen=seen)[0])
         if note:
             change.warnings.append(note)
         changes.append(change)
