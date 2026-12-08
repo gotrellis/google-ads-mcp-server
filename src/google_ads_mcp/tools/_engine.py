@@ -201,9 +201,12 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                 }
             )
             continue
+        shown_before = len(lines)
         for path, value in item.fields.items():
             if item.operation == "CREATE" and isinstance(value, str) and value.startswith("customers/"):
                 continue  # a link to another item (its ad group, budget...): named by the item, not a change line
+            if item.labels.get(path) == "":
+                continue  # the tool marked this field as not news to a person (e.g. "negative: true")
             lines.append(
                 {
                     "operation": item.operation,
@@ -212,6 +215,19 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "field_readable": item.labels.get(path) or _field_label(path),
                     "value_readable": _readable(path, value, currency),
                     "original_value_readable": _readable(path, now.get(path), currency),
+                    "item_key": item.key,
+                    "warnings": list(item.warnings),
+                }
+            )
+        if item.operation == "CREATE" and len(lines) == shown_before:  # only links (e.g. a list attached to a campaign)
+            lines.append(
+                {
+                    "operation": "CREATE",
+                    "entity_readable": item.entity or item.resource,
+                    "primary_key_readable": item.name or item.key,
+                    "field_readable": (item.entity or item.resource).lower(),
+                    "value_readable": "added",
+                    "original_value_readable": "",
                     "item_key": item.key,
                     "warnings": list(item.warnings),
                 }

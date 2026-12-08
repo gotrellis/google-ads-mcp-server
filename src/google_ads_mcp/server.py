@@ -44,6 +44,8 @@ from .tools import (
     manage_budgets,
     manage_campaigns,
     manage_keywords,
+    manage_negative_keywords,
+    manage_shared_negative_lists,
     remove_campaign_label,
     remove_negative_keyword,
     search,
@@ -83,6 +85,8 @@ TOOL_MODULES = [
     manage_ad_groups,
     manage_ads,
     manage_keywords,
+    manage_negative_keywords,
+    manage_shared_negative_lists,
     # Writes — campaigns
     set_campaign_status,
     update_campaign_budget,

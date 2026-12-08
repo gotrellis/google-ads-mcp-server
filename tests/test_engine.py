@@ -274,3 +274,8 @@ class DisplayTests(unittest.TestCase):
     def test_moving_onto_another_item_is_still_shown_on_an_update(self):
         item = ItemChange(resource="campaign", key="k", operation="UPDATE", fields={"campaign_budget": "customers/1/campaignBudgets/9"})
         self.assertEqual(len(_engine._change_items([item], {"k": {}}, "USD")), 1)
+
+    def test_a_field_labelled_empty_is_not_shown(self):
+        item = ItemChange(resource="campaign_criterion", key="k", operation="CREATE",
+                          fields={"negative": True, "keyword.text": "x"}, labels={"negative": ""})
+        self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
