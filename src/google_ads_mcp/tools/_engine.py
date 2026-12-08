@@ -17,6 +17,7 @@ Only the fields an item asks for go in its update mask. Answers follow Google's 
 
 from __future__ import annotations
 
+import enum
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -44,9 +45,14 @@ class ItemChange:
     name_field: str | None = None
     name: str = ""
     warnings: list[str] = field(default_factory=list)
+    #: Field path -> what people call it ("search partners"); defaults to the path in words.
+    labels: dict[str, str] = field(default_factory=dict)
 
 
 def _plain(value: Any) -> Any:
+    # Google's enums are IntEnums: name them before the int check, or a status reads as 2.
+    if isinstance(value, enum.Enum):
+        return value.name
     if value is None or isinstance(value, str | int | float | bool):
         return value
     name = getattr(value, "name", None)
@@ -91,7 +97,7 @@ def _readable(path: str, value: Any, currency: str) -> str:
     if value is None:
         return ""
     if path.endswith("_micros") and isinstance(value, int | float):
-        return money(value, currency)
+        return money(value, currency) if value else "not set"
     if isinstance(value, list | dict):
         return json.dumps(value, sort_keys=True, default=str)
     return str(value)
@@ -163,7 +169,7 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "operation": item.operation,
                     "entity_readable": item.entity or item.resource,
                     "primary_key_readable": item.name or item.key,
-                    "field_readable": _field_label(path),
+                    "field_readable": item.labels.get(path) or _field_label(path),
                     "value_readable": _readable(path, value, currency),
                     "original_value_readable": _readable(path, now.get(path), currency),
                     "item_key": item.key,

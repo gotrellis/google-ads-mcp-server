@@ -225,3 +225,21 @@ class FailedIndexesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealEnumTests(unittest.TestCase):
+    def test_googles_enums_read_as_their_names_not_numbers(self):
+        from google.ads.googleads.v24.enums.types.campaign_status import CampaignStatusEnum
+
+        self.assertEqual(_engine._plain(CampaignStatusEnum.CampaignStatus.ENABLED), "ENABLED")
+
+    def test_an_item_can_name_its_fields_for_people(self):
+        item = ItemChange(resource="campaign", key="k", operation="UPDATE",
+                          fields={"network_settings.target_search_network": False},
+                          labels={"network_settings.target_search_network": "search partners"})
+        self.assertEqual(_engine._change_items([item], {"k": {}}, "USD")[0]["field_readable"], "search partners")
+
+
+class NotSetTests(unittest.TestCase):
+    def test_a_zero_amount_reads_as_not_set(self):
+        self.assertEqual(_engine._readable("target_cpa_micros", 0, "USD"), "not set")

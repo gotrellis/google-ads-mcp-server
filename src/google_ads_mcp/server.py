@@ -39,6 +39,8 @@ from .tools import (
     keyword_ideas,
     keyword_volumes,
     list_customers,
+    manage_budgets,
+    manage_campaigns,
     remove_campaign_label,
     remove_negative_keyword,
     search,
@@ -72,6 +74,9 @@ TOOL_MODULES = [
     keyword_ideas,
     keyword_volumes,
     find_locations,
+    # Writes — area tools (preview, confirm, verify)
+    manage_campaigns,
+    manage_budgets,
     # Writes — campaigns
     set_campaign_status,
     update_campaign_budget,
@@ -138,7 +143,7 @@ def _build_dispatch():
                     return list_customers.from_account_map(_config().accounts)
                 client = _get_client(arguments)
                 accounts = _config().accounts
-                if mod in _CURRENCY_TOOLS and accounts is not None:
+                if (mod in _CURRENCY_TOOLS or mod.TOOL.name.startswith("manage_")) and accounts is not None:
                     customer_id = str(arguments.get("customer_id") or "").replace("-", "").strip()
                     entry = accounts.get(customer_id)
                     arguments = {**arguments, "_account_currency": entry.currency_code if entry else ""}
