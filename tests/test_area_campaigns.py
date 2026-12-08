@@ -96,6 +96,21 @@ class ManageBudgetsTests(unittest.TestCase):
         self.assertEqual(out["change_items"][0]["value_readable"], "18.00 USD")
         self.assertEqual(out["change_items"][0]["warnings"], [])
 
+    def test_a_total_budget_changes_its_total_and_says_so(self):
+        ads = SharedFake(_state(**{BUDGET: ("campaign_budget", {"name": "Runners budget", "amount_micros": 0,
+                                                                "total_amount_micros": 500_000,
+                                                                "period": "CUSTOM_PERIOD"})}))
+        out = _call(manage_budgets, ads, items=[{"campaign_id": "11", "amount": 2}])
+        op = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]
+        self.assertEqual(op["update"], {"resource_name": BUDGET, "total_amount_micros": 2_000_000})
+        line = out["change_items"][0]
+        self.assertEqual(line["field_readable"], "total budget (whole run)")
+        self.assertEqual((line["original_value_readable"], line["value_readable"]), ("0.50 USD", "2.00 USD"))
+
+    def test_a_daily_budget_says_daily(self):
+        out = _call(manage_budgets, SharedFake(_state()), items=[{"campaign_id": "11", "amount": 18}])
+        self.assertEqual(out["change_items"][0]["field_readable"], "daily budget")
+
     def test_a_shared_budget_names_every_campaign_on_it(self):
         ads = SharedFake(_state(**{CAMP2: ("campaign", {"name": "Brand", "status": "ENABLED", "campaign_budget": BUDGET})}))
         out = _call(manage_budgets, ads, items=[{"budget_id": "22", "amount": 18}])

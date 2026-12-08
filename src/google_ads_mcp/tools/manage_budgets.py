@@ -1,4 +1,4 @@
-"""Tool: manage_budgets — campaign budgets: change the daily amount, or create a shared budget.
+"""Tool: manage_budgets — campaign budgets: change the amount (daily, or the total of a total budget), or create a shared budget.
 
 A budget is its own Google object; several campaigns can use one. A change to a shared budget is shown with every
 campaign on it before approval. Moving a campaign onto another budget is ``manage_campaigns`` (campaign_budget_id).
@@ -16,8 +16,9 @@ from ._engine import ItemChange
 TOOL = Tool(
     name="manage_budgets",
     description=(
-        "Change a campaign budget's daily amount (UPDATE: give campaign_id or budget_id, and amount in the account's "
-        "currency), or create a shared budget (CREATE: name, amount). A budget shared by several campaigns is shown "
+        "Change a campaign budget's amount (UPDATE: give campaign_id or budget_id, and amount in the account's "
+        "currency). A budget is daily or a total for the campaign's whole run; the amount is of the kind the budget "
+        "already is, and the preview says which, so read the budget first and give a total for a total budget. Or create a shared budget (CREATE: name, amount). A budget shared by several campaigns is shown "
         "with all of them." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -31,7 +32,7 @@ TOOL = Tool(
                     "properties": {
                         "campaign_id": {"type": "string"},
                         "budget_id": {"type": "string"},
-                        "amount": {"type": "number", "description": "Daily amount in the account's currency."},
+                        "amount": {"type": "number", "description": "In the account's currency: per day for a daily budget, for the whole run for a total budget."},
                         "name": {"type": "string", "description": "CREATE only."},
                     },
                     "required": ["amount"],
@@ -83,9 +84,16 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             budget = str(_area.current(client, cid, "campaign", campaign, ["campaign_budget"]).get("campaign_budget") or "")
             if not budget:
                 raise ValueError(f"Campaign {campaign} was not found in this account.")
+        # A budget is either daily or one total for the campaign's whole run (CUSTOM_PERIOD); change the kind it is,
+        # and say which on the card. Switching kinds is not offered.
+        period = str(_area.current(client, cid, "campaign_budget", budget, ["period"]).get("period") or "")
+        path, label = (
+            ("total_amount_micros", "total budget (whole run)") if period.endswith("CUSTOM_PERIOD")
+            else ("amount_micros", "daily budget")
+        )
         change = ItemChange(
-            resource="campaign_budget", key=budget, operation="UPDATE", fields={"amount_micros": amount},
-            entity="Campaign budget", name_field="name",
+            resource="campaign_budget", key=budget, operation="UPDATE", fields={path: amount},
+            entity="Campaign budget", name_field="name", labels={path: label},
         )
         names = _sharing(client, cid, budget)
         if len(names) > 1:
