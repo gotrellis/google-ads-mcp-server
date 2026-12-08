@@ -1,0 +1,124 @@
+"""Shared helpers for the keyword research tools (KeywordPlanIdeaService). Not a tool.
+
+Google allows about one Keyword Planner call per second per account and answers faster calls with
+RESOURCE_EXHAUSTED, so every call is paced here and retried twice before a plain error. Languages
+come from Google (``language_constant``), never from a table of our own.
+"""
+
+from __future__ import annotations
+
+import calendar
+import threading
+import time
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from google.ads.googleads.errors import GoogleAdsException
+
+from ._errors import google_ads_error_message
+
+T = TypeVar("T")
+
+#: Seconds between Keyword Planner calls on one account (Google: 1 request per second per customer).
+MIN_GAP = 1.0
+RETRY_SLEEPS = (1, 2)
+MAX_LOCATIONS = 10
+NETWORKS = ("google_search", "google_search_and_partners")
+
+# ponytail: per-process pacing; Google's own RESOURCE_EXHAUSTED + retry covers several processes at once.
+_LAST_CALL: dict[str, float] = {}
+_LOCK = threading.Lock()
+_LANGUAGES: dict[str, tuple[str, str]] = {}
+
+
+def pace(customer_id: str, *, now: Callable[[], float] = time.monotonic, sleep: Callable[[float], Any] = time.sleep) -> None:
+    """Wait until at least ``MIN_GAP`` seconds have passed since this account's last call."""
+    with _LOCK:
+        last = _LAST_CALL.get(customer_id)
+        current = now()
+        if last is not None and current - last < MIN_GAP:
+            sleep(MIN_GAP - (current - last))
+            current = now()
+        _LAST_CALL[customer_id] = current
+
+
+def with_retry(fn: Callable[[], T], *, sleep: Callable[[float], Any] = time.sleep) -> T:
+    """``fn()``, retried on Google's rate limit; any Google error leaves as one plain sentence."""
+    for attempt in range(len(RETRY_SLEEPS) + 1):
+        try:
+            return fn()
+        except GoogleAdsException as exc:
+            if exc.error.code().name != "RESOURCE_EXHAUSTED":
+                raise RuntimeError(google_ads_error_message(exc)) from exc
+            if attempt == len(RETRY_SLEEPS):
+                raise RuntimeError(
+                    "Google is limiting keyword research calls on this account right now. Try again in a minute."
+                ) from exc
+            sleep(RETRY_SLEEPS[attempt])
+    raise AssertionError("unreachable")
+
+
+def language_resource(client: Any, customer_id: str, language: str | None) -> tuple[str, str] | None:
+    """``(resource name, name)`` for a language given by name or code; ``None`` = every language."""
+    wanted = str(language or "").strip().lower()
+    if not wanted:
+        return None
+    if not _LANGUAGES:
+        query = (
+            "SELECT language_constant.id, language_constant.code, language_constant.name "
+            "FROM language_constant WHERE language_constant.targetable = TRUE"
+        )
+        rows = with_retry(lambda: list(client.get_service("GoogleAdsService").search(customer_id=customer_id, query=query)))
+        for row in rows:
+            lc = row.language_constant
+            entry = (f"languageConstants/{lc.id}", lc.name)
+            _LANGUAGES[str(lc.code).lower()] = entry
+            _LANGUAGES[str(lc.name).lower()] = entry
+    if wanted not in _LANGUAGES:
+        raise ValueError(f"Unknown language '{language}'. Use a name such as English or a code such as en.")
+    return _LANGUAGES[wanted]
+
+
+def location_resources(ids: Any) -> list[str]:
+    """Google location ids (digits) as resource names; place names go through ``find_locations`` first."""
+    cleaned = [str(item).replace("-", "").strip() for item in ids or []]
+    if len(cleaned) > MAX_LOCATIONS:
+        raise ValueError(f"Give at most {MAX_LOCATIONS} locations.")
+    for item in cleaned:
+        if not item.isdigit():
+            raise ValueError(f"'{item}' is not a Google location id. Call find_locations with the place name first.")
+    return [f"geoTargetConstants/{item}" for item in cleaned]
+
+
+def network_enum(client: Any, network: str | None) -> tuple[Any, str]:
+    """The Keyword Planner network: Google search only unless search partners are asked for."""
+    name = str(network or NETWORKS[0]).strip().lower()
+    if name not in NETWORKS:
+        raise ValueError(f"network must be one of {', '.join(NETWORKS)}.")
+    return getattr(client.enums.KeywordPlanNetworkEnum, name.upper()), name
+
+
+def _money(micros: Any) -> float | None:
+    return round(micros / 1_000_000, 2) if micros else None
+
+
+def metrics_row(text: str, metrics: Any, currency: str) -> dict[str, Any]:
+    """One keyword's numbers, flat, with money in the account's currency."""
+    months = [
+        {
+            "month": f"{volume.year}-{list(calendar.month_name).index(volume.month.name.title()):02d}",
+            "searches": volume.monthly_searches,
+        }
+        for volume in metrics.monthly_search_volumes
+        if volume.month.name.title() in calendar.month_name
+    ]
+    return {
+        "keyword": text,
+        "avg_monthly_searches": metrics.avg_monthly_searches,
+        "monthly_searches": months,
+        "competition": metrics.competition.name,
+        "competition_index": metrics.competition_index,
+        "top_of_page_bid_low": _money(metrics.low_top_of_page_bid_micros),
+        "top_of_page_bid_high": _money(metrics.high_top_of_page_bid_micros),
+        "currency": currency,
+    }
