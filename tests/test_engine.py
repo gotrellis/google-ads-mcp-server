@@ -290,3 +290,24 @@ class DisplayTests(unittest.TestCase):
         change.name = "Fallback"
         out = _engine.run(_client(ads), CID, [change], validate_only=True, checksum=None, currency="USD")
         self.assertEqual(out["change_items"][0]["primary_key_readable"], "Real name")
+
+
+class CustomSendTests(unittest.TestCase):
+    def test_a_custom_send_skips_googles_dry_run_and_is_used_to_apply(self):
+        ads = FakeAds(_budget_state())
+        sent = []
+
+        def send():
+            sent.append(1)
+            ads.state[BUDGET][1]["amount_micros"] = 18_000_000
+            return {}, [SimpleNamespace(resource_name="customers/1/recommendations/9")]
+
+        proposal = _engine.run(_client(ads), CID, [_budget_change(18_000_000)], validate_only=True, checksum=None,
+                               currency="USD", send=send)
+        self.assertEqual((ads.requests, sent), ([], []))  # no Mutate dry run, nothing sent
+        out = _engine.run(_client(ads), CID, [_budget_change(18_000_000)], validate_only=False,
+                          checksum=proposal["checksum"], currency="USD", send=send)
+        self.assertEqual((out["status"], sent), ("APPLIED", [1]))
+
+    def test_an_unset_target_roas_reads_as_not_set(self):
+        self.assertEqual(_engine._readable("maximize_conversion_value.target_roas", 0.0, "USD"), "not set")

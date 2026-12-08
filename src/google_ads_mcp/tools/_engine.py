@@ -20,6 +20,7 @@ from __future__ import annotations
 import enum
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -117,6 +118,8 @@ def _readable(path: str, value: Any, currency: str) -> str:
         return ""
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return " | ".join(value)
+    if path.endswith("target_roas") and isinstance(value, int | float) and not value:
+        return "not set"
     if path.endswith("_micros") and isinstance(value, int | float):
         return money(value, currency) if value else "not set"
     if isinstance(value, list | dict):
@@ -251,7 +254,7 @@ def _failed_indexes(response: Any) -> dict[int, str]:
         failure = GoogleAdsFailure.deserialize(detail.value)
         for error in failure.errors:
             elements = list(error.location.field_path_elements)
-            index = next((e.index for e in elements if e.field_name == "mutate_operations"), None)
+            index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)
             if index is not None:
                 out.setdefault(int(index), error.message)
     return out
@@ -300,8 +303,14 @@ def run(
     checksum: str | None,
     currency: str,
     allow_large_change: bool = False,
+    send: Callable[[], tuple[dict[int, str], list[Any]]] | None = None,
 ) -> dict[str, Any]:
-    """Preview or confirm ``items`` on one account; see the module docstring."""
+    """Preview or confirm ``items`` on one account; see the module docstring.
+
+    ``send`` replaces the Mutate call for changes Google makes another way (applying a recommendation): it returns
+    (item index -> Google's refusal, results). Google has no dry run for those, so the preview is built from reads
+    alone.
+    """
     if not items:
         raise ValueError("Give at least one item to change.")
     service = client.get_service("GoogleAdsService")
@@ -311,11 +320,12 @@ def run(
     expected = globals()["checksum"](customer_id, operations, current)
 
     if validate_only:
-        _planning.with_retry(
-            lambda: service.mutate(
-                request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
+        if send is None:
+            _planning.with_retry(
+                lambda: service.mutate(
+                    request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
+                )
             )
-        )
         return {
             "status": "PROPOSED",
             "validate_only": True,
@@ -341,16 +351,19 @@ def run(
 
     lost, failed, results = "", {}, []
     try:
-        response = service.mutate(
-            request={
-                "customer_id": customer_id,
-                "mutate_operations": operations,
-                "partial_failure": True,
-                "response_content_type": "MUTABLE_RESOURCE",
-            }
-        )
-        failed = _failed_indexes(response)
-        results = list(response.mutate_operation_responses)
+        if send is not None:
+            failed, results = send()
+        else:
+            response = service.mutate(
+                request={
+                    "customer_id": customer_id,
+                    "mutate_operations": operations,
+                    "partial_failure": True,
+                    "response_content_type": "MUTABLE_RESOURCE",
+                }
+            )
+            failed = _failed_indexes(response)
+            results = list(response.mutate_operation_responses)
     except GoogleAdsException as exc:
         message = google_ads_error_message(exc)
         failed = dict.fromkeys(range(len(items)), message)
