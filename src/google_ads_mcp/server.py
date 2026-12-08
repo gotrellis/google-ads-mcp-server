@@ -25,15 +25,12 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
+from mcp.types import CallToolResult, ListToolsResult, TextContent
 
 from .client import build_client
 from .config import load_config
 from .tools import (
-    add_negative_keyword,
-    apply_campaign_label,
     check_fields,
-    create_label,
     find_locations,
     gaql_search,
     keyword_ideas,
@@ -54,16 +51,7 @@ from .tools import (
     manage_recommendations,
     manage_shared_negative_lists,
     manage_targeting,
-    remove_campaign_label,
-    remove_negative_keyword,
     search,
-    set_campaign_bidding_strategy,
-    set_campaign_status,
-    update_ad_group,
-    update_ad_group_ad,
-    update_ad_group_criterion,
-    update_campaign,
-    update_campaign_budget,
 )
 
 # stderr-only — stdout is the MCP transport, polluting it breaks the protocol.
@@ -87,7 +75,7 @@ TOOL_MODULES = [
     keyword_ideas,
     keyword_volumes,
     find_locations,
-    # Writes — area tools (preview, confirm, verify)
+    # Writes — area tools on the shared engine (preview, confirm, verify)
     manage_campaigns,
     manage_budgets,
     manage_ad_groups,
@@ -103,20 +91,6 @@ TOOL_MODULES = [
     manage_experiments,
     manage_labels,
     manage_label_associations,
-    # Writes — campaigns
-    set_campaign_status,
-    update_campaign_budget,
-    set_campaign_bidding_strategy,
-    update_campaign,
-    create_label,
-    apply_campaign_label,
-    remove_campaign_label,
-    # Writes — ad groups / ads / keywords
-    update_ad_group,
-    update_ad_group_ad,
-    update_ad_group_criterion,
-    add_negative_keyword,
-    remove_negative_keyword,
 ]
 
 

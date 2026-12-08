@@ -39,18 +39,37 @@ exposes tools via the MCP protocol.
 | `keyword_ideas` | Keyword Planner ideas from seed keywords, a url, both, or a site: monthly searches, trend, competition, top-of-page bid range (account currency), concept labels. Paced to 1 call/s per account. Read-only. |
 | `keyword_volumes` | Keyword Planner numbers for exact keywords (up to 10,000), with close variants. Read-only. |
 | `find_locations` | Google location ids for place names (SuggestGeoTargetConstants), for the two keyword tools. No account. |
-| `set_campaign_status` | Pause or enable a campaign (`CampaignService.mutate_campaigns`, `status` only). |
-| `update_campaign_budget` | Update a campaign budget's `amount_micros` (`CampaignBudgetService.mutate_campaign_budgets`). The budget is the shared `CampaignBudget` entity. |
-| `set_campaign_bidding_strategy` | Switch a campaign's standard bidding strategy — `MANUAL_CPC`, `MAXIMIZE_CONVERSIONS` (+`target_cpa_micros`), `MAXIMIZE_CONVERSION_VALUE` (+`target_roas`), `TARGET_SPEND` (`CampaignService.mutate_campaigns`, bidding oneof). |
-| `update_campaign` | Edit campaign metadata — any of `name` (rename), `start_date`, `end_date` (YYYY-MM-DD). Masks only the fields provided (`CampaignService.mutate_campaigns`). |
-| `create_label` | Create an account-level `Label` (`LabelService.mutate_labels`); optional `description` / `background_color`. Returns the new `label_id`. |
-| `apply_campaign_label` | Attach an existing label to a campaign — `campaign_id` + `label_id` (`CampaignLabelService.mutate_campaign_labels`, create). |
-| `remove_campaign_label` | Detach a label from a campaign — `campaign_id` + `label_id` (`CampaignLabelService.mutate_campaign_labels`, remove). |
-| `update_ad_group` | Edit an ad group — any of `status` (ENABLED/PAUSED), `name`, `cpc_bid_micros`. Masks only the fields provided (`AdGroupService.mutate_ad_groups`). |
-| `update_ad_group_ad` | Pause or enable an individual ad — `ad_group_id` + `ad_id`, `status` only (`AdGroupAdService.mutate_ad_group_ads`). Does not edit creative. |
-| `update_ad_group_criterion` | Edit a keyword criterion — any of `status`, `cpc_bid_micros`; addressed by `ad_group_id` + `criterion_id` (`AdGroupCriterionService.mutate_ad_group_criteria`). |
-| `add_negative_keyword` | Add a negative keyword at ad-group level (`AdGroupCriterionService`) or campaign level (`CampaignCriterionService`) — pass exactly one of `ad_group_id` / `campaign_id`. `match_type` EXACT/PHRASE/BROAD, default EXACT. |
-| `remove_negative_keyword` | Remove a negative keyword — exactly one of `ad_group_id` / `campaign_id`, plus the `criterion_id` from a read where `negative=true`. |
+| `manage_campaigns` | Campaign status, name, dates, bid strategy and targets, budget link, networks, EU political ads declaration, conversion goals. |
+| `manage_budgets` | Budget daily amount (by campaign or budget; shared budgets named), create a shared budget. |
+| `manage_ad_groups` | Ad group status, name, default max CPC. |
+| `manage_ads` | Responsive search ads: status, headlines, descriptions, landing page (in place); create (paused by default). |
+| `manage_keywords` | Add (duplicates skipped), status, bid, landing page, remove. Text/match type can't change in place. |
+| `manage_negative_keywords` | Negatives at campaign, ad group or shared-list level (Google PR #153 inputs); blocked keywords and list reach shown. |
+| `manage_shared_negative_lists` | Create a shared negative list; attach/detach it to campaigns. |
+| `manage_targeting` | Locations, ad schedule, device adjustments, audiences (observation), languages, brand exclusions, bid adjustments. |
+| `manage_recommendations` | Apply recommendation types whose change can be shown in full; dismiss any. |
+| `manage_asset_groups` | Performance Max asset group status; link/unlink assets. |
+| `manage_product_groups` | Shopping product group bids. |
+| `manage_assets` | Sitelinks, callouts, structured snippets: create and link (atomic), unlink. |
+| `manage_experiments` | End or promote an experiment (runs in the background at Google). |
+| `manage_labels`, `manage_label_associations` | Labels and label links, with Google's own inputs. |
+
+### How every write works
+
+All `manage_*` tools run on one engine (`tools/_engine.py`), following Google's own Ads MCP server conventions:
+
+1. **Preview** (`validate_only`, the default): Google validates the change without applying it; the current value of
+   every field the change touches is read; the answer lists `change_items` (item, field, current, new, warnings) and a
+   `checksum` over the account, the change and those current values. Nothing changes.
+2. **Confirm** (`validate_only: false` + the checksum, after a person approves): the current values are read again —
+   if the item changed in Google Ads since the preview the answer is `STALE` and nothing is written. Otherwise the change
+   is sent and every item is read back: `applied` (matches), `not_applied` (Google's reason, or the value Google kept) or
+   `unknown` (could not be confirmed). Nothing else counts as done.
+
+Only the fields asked for are in the update mask. Amounts are in the account's currency; a change more than 5× up or
+down needs `allow_large_change`, and absolute ceilings (`GOOGLE_ADS_MAX_CPC_BID_MICROS`, `GOOGLE_ADS_MAX_AMOUNT_MICROS`)
+catch unit mistakes. Recommendations have no dry run at Google, so their preview is built from reads and only types that
+show every value they change are applied.
 
 Writes call the official `google-ads` SDK mutate services directly. Pass
 `validate_only=true` on a write for a dry run (the API validates without

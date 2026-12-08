@@ -1,4 +1,4 @@
-"""Shared safety ceilings for write tools (defense-in-depth backstops).
+"""Absolute safety ceilings for the write engine (defense-in-depth backstops).
 
 The parent (clio-idx) enforces the real, tighter ceilings; these only reject
 clearly out-of-range values on any path (incl. a direct chat-agent call), so a
@@ -23,3 +23,17 @@ def max_cpc_bid_micros() -> int:
     except (TypeError, ValueError):
         return _DEFAULT_MAX_CPC_BID_MICROS
     return value if value > 0 else _DEFAULT_MAX_CPC_BID_MICROS
+
+
+# Upper bound for a budget or target amount, in micros; default 10_000_000_000_000 (~$10M), like the old budget tool.
+# Override via GOOGLE_ADS_MAX_AMOUNT_MICROS.
+_DEFAULT_MAX_AMOUNT_MICROS = 10_000_000_000_000
+
+
+def max_amount_micros() -> int:
+    """Upper bound for a budget or target amount: env ``GOOGLE_ADS_MAX_AMOUNT_MICROS`` else the default."""
+    try:
+        value = int(os.environ.get("GOOGLE_ADS_MAX_AMOUNT_MICROS", ""))
+    except (TypeError, ValueError):
+        return _DEFAULT_MAX_AMOUNT_MICROS
+    return value if value > 0 else _DEFAULT_MAX_AMOUNT_MICROS

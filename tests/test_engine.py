@@ -55,7 +55,7 @@ class FakeAds:
             raise self.raise_on_commit
         responses = []
         for op in request["mutate_operations"]:
-            (kind, body), = op.items()
+            (_kind, body), = op.items()
             if self.apply and "update" in body:
                 rn = body["update"]["resource_name"]
                 for path in body["update_mask"]["paths"]:
@@ -203,7 +203,11 @@ class CommitTests(unittest.TestCase):
 
 class FailedIndexesTests(unittest.TestCase):
     def test_reads_googles_partial_failure_details(self):
-        from google.ads.googleads.v24.errors.types.errors import ErrorLocation, GoogleAdsError, GoogleAdsFailure
+        from google.ads.googleads.v24.errors.types.errors import (
+            ErrorLocation,
+            GoogleAdsError,
+            GoogleAdsFailure,
+        )
         from google.protobuf.any_pb2 import Any as AnyPb
 
         failure = GoogleAdsFailure(
@@ -229,7 +233,9 @@ if __name__ == "__main__":
 
 class RealEnumTests(unittest.TestCase):
     def test_googles_enums_read_as_their_names_not_numbers(self):
-        from google.ads.googleads.v24.enums.types.campaign_status import CampaignStatusEnum
+        from google.ads.googleads.v24.enums.types.campaign_status import (
+            CampaignStatusEnum,
+        )
 
         self.assertEqual(_engine._plain(CampaignStatusEnum.CampaignStatus.ENABLED), "ENABLED")
 
@@ -324,3 +330,11 @@ class LinkedCreateTests(unittest.TestCase):
         self.assertEqual(ads.requests[0]["mutate_operations"][0]["asset_operation"]["create"]["resource_name"], f"customers/{CID}/assets/-1")
         _engine.run(_client(ads), CID, [asset, link], validate_only=False, checksum=proposal["checksum"], currency="USD", atomic=True)
         self.assertFalse(ads.requests[-1]["partial_failure"])
+
+
+class CeilingTests(unittest.TestCase):
+    def test_an_absurd_bid_with_nothing_to_compare_is_refused(self):
+        ads = FakeAds({"kw": ("ad_group_criterion", {"cpc_bid_micros": 0})})
+        change = ItemChange(resource="ad_group_criterion", key="kw", operation="UPDATE", fields={"cpc_bid_micros": 20_000_000_000})
+        with self.assertRaisesRegex(ValueError, "safety ceiling"):
+            _engine.run(_client(ads), CID, [change], validate_only=True, checksum=None, currency="USD", allow_large_change=True)

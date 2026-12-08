@@ -59,7 +59,7 @@ def _resource(cid: str, value: Any) -> str:
     """A recommendation's resource name from Google's id (opaque text) or the full resource name."""
     text = str(value or "").strip()
     prefix = f"customers/{cid}/recommendations/"
-    rid = text[len(prefix):] if text.startswith(prefix) else text
+    rid = text.removeprefix(prefix)
     if not rid or not all(ch.isalnum() or ch in "-_~" for ch in rid):
         raise ValueError("recommendation_id must be the id Google gives (letters, digits, - _ ~) or its resource name.")
     return prefix + rid

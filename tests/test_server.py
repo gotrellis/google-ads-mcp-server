@@ -60,18 +60,6 @@ class ToolRegistryTests(unittest.TestCase):
             "keyword_ideas",
             "keyword_volumes",
             "find_locations",
-            "set_campaign_status",
-            "update_campaign_budget",
-            "set_campaign_bidding_strategy",
-            "update_campaign",
-            "create_label",
-            "apply_campaign_label",
-            "remove_campaign_label",
-            "update_ad_group",
-            "update_ad_group_ad",
-            "update_ad_group_criterion",
-            "add_negative_keyword",
-            "remove_negative_keyword",
         }
         self.assertEqual(expected - names, set(), "tool missing from TOOL_MODULES")
 

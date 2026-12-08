@@ -26,7 +26,7 @@ from typing import Any
 
 from google.ads.googleads.errors import GoogleAdsException
 
-from . import _planning
+from . import _limits, _planning
 from ._errors import google_ads_error_message
 
 #: An amount more than this many times its current value (or less than its inverse) needs ``allow_large_change``.
@@ -169,6 +169,11 @@ def _jump(old: Any, new: Any) -> bool:
     )
 
 
+def _ceiling(path: str) -> int:
+    """Absolute backstop for an amount, whatever its current value: a bid or a budget/target."""
+    return _limits.max_cpc_bid_micros() if path.endswith(("cpc_bid_micros", "cpc_bid_ceiling_micros")) else _limits.max_amount_micros()
+
+
 def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, allow_large_change: bool) -> None:
     for item in items:
         if item.operation == "CREATE":
@@ -179,6 +184,11 @@ def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, a
         if item.name_field and now.get(item.name_field):
             item.name = str(now[item.name_field])
         for path, value in item.fields.items():
+            if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path):
+                raise ValueError(
+                    f"{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the safety "
+                    "ceiling; check the amount (amounts are in the account's currency, not micros)."
+                )
             if path.endswith("_micros") and _jump(now.get(path), value):
                 message = (
                     f"{item.labels.get(path) or _field_label(path)} {_readable(path, now.get(path), currency)} → {_readable(path, value, currency)} "
