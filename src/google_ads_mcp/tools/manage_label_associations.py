@@ -56,9 +56,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         raise ValueError("operation must be CREATE or REMOVE; association_type CAMPAIGN, AD_GROUP, AD_GROUP_CRITERION or CUSTOMER.")
     resource, segment, parent_field, parent_segment = TYPES[kind]
     if operation == "REMOVE" and arguments.get("association_resource_name"):
-        key = str(arguments["association_resource_name"]).strip()
-        if not key.startswith(f"customers/{cid}/{segment}/"):
-            raise ValueError(f"association_resource_name must be a {resource} of this account.")
+        key = _area.resource_name(arguments["association_resource_name"], cid, segment)
         return _area.respond(client, arguments, cid, [ItemChange(resource=resource, key=key, operation="REMOVE", entity="Label link", name=key)])
     label = _area.digits(arguments.get("label_id"), "label_id")
     rid = cid if kind == "CUSTOMER" else _resource_id(arguments.get("resource_id"), kind)

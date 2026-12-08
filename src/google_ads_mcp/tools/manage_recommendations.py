@@ -149,7 +149,10 @@ def _apply_plan(client: Any, cid: str, rec: Any, item: dict[str, Any]) -> tuple[
         if not multiplier or not now:
             raise ValueError("The campaign has no target of its own to multiply; apply this in Google Ads.")
         new = round(now * multiplier) if which == "cpa" else round(float(now) * multiplier, 2)
-        return [_campaign(campaign, {path: new}, [f"Google's multiplier {multiplier} on the current target."])], {kind.lower(): {param: multiplier}}
+        change = _campaign(campaign, {path: new}, [f"Google's multiplier {multiplier} on the current target."])
+        # Google applies the multiplier itself and may round: a cent on a CPA, 0.01 on a ROAS.
+        change.tolerance = {path: 10_000 if which == "cpa" else 0.01}
+        return [change], {kind.lower(): {param: multiplier}}
     raise ValueError(f"{kind} recommendations are not shown in full by Google, so they aren't applied here; make this change "
                      "with the other tools, or dismiss it.")
 

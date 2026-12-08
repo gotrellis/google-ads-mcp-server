@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import enum
 import hashlib
+import math
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -50,6 +51,8 @@ class ItemChange:
     temp_id: bool = False
     #: Extra fields to read (e.g. ``status`` to confirm a removal).
     reads: list[str] = field(default_factory=list)
+    #: Field path -> how far Google may round the value and still count as applied (e.g. a target it computes).
+    tolerance: dict[str, float] = field(default_factory=dict)
     #: Field path -> what people call it ("search partners"); defaults to the path in words.
     labels: dict[str, str] = field(default_factory=dict)
 
@@ -278,8 +281,16 @@ def _result_name(result: Any) -> str:
         pb = type(result).pb(result)
         which = pb.WhichOneof("response")
         return getattr(getattr(result, which), "resource_name", "") if which else ""
-    except (AttributeError, TypeError):
+    except (AttributeError, TypeError, ValueError):  # ValueError: a result type with no "response" oneof
         return getattr(result, "resource_name", "")
+
+
+def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
+    """Whether what was read back is what was asked: numbers as numbers (0 == 0.0), within ``tolerance``."""
+    asked, read = _comparable(asked), _comparable(read)
+    if isinstance(asked, int | float) and isinstance(read, int | float) and not isinstance(asked, bool):
+        return math.isclose(asked, read, rel_tol=1e-9, abs_tol=max(tolerance, 1e-9))
+    return str(asked) == str(read)
 
 
 def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str) -> dict:
@@ -299,7 +310,7 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
         return {**base, "outcome": "applied" if gone else "not_applied", **({} if gone else {"reason": "Still there in Google Ads."})}
     if now is None:
         return {**base, "outcome": "unknown", "reason": "The item could not be found after the change."}
-    kept = {p: v for p, v in item.fields.items() if str(_comparable(now.get(p))) != str(_comparable(v))}
+    kept = {p: v for p, v in item.fields.items() if not _same(v, now.get(p), item.tolerance.get(p, 0.0))}
     nows = "; ".join(_readable(p, now.get(p), currency) for p in item.fields)
     if not kept:
         return {**base, "outcome": "applied", "now": nows}

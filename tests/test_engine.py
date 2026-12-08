@@ -338,3 +338,32 @@ class CeilingTests(unittest.TestCase):
         change = ItemChange(resource="ad_group_criterion", key="kw", operation="UPDATE", fields={"cpc_bid_micros": 20_000_000_000})
         with self.assertRaisesRegex(ValueError, "safety ceiling"):
             _engine.run(_client(ads), CID, [change], validate_only=True, checksum=None, currency="USD", allow_large_change=True)
+
+
+class ReviewFixTests(unittest.TestCase):
+    def test_a_recommendation_result_has_no_response_oneof_but_still_names_itself(self):
+        from google.ads.googleads.v24.services.types.recommendation_service import ApplyRecommendationResult
+
+        result = ApplyRecommendationResult(resource_name="customers/1/recommendations/9")
+        self.assertEqual(_engine._result_name(result), "customers/1/recommendations/9")
+
+    def test_numbers_compare_as_numbers_not_text(self):
+        item = ItemChange(resource="campaign", key="k", operation="UPDATE", fields={"maximize_conversion_value.target_roas": 0})
+        out = _engine._settle(item, 0, {}, [], {"k": {"maximize_conversion_value.target_roas": 0.0}}, "", "USD")
+        self.assertEqual(out["outcome"], "applied")
+
+    def test_an_item_can_allow_googles_rounding(self):
+        item = ItemChange(resource="campaign", key="k", operation="UPDATE", fields={"target_cpa.target_cpa_micros": 80_123_456},
+                          tolerance={"target_cpa.target_cpa_micros": 10_000})
+        out = _engine._settle(item, 0, {}, [], {"k": {"target_cpa.target_cpa_micros": 80_120_000}}, "", "USD")
+        self.assertEqual(out["outcome"], "applied")
+
+
+class ResourceNameTests(unittest.TestCase):
+    def test_a_quote_never_reaches_a_query(self):
+        from google_ads_mcp.tools import _area
+
+        self.assertEqual(_area.resource_name("customers/1/campaignCriteria/5~9", "1", "campaignCriteria"),
+                         "customers/1/campaignCriteria/5~9")
+        with self.assertRaisesRegex(ValueError, "resource name"):
+            _area.resource_name("customers/1/campaignCriteria/5' OR 'x", "1", "campaignCriteria")

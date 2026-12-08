@@ -153,7 +153,7 @@ def _create(client: Any, cid: str, level: str, target: str, keywords: Any) -> tu
 
 def _remove(client: Any, cid: str, level: str, arguments: dict[str, Any]) -> list[ItemChange]:
     resource, _, criteria, _ = LEVELS[level]
-    keys = [str(rn).strip() for rn in arguments.get("criterion_resource_names") or [] if str(rn).strip()]
+    keys = [_area.resource_name(rn, cid, criteria) for rn in arguments.get("criterion_resource_names") or [] if str(rn).strip()]
     if not keys:
         target = _area.digits(arguments.get("target_id"), "target_id")
         keys = [f"customers/{cid}/{criteria}/{target}~{_area.digits(c, 'criterion_id')}" for c in arguments.get("criterion_ids") or []]

@@ -153,7 +153,7 @@ def _bidding(client: Any, cid: str, key: str, item: dict[str, Any]) -> tuple[dic
             "maximize_conversions.target_cpa_micros": _area.micros(item["target_cpa"], "target_cpa") if item.get("target_cpa") else 0
         },
         "MAXIMIZE_CONVERSION_VALUE": {
-            "maximize_conversion_value.target_roas": _roas(item["target_roas"]) if item.get("target_roas") else 0
+            "maximize_conversion_value.target_roas": _roas(item["target_roas"]) if item.get("target_roas") else 0.0
         },
         "TARGET_SPEND": {
             "target_spend.cpc_bid_ceiling_micros": _area.micros(item["max_cpc_limit"], "max_cpc_limit") if item.get("max_cpc_limit") else 0
@@ -223,6 +223,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                       entity="Campaign", name_field="name", warnings=warnings, labels=LABELS))
         for goal in goals:
             category, origin = str(goal["category"]).upper(), str(goal["origin"]).upper()
+            if not (category.replace("_", "").isalpha() and origin.replace("_", "").isalpha()):
+                raise ValueError("conversion goal category and origin must be Google's names, e.g. PURCHASE / WEBSITE.")
             changes.append(
                 ItemChange(
                     resource="campaign_conversion_goal",

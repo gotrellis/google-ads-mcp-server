@@ -47,6 +47,17 @@ def digits(value: Any, what: str) -> str:
     return text
 
 
+def resource_name(value: Any, cid: str, segment: str) -> str:
+    """A resource name of this account and kind (``customers/{cid}/{segment}/...``); refuses anything else, so a
+    quote or another account's item never reaches a query."""
+    import re
+
+    text = str(value or "").strip()
+    if not re.fullmatch(rf"customers/{cid}/{re.escape(segment)}/[A-Za-z0-9_~-]+", text):
+        raise ValueError(f"'{text[:60]}' is not a {segment} resource name of this account.")
+    return text
+
+
 def micros(amount: Any, what: str = "amount") -> int:
     """An amount in the account's currency (e.g. 25.50) as micros; must be more than 0."""
     try:
