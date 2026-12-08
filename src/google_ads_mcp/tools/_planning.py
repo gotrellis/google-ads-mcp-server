@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+import grpc
 from google.ads.googleads.errors import GoogleAdsException
 
 from ._errors import google_ads_error_message
@@ -42,14 +43,24 @@ def pace(customer_id: str, *, now: Callable[[], float] = time.monotonic, sleep: 
         _LAST_CALL[customer_id] = current
 
 
+def _rate_limited(exc: BaseException) -> bool:
+    # The google-ads client raises a rate limit as a bare grpc.RpcError (its interceptor does not wrap
+    # RESOURCE_EXHAUSTED into a GoogleAdsException); a wrapped one keeps the RpcError on ``.error``.
+    rpc = exc.error if isinstance(exc, GoogleAdsException) else exc
+    code = getattr(rpc, "code", None)
+    return callable(code) and code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+
+
 def with_retry(fn: Callable[[], T], *, sleep: Callable[[float], Any] = time.sleep) -> T:
     """``fn()``, retried on Google's rate limit; any Google error leaves as one plain sentence."""
     for attempt in range(len(RETRY_SLEEPS) + 1):
         try:
             return fn()
-        except GoogleAdsException as exc:
-            if exc.error.code().name != "RESOURCE_EXHAUSTED":
-                raise RuntimeError(google_ads_error_message(exc)) from exc
+        except (GoogleAdsException, grpc.RpcError) as exc:
+            if not _rate_limited(exc):
+                if isinstance(exc, GoogleAdsException):
+                    raise RuntimeError(google_ads_error_message(exc)) from exc
+                raise
             if attempt == len(RETRY_SLEEPS):
                 raise RuntimeError(
                     "Google is limiting keyword research calls on this account right now. Try again in a minute."

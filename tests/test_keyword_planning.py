@@ -10,13 +10,14 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import grpc
 from google.ads.googleads.errors import GoogleAdsException
 
 from google_ads_mcp.tools import _planning, find_locations, keyword_ideas, keyword_volumes
 
 
 def _google_error(code_name: str, message: str = "boom") -> GoogleAdsException:
-    error = SimpleNamespace(code=lambda: SimpleNamespace(name=code_name))
+    error = SimpleNamespace(code=lambda: getattr(grpc.StatusCode, code_name))
     failure = SimpleNamespace(errors=[SimpleNamespace(message=message)])
     return GoogleAdsException(error, None, failure, "req-1")
 
@@ -70,7 +71,26 @@ class PaceTests(unittest.TestCase):
         self.assertEqual(sleeps, [])
 
 
+class _RateLimited(grpc.RpcError):
+    """What the google-ads client really raises on a rate limit: a bare RpcError, not a GoogleAdsException."""
+
+    def code(self):
+        return grpc.StatusCode.RESOURCE_EXHAUSTED
+
+
 class RetryTests(unittest.TestCase):
+    def test_a_real_rate_limit_is_retried_then_plain(self):
+        calls: list[int] = []
+        sleeps: list[float] = []
+
+        def fn():
+            calls.append(1)
+            raise _RateLimited()
+
+        with self.assertRaisesRegex(RuntimeError, "limiting keyword research calls"):
+            _planning.with_retry(fn, sleep=sleeps.append)
+        self.assertEqual((len(calls), sleeps), (3, [1, 2]))
+
     def test_retry_then_plain_error(self):
         calls: list[int] = []
         sleeps: list[float] = []
