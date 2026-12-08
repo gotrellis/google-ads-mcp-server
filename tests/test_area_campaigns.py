@@ -71,6 +71,13 @@ class ManageCampaignsTests(unittest.TestCase):
         paths = ads.requests[0]["mutate_operations"][0]["campaign_operation"]["update_mask"]["paths"]
         self.assertEqual(sorted(paths), ["campaign_budget", "end_date_time", "network_settings.target_search_network"])
 
+    def test_eu_political_ads_declaration(self):
+        ads = SharedFake(_state())
+        out = _call(manage_campaigns, ads, items=[{"campaign_id": "11", "eu_political_ads": False}])
+        op = ads.requests[0]["mutate_operations"][0]["campaign_operation"]
+        self.assertEqual(op["update"]["contains_eu_political_advertising"], "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING")
+        self.assertEqual(out["change_items"][0]["field_readable"], "EU political ads declaration")
+
     def test_unknown_status_refused(self):
         with self.assertRaisesRegex(ValueError, "status"):
             _call(manage_campaigns, SharedFake(_state()), items=[{"campaign_id": "11", "status": "REMOVED"}])

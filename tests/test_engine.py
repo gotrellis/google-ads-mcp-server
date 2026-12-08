@@ -279,3 +279,14 @@ class DisplayTests(unittest.TestCase):
         item = ItemChange(resource="campaign_criterion", key="k", operation="CREATE",
                           fields={"negative": True, "keyword.text": "x"}, labels={"negative": ""})
         self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
+
+    def test_no_bid_adjustment_reads_as_none_not_zero(self):
+        item = ItemChange(resource="campaign_criterion", key="k", operation="UPDATE", fields={"bid_modifier": 0.8})
+        self.assertEqual(_engine._change_items([item], {"k": {"bid_modifier": 0.0}}, "USD")[0]["original_value_readable"], "none")
+
+    def test_a_read_name_wins_over_a_fallback_name(self):
+        ads = FakeAds({BUDGET: ("campaign_budget", {"name": "Real name", "amount_micros": 15_000_000})})
+        change = _budget_change(16_000_000)
+        change.name = "Fallback"
+        out = _engine.run(_client(ads), CID, [change], validate_only=True, checksum=None, currency="USD")
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], "Real name")

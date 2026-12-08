@@ -29,6 +29,7 @@ LABELS = {
     "start_date_time": "start date",
     "end_date_time": "end date",
     "campaign_budget": "budget",
+    "contains_eu_political_advertising": "EU political ads declaration",
     "network_settings.target_search_network": "search partners",
     "network_settings.target_content_network": "Display network",
     "manual_cpc.enhanced_cpc_enabled": "bid strategy: manual CPC (enhanced CPC)",
@@ -79,6 +80,11 @@ TOOL = Tool(
                         "campaign_budget_id": {"type": "string"},
                         "search_partners": {"type": "boolean"},
                         "display_network": {"type": "boolean"},
+                        "eu_political_ads": {
+                            "type": "boolean",
+                            "description": "Declare whether the campaign has EU political ads; Google requires it before "
+                            "some targeting changes.",
+                        },
                         "conversion_goals": {
                             "type": "array",
                             "items": {
@@ -205,6 +211,10 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             fields["network_settings.target_search_network"] = bool(item["search_partners"])
         if item.get("display_network") is not None:
             fields["network_settings.target_content_network"] = bool(item["display_network"])
+        if item.get("eu_political_ads") is not None:
+            fields["contains_eu_political_advertising"] = (
+                "CONTAINS_EU_POLITICAL_ADVERTISING" if item["eu_political_ads"] else "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+            )
         goals = item.get("conversion_goals") or []
         if not fields and not goals:
             raise ValueError(f"Campaign {campaign_id}: nothing to change.")

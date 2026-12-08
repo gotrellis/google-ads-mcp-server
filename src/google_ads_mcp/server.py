@@ -46,6 +46,7 @@ from .tools import (
     manage_keywords,
     manage_negative_keywords,
     manage_shared_negative_lists,
+    manage_targeting,
     remove_campaign_label,
     remove_negative_keyword,
     search,
@@ -87,6 +88,7 @@ TOOL_MODULES = [
     manage_keywords,
     manage_negative_keywords,
     manage_shared_negative_lists,
+    manage_targeting,
     # Writes — campaigns
     set_campaign_status,
     update_campaign_budget,

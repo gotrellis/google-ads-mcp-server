@@ -170,8 +170,8 @@ def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, a
         now = current.get(item.key)
         if now is None:
             raise ValueError(f"{item.entity or item.resource} {item.key} was not found in this account.")
-        if item.name_field and not item.name:
-            item.name = str(now.get(item.name_field) or "")
+        if item.name_field and now.get(item.name_field):
+            item.name = str(now[item.name_field])
         for path, value in item.fields.items():
             if path.endswith("_micros") and _jump(now.get(path), value):
                 message = (
@@ -214,7 +214,10 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "primary_key_readable": item.name or item.key,
                     "field_readable": item.labels.get(path) or _field_label(path),
                     "value_readable": _readable(path, value, currency),
-                    "original_value_readable": _readable(path, now.get(path), currency),
+                    "original_value_readable": (
+                        "none" if path.endswith("bid_modifier") and not now.get(path) and item.operation == "UPDATE"
+                        else _readable(path, now.get(path), currency)
+                    ),
                     "item_key": item.key,
                     "warnings": list(item.warnings),
                 }
