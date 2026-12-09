@@ -173,5 +173,33 @@ class NamedByNameTests(unittest.TestCase):
         self.assertEqual(_readable("name", "SALE", "USD"), "SALE")
 
 
+class PinnedCopyTests(unittest.TestCase):
+    """New copy replaces the whole list; a headline that stays keeps its pin, and a pin is never lost unseen."""
+
+    def setUp(self):
+        self.ad = f"customers/{CID}/ads/55"
+        headlines = [NS(text="Free returns", pinned_field=NS(name="HEADLINE_1")), NS(text="Wool rugs", pinned_field=NS(name="UNSPECIFIED")),
+                     NS(text="Made by hand", pinned_field=NS(name="UNSPECIFIED"))]
+        self.ads = FakeAds({self.ad: ("ad", {"responsive_search_ad.headlines": headlines})})
+
+    def _update(self, headlines):
+        return _call(manage_ads, self.ads, items=[{"ad_group_id": "7", "ad_id": "55", "headlines": headlines}])
+
+    def test_a_headline_that_stays_keeps_its_pin(self):
+        out = self._update(["Free returns", "Wool rugs", "Made by hand", "Ships in 2 days"])
+        sent = _ops(self.ads)[0]["ad_operation"]["update"]["responsive_search_ad"]["headlines"]
+        self.assertEqual(sent[0], {"text": "Free returns", "pinned_field": "HEADLINE_1"})
+        self.assertEqual(sent[3], {"text": "Ships in 2 days"})
+        line = out["change_items"][0]
+        self.assertIn("Free returns (pinned to headline 1)", line["original_value_readable"])
+        self.assertIn("Free returns (pinned to headline 1)", line["value_readable"])
+
+    def test_dropping_a_pinned_headline_shows_on_the_card(self):
+        out = self._update(["Wool rugs", "Made by hand", "Ships in 2 days"])
+        line = out["change_items"][0]
+        self.assertIn("pinned to headline 1", line["original_value_readable"])
+        self.assertNotIn("pinned", line["value_readable"])
+
+
 if __name__ == "__main__":
     unittest.main()

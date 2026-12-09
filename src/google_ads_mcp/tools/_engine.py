@@ -71,8 +71,8 @@ def _plain(value: Any) -> Any:
     if value is None or isinstance(value, str | int | float | bool):
         return value
     text = getattr(value, "text", None)
-    if isinstance(text, str):  # an ad text asset (headline, description)
-        return text
+    if isinstance(text, str):  # an ad text asset (headline, description), with its pin if it has one
+        return pinned_text(text, getattr(value, "pinned_field", None))
     name = getattr(value, "name", None)
     if isinstance(name, str):
         return name
@@ -81,10 +81,21 @@ def _plain(value: Any) -> Any:
     return value
 
 
+#: A pin's value when a headline or description has none.
+UNPINNED = {None, "", 0, "UNSPECIFIED", "UNKNOWN"}
+
+
+def pinned_text(text: str, pin: Any) -> str:
+    """A headline or description as shown and compared: ``Free returns (pinned to headline 1)`` when pinned, so a lost
+    pin is a visible change, never a silent one."""
+    pin = getattr(pin, "name", pin)  # Google's enum, or its name as asked
+    return text if pin in UNPINNED else f"{text} (pinned to {str(pin).lower().replace('_', ' ')})"
+
+
 def _comparable(value: Any) -> Any:
     """A value as asked (``[{"text": ...}]``) or as read (``["..."]``), in one form for comparing and showing."""
     if isinstance(value, dict) and "text" in value:
-        return value["text"]
+        return pinned_text(value["text"], value.get("pinned_field"))
     if isinstance(value, list):
         return [_comparable(v) for v in value]
     return value

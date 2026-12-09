@@ -1,7 +1,8 @@
 """Tool: manage_ads — responsive search ads: status, copy, landing page; create a new one.
 
 Google updates a responsive search ad in place (AdService) and keeps its performance data, so new copy is an update,
-not create-and-pause. Headlines and descriptions are replaced as a whole list. New ads are created paused unless the
+not create-and-pause. Headlines and descriptions are replaced as a whole list; a text that stays keeps its pin (read
+just before), so new copy never silently unpins the advertiser's headlines. New ads are created paused unless the
 call says otherwise.
 """
 
@@ -11,8 +12,8 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from . import _area
-from ._engine import ItemChange
+from . import _area, _planning
+from ._engine import UNPINNED, ItemChange
 
 LABELS = {
     "responsive_search_ad.headlines": "headlines",
@@ -58,14 +59,14 @@ TOOL = Tool(
 )
 
 
-def _texts(values: Any, what: str, low: int, high: int, limit: int) -> list[dict[str, str]]:
+def _texts(values: Any, what: str, low: int, high: int, limit: int, pins: dict[str, str] | None = None) -> list[dict[str, str]]:
     texts = [str(v).strip() for v in values or [] if str(v).strip()]
     if not low <= len(texts) <= high:
         raise ValueError(f"{what}: give {low} to {high}.")
     for text in texts:
         if len(text) > limit:
             raise ValueError(f"{what}: '{text[:20]}...' is over {limit} characters.")
-    return [{"text": t} for t in texts]
+    return [{"text": t, "pinned_field": pins[t]} if t in (pins or {}) else {"text": t} for t in texts]
 
 
 def _urls(values: Any) -> list[str]:
@@ -75,12 +76,35 @@ def _urls(values: Any) -> list[str]:
     return urls
 
 
-def _copy_fields(item: dict[str, Any]) -> dict[str, Any]:
+def _pins(client: Any, cid: str, ads: list[str]) -> dict[str, dict[str, str]]:
+    """Per ad, each pinned headline's or description's text -> its pin (HEADLINE_1...), one query for all. A read that
+    fails refuses the call: sent without them, new copy would unpin the ad."""
+    if not ads:
+        return {}
+    query = ("SELECT ad.resource_name, ad.responsive_search_ad.headlines, ad.responsive_search_ad.descriptions FROM ad "
+             f"WHERE ad.resource_name IN ({', '.join(repr(rn) for rn in dict.fromkeys(ads))})")
+    service = client.get_service("GoogleAdsService")
+    try:
+        rows = _planning.with_retry(lambda: list(service.search(customer_id=cid, query=query)))
+    except Exception as exc:
+        raise ValueError(f"Couldn't read the ad's current pins, so nothing was sent: {exc}") from exc
+    out: dict[str, dict[str, str]] = {}
+    for row in rows:
+        rsa = row.ad.responsive_search_ad
+        pins = out.setdefault(row.ad.resource_name, {})
+        for asset in [*(getattr(rsa, "headlines", None) or []), *(getattr(rsa, "descriptions", None) or [])]:
+            pin = getattr(asset.pinned_field, "name", asset.pinned_field) if hasattr(asset, "pinned_field") else None
+            if pin not in UNPINNED:
+                pins[asset.text] = str(pin)
+    return out
+
+
+def _copy_fields(item: dict[str, Any], pins: dict[str, str] | None = None) -> dict[str, Any]:
     fields: dict[str, Any] = {}
     if item.get("headlines") is not None:
-        fields["responsive_search_ad.headlines"] = _texts(item["headlines"], "headlines", 3, 15, 30)
+        fields["responsive_search_ad.headlines"] = _texts(item["headlines"], "headlines", 3, 15, 30, pins)
     if item.get("descriptions") is not None:
-        fields["responsive_search_ad.descriptions"] = _texts(item["descriptions"], "descriptions", 2, 4, 90)
+        fields["responsive_search_ad.descriptions"] = _texts(item["descriptions"], "descriptions", 2, 4, 90, pins)
     for path in ("path1", "path2"):
         if item.get(path) is not None:
             text = str(item[path]).strip()
@@ -97,7 +121,11 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     operation = str(arguments.get("operation") or "UPDATE").upper()
     changes: list[ItemChange] = []
     pending: list[tuple[ItemChange, _area.Parts]] = []
-    for index, item in enumerate(_area.items_of(arguments)):
+    items = _area.items_of(arguments)
+    rewritten = [f"customers/{cid}/ads/{_area.digits(item.get('ad_id'), 'ad_id')}" for item in items if operation == "UPDATE"
+                 and (item.get("headlines") is not None or item.get("descriptions") is not None)]
+    pins = _pins(client, cid, rewritten)
+    for index, item in enumerate(items):
         ad_group_id = _area.digits(item.get("ad_group_id"), "ad_group_id")
         if operation == "CREATE":
             copy = _copy_fields({**item, "headlines": item.get("headlines") or [], "descriptions": item.get("descriptions") or [],
@@ -133,7 +161,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                            fields={"status": _area.status(item["status"])}, entity="Ad", name=f"Ad {ad_id}")
             )
             pending.append((changes[-1], [f"Ad {ad_id} in ", (f"customers/{cid}/adGroups/{ad_group_id}", "ad group")]))
-        copy = _copy_fields(item)
+        copy = _copy_fields(item, pins.get(f"customers/{cid}/ads/{ad_id}"))
         if copy:
             warnings = []
             if "responsive_search_ad.headlines" in copy:
