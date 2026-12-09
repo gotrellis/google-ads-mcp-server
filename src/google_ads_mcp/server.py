@@ -25,30 +25,33 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
+from mcp.types import CallToolResult, ListToolsResult, TextContent
 
 from .client import build_client
 from .config import load_config
 from .tools import (
-    add_negative_keyword,
-    apply_campaign_label,
     check_fields,
-    create_label,
     find_locations,
     gaql_search,
     keyword_ideas,
     keyword_volumes,
     list_customers,
-    remove_campaign_label,
-    remove_negative_keyword,
+    manage_ad_groups,
+    manage_ads,
+    manage_asset_groups,
+    manage_assets,
+    manage_budgets,
+    manage_campaigns,
+    manage_experiments,
+    manage_keywords,
+    manage_label_associations,
+    manage_labels,
+    manage_negative_keywords,
+    manage_product_groups,
+    manage_recommendations,
+    manage_shared_negative_lists,
+    manage_targeting,
     search,
-    set_campaign_bidding_strategy,
-    set_campaign_status,
-    update_ad_group,
-    update_ad_group_ad,
-    update_ad_group_criterion,
-    update_campaign,
-    update_campaign_budget,
 )
 
 # stderr-only — stdout is the MCP transport, polluting it breaks the protocol.
@@ -72,20 +75,22 @@ TOOL_MODULES = [
     keyword_ideas,
     keyword_volumes,
     find_locations,
-    # Writes — campaigns
-    set_campaign_status,
-    update_campaign_budget,
-    set_campaign_bidding_strategy,
-    update_campaign,
-    create_label,
-    apply_campaign_label,
-    remove_campaign_label,
-    # Writes — ad groups / ads / keywords
-    update_ad_group,
-    update_ad_group_ad,
-    update_ad_group_criterion,
-    add_negative_keyword,
-    remove_negative_keyword,
+    # Writes — area tools on the shared engine (preview, confirm, verify)
+    manage_campaigns,
+    manage_budgets,
+    manage_ad_groups,
+    manage_ads,
+    manage_keywords,
+    manage_negative_keywords,
+    manage_shared_negative_lists,
+    manage_targeting,
+    manage_recommendations,
+    manage_asset_groups,
+    manage_product_groups,
+    manage_assets,
+    manage_experiments,
+    manage_labels,
+    manage_label_associations,
 ]
 
 
@@ -138,7 +143,7 @@ def _build_dispatch():
                     return list_customers.from_account_map(_config().accounts)
                 client = _get_client(arguments)
                 accounts = _config().accounts
-                if mod in _CURRENCY_TOOLS and accounts is not None:
+                if (mod in _CURRENCY_TOOLS or mod.TOOL.name.startswith("manage_")) and accounts is not None:
                     customer_id = str(arguments.get("customer_id") or "").replace("-", "").strip()
                     entry = accounts.get(customer_id)
                     arguments = {**arguments, "_account_currency": entry.currency_code if entry else ""}
