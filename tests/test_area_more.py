@@ -145,6 +145,33 @@ class NamedByNameTests(unittest.TestCase):
                                                                  "descriptions": ["D one", "D two"], "final_urls": ["https://a.com"]}])
         self.assertEqual(out["change_items"][0]["primary_key_readable"], 'New ad in ad group "Wool rugs"')
 
+    def test_a_link_removed_by_its_resource_name_is_named_for_each_kind(self):
+        ads = FakeAds({f"customers/{CID}/labels/9": ("label", {"name": "qore-test"}),
+                       f"customers/{CID}/adGroupCriteria/7~88": ("ad_group_criterion", {"keyword.text": "wool rug"}),
+                       **{f"customers/{CID}/{link}": (resource, {"label": "x"}) for link, resource in (
+                           ("campaignLabels/11~9", "campaign_label"), ("adGroupCriterionLabels/7~88~9", "ad_group_criterion_label"),
+                           ("customerLabels/9", "customer_label"))}})
+        for kind, link, named in (
+            ("CAMPAIGN", "campaignLabels/11~9", 'Label "qore-test" on campaign 11'),
+            ("AD_GROUP_CRITERION", "adGroupCriterionLabels/7~88~9", 'Label "qore-test" on keyword "wool rug"'),
+            ("CUSTOMER", "customerLabels/9", 'Label "qore-test" on the account'),
+        ):
+            out = _call(manage_label_associations, ads, operation="REMOVE", association_type=kind,
+                        association_resource_name=f"customers/{CID}/{link}")
+            self.assertEqual(out["change_items"][0]["primary_key_readable"], named)
+
+    def test_a_malformed_link_name_is_refused(self):
+        for kind, link in (("CAMPAIGN", "campaignLabels/9"), ("AD_GROUP_CRITERION", "adGroupCriterionLabels/88~9")):
+            with self.assertRaises(ValueError):
+                _call(manage_label_associations, FakeAds({}), operation="REMOVE", association_type=kind,
+                      association_resource_name=f"customers/{CID}/{link}")
+
+    def test_enum_values_read_as_words_and_a_persons_text_is_left_alone(self):
+        from google_ads_mcp.tools._engine import _readable
+        self.assertEqual(_readable("bidding_strategy_type", "TARGET_CPA", "USD"), "Target CPA")
+        self.assertEqual(_readable("keyword.match_type", "EXACT", "USD"), "Exact")
+        self.assertEqual(_readable("name", "SALE", "USD"), "SALE")
+
 
 if __name__ == "__main__":
     unittest.main()

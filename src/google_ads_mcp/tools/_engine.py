@@ -125,10 +125,23 @@ def money(micros: Any, currency: str) -> str:
     return f"{int(micros) / 1_000_000:.2f} {currency}".strip()
 
 
+#: Fields whose values are Google's enums: shown as words ("Target CPA", "Exact"), never a person's own text.
+ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type")
+ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
+
+
+def _enum_words(value: str) -> str:
+    words = value.split("_")
+    text = " ".join(w if w in ACRONYMS else w.lower() for w in words)
+    return text[:1].upper() + text[1:]
+
+
 def _readable(path: str, value: Any, currency: str) -> str:
     value = _comparable(value)
     if value is None:
         return ""
+    if path.rsplit(".", 1)[-1] in ENUM_FIELDS and isinstance(value, str) and value.isupper():
+        return _enum_words(value)
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return " | ".join(value)
     if path.endswith("target_roas") and isinstance(value, int | float) and not value:

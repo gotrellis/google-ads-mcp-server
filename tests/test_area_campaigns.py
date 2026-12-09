@@ -51,7 +51,7 @@ class ManageCampaignsTests(unittest.TestCase):
         out = _call(manage_campaigns, SharedFake(_state()), items=[{"campaign_id": "11", "status": "PAUSED"}])
         line = out["change_items"][0]
         self.assertEqual((line["primary_key_readable"], line["field_readable"], line["original_value_readable"], line["value_readable"]),
-                         ("Custom Runners", "status", "ENABLED", "PAUSED"))
+                         ("Custom Runners", "status", "Enabled", "Paused"))
 
     def test_target_cpa_uses_the_campaigns_own_strategy_field_in_currency(self):
         ads = SharedFake(_state())

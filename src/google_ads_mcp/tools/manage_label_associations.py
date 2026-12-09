@@ -61,7 +61,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     if operation == "REMOVE" and arguments.get("association_resource_name"):
         key = _area.resource_name(arguments["association_resource_name"], cid, segment)
         *ids, label = key.rsplit("/", 1)[-1].rsplit("~", 1)
-        rid = ids[0] if ids else cid
+        if bool(ids) == (kind == "CUSTOMER"):
+            raise ValueError(f"'{key}' is not a {kind.lower().replace('_', ' ')} label link.")
+        rid = cid if kind == "CUSTOMER" else _resource_id(ids[0], kind)
     else:
         label = _area.digits(arguments.get("label_id"), "label_id")
         rid = cid if kind == "CUSTOMER" else _resource_id(arguments.get("resource_id"), kind)

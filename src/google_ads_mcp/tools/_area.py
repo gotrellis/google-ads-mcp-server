@@ -62,18 +62,20 @@ NAMED = {
 
 def names(client: Any, cid: str, resource_names: list[str]) -> dict[str, str]:
     """What a person calls each item (its name, a keyword's or an asset's text), one query per kind. An item not found,
-    not made yet or of a kind not in NAMED is left out, and so is everything when the read fails: a name is never worth
-    a refusal."""
+    not made yet or of a kind not in NAMED is left out, and so is a kind whose read fails: a name is never worth a
+    refusal."""
     probes = []
     for rn in dict.fromkeys(resource_names):
         parts = rn.split("/")
         if len(parts) == 4 and parts[2] in NAMED and "-" not in parts[3]:
             resource, fields = NAMED[parts[2]]
             probes.append(ItemChange(resource=resource, key=rn, operation="UPDATE", fields=dict.fromkeys(fields)))
-    try:
-        current = _engine.read_current(client, cid, probes) if probes else {}
-    except Exception:
-        return {}
+    current: dict[str, dict[str, Any]] = {}
+    for kind in {probe.resource for probe in probes}:  # one kind failing keeps the others' names
+        try:
+            current |= _engine.read_current(client, cid, [p for p in probes if p.resource == kind])
+        except Exception:
+            continue
     out = {}
     for rn, values in current.items():
         value = next((values.get(f) for f in NAMED[rn.split("/")[2]][1] if values.get(f)), None)
