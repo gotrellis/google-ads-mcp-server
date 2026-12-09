@@ -106,6 +106,11 @@ class NegativeKeywordTests(unittest.TestCase):
 
 
 class SharedListTests(unittest.TestCase):
+    def test_a_list_link_is_named_by_the_list_and_the_campaign(self):
+        ads = FakeAds({SET: ("shared_set", {"name": "Competitors"}), f"customers/{CID}/campaigns/12": ("campaign", {"name": "Brand"})})
+        out = _call(manage_shared_negative_lists, ads, operation="ATTACH", items=[{"shared_set_id": "44", "campaign_id": "12"}])
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'List "Competitors" on campaign "Brand"')
+
     def test_create_attach_detach(self):
         ads = FakeAds({f"customers/{CID}/campaignSharedSets/11~44": ("campaign_shared_set", {"status": "ENABLED"})})
         _call(manage_shared_negative_lists, ads, operation="CREATE", items=[{"name": "Competitors"}])

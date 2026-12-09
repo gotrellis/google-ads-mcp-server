@@ -96,6 +96,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     operation = str(arguments.get("operation") or "UPDATE").upper()
     changes: list[ItemChange] = []
+    pending: list[tuple[ItemChange, _area.Parts]] = []
     for index, item in enumerate(_area.items_of(arguments)):
         ad_group_id = _area.digits(item.get("ad_group_id"), "ad_group_id")
         if operation == "CREATE":
@@ -121,6 +122,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                             **{f"ad.{p}": label for p, label in LABELS.items()}},
                 )
             )
+            pending.append((changes[-1], ["New ad in ", (f"customers/{cid}/adGroups/{ad_group_id}", "ad group")]))
             continue
         if operation != "UPDATE":
             raise ValueError("operation must be UPDATE or CREATE.")
@@ -130,6 +132,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 ItemChange(resource="ad_group_ad", key=f"customers/{cid}/adGroupAds/{ad_group_id}~{ad_id}", operation="UPDATE",
                            fields={"status": _area.status(item["status"])}, entity="Ad", name=f"Ad {ad_id}")
             )
+            pending.append((changes[-1], [f"Ad {ad_id} in ", (f"customers/{cid}/adGroups/{ad_group_id}", "ad group")]))
         copy = _copy_fields(item)
         if copy:
             warnings = []
@@ -141,6 +144,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 ItemChange(resource="ad", key=f"customers/{cid}/ads/{ad_id}", operation="UPDATE", fields=copy,
                            entity="Responsive search ad", name=f"Ad {ad_id}", warnings=warnings, labels=LABELS)
             )
+            pending.append((changes[-1], [f"Ad {ad_id} in ", (f"customers/{cid}/adGroups/{ad_group_id}", "ad group")]))
         if item.get("status") is None and not copy:
             raise ValueError(f"Ad {ad_id}: nothing to change.")
+    _area.name_all(client, cid, pending)
     return _area.respond(client, arguments, cid, changes)

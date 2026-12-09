@@ -47,6 +47,57 @@ def digits(value: Any, what: str) -> str:
     return text
 
 
+#: Resource-name segment -> (resource, the fields a person knows the item by; the first one set wins).
+NAMED = {
+    "campaigns": ("campaign", ("name",)),
+    "adGroups": ("ad_group", ("name",)),
+    "adGroupCriteria": ("ad_group_criterion", ("keyword.text",)),
+    "labels": ("label", ("name",)),
+    "sharedSets": ("shared_set", ("name",)),
+    "assetGroups": ("asset_group", ("name",)),
+    "assets": ("asset", ("name", "text_asset.text", "sitelink_asset.link_text", "callout_asset.callout_text",
+                         "structured_snippet_asset.header")),
+}
+
+
+def names(client: Any, cid: str, resource_names: list[str]) -> dict[str, str]:
+    """What a person calls each item (its name, a keyword's or an asset's text), one query per kind. An item not found,
+    not made yet or of a kind not in NAMED is left out, and so is everything when the read fails: a name is never worth
+    a refusal."""
+    probes = []
+    for rn in dict.fromkeys(resource_names):
+        parts = rn.split("/")
+        if len(parts) == 4 and parts[2] in NAMED and "-" not in parts[3]:
+            resource, fields = NAMED[parts[2]]
+            probes.append(ItemChange(resource=resource, key=rn, operation="UPDATE", fields=dict.fromkeys(fields)))
+    try:
+        current = _engine.read_current(client, cid, probes) if probes else {}
+    except Exception:
+        return {}
+    out = {}
+    for rn, values in current.items():
+        value = next((values.get(f) for f in NAMED[rn.split("/")[2]][1] if values.get(f)), None)
+        if value:
+            out[rn] = str(value)
+    return out
+
+
+def called(found: dict[str, str], rn: str, kind: str) -> str:
+    """``campaign "Summer"`` when the name was found, else ``campaign 123``."""
+    return f'{kind} "{found[rn]}"' if rn in found else f"{kind} {rn.rsplit('/', 1)[-1]}"
+
+
+#: A name to finish once the names are read: plain text, and (resource name, kind) for each item it mentions.
+Parts = list[str | tuple[str, str]]
+
+
+def name_all(client: Any, cid: str, pending: list[tuple[ItemChange, Parts]]) -> None:
+    """Name every pending change with one read per kind of item mentioned, not one per change."""
+    found = names(client, cid, [part[0] for _, parts in pending for part in parts if isinstance(part, tuple)])
+    for change, parts in pending:
+        change.name = "".join(part if isinstance(part, str) else called(found, *part) for part in parts)
+
+
 def resource_name(value: Any, cid: str, segment: str) -> str:
     """A resource name of this account and kind (``customers/{cid}/{segment}/...``); refuses anything else, so a
     quote or another account's item never reaches a query."""

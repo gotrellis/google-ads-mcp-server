@@ -18,6 +18,9 @@ TYPES = {
     "CUSTOMER": ("customer_label", "customerLabels", None, None),
 }
 
+#: association_type -> what the label is on, in words.
+NOUNS = {"CAMPAIGN": "campaign", "AD_GROUP": "ad group", "AD_GROUP_CRITERION": "keyword"}
+
 TOOL = Tool(
     name="manage_label_associations",
     description=(
@@ -57,15 +60,20 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     resource, segment, parent_field, parent_segment = TYPES[kind]
     if operation == "REMOVE" and arguments.get("association_resource_name"):
         key = _area.resource_name(arguments["association_resource_name"], cid, segment)
-        return _area.respond(client, arguments, cid, [ItemChange(resource=resource, key=key, operation="REMOVE", entity="Label link", name=key)])
-    label = _area.digits(arguments.get("label_id"), "label_id")
-    rid = cid if kind == "CUSTOMER" else _resource_id(arguments.get("resource_id"), kind)
-    key = f"customers/{cid}/{segment}/{label}" if kind == "CUSTOMER" else f"customers/{cid}/{segment}/{rid}~{label}"
-    name = f"Label {label} on {kind.lower().replace('_', ' ')} {rid}"
-    if operation == "REMOVE":
-        return _area.respond(client, arguments, cid, [ItemChange(resource=resource, key=key, operation="REMOVE", entity="Label link", name=name)])
+        *ids, label = key.rsplit("/", 1)[-1].rsplit("~", 1)
+        rid = ids[0] if ids else cid
+    else:
+        label = _area.digits(arguments.get("label_id"), "label_id")
+        rid = cid if kind == "CUSTOMER" else _resource_id(arguments.get("resource_id"), kind)
+        key = f"customers/{cid}/{segment}/{label}" if kind == "CUSTOMER" else f"customers/{cid}/{segment}/{rid}~{label}"
     fields = {"label": f"customers/{cid}/labels/{label}"}
     if parent_field:
         fields = {parent_field: f"customers/{cid}/{parent_segment}/{rid}", **fields}
+    # Named as a person knows them, not by their ids; an id when the name can't be read.
+    found = _area.names(client, cid, list(fields.values()))
+    where = _area.called(found, fields[parent_field], NOUNS[kind]) if parent_field else "the account"
+    name = f"{_area.called(found, fields['label'], 'Label')} on {where}"
+    if operation == "REMOVE":
+        return _area.respond(client, arguments, cid, [ItemChange(resource=resource, key=key, operation="REMOVE", entity="Label link", name=name)])
     return _area.respond(client, arguments, cid, [ItemChange(resource=resource, key=key, operation="CREATE", fields=fields,
                                                              entity="Label link", name=name)])

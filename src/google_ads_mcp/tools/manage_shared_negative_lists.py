@@ -39,6 +39,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     operation = str(arguments.get("operation") or "").upper()
     changes: list[ItemChange] = []
+    pending: list[tuple[ItemChange, _area.Parts]] = []
     for index, item in enumerate(_area.items_of(arguments)):
         if operation == "CREATE":
             name = str(item.get("name") or "").strip()
@@ -53,7 +54,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         shared = _area.digits(item.get("shared_set_id"), "shared_set_id")
         campaign = _area.digits(item.get("campaign_id"), "campaign_id")
         link = f"customers/{cid}/campaignSharedSets/{campaign}~{shared}"
-        name = f"List {shared} on campaign {campaign}"
+        name = f"List {shared} on campaign {campaign}"  # named by name_all below
         if operation == "ATTACH":
             changes.append(ItemChange(resource="campaign_shared_set", key=link, operation="CREATE", entity="Shared list link",
                                       name=name, fields={"campaign": f"customers/{cid}/campaigns/{campaign}",
@@ -61,4 +62,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         else:
             changes.append(ItemChange(resource="campaign_shared_set", key=link, operation="REMOVE", entity="Shared list link",
                                       name=name, reads=["status"]))
+        pending.append((changes[-1], [(f"customers/{cid}/sharedSets/{shared}", "List"), " on ",
+                                      (f"customers/{cid}/campaigns/{campaign}", "campaign")]))
+    _area.name_all(client, cid, pending)
     return _area.respond(client, arguments, cid, changes)

@@ -11,6 +11,7 @@ import unittest
 from types import SimpleNamespace as NS
 
 from google_ads_mcp.tools import (
+    manage_ads,
     manage_asset_groups,
     manage_assets,
     manage_experiments,
@@ -107,6 +108,42 @@ class LabelTests(unittest.TestCase):
         ads2 = FakeAds({f"customers/{CID}/campaignLabels/11~9": ("campaign_label", {"label": "x"})})
         _call(manage_label_associations, ads2, operation="REMOVE", association_type="CAMPAIGN", resource_id="11", label_id="9")
         self.assertEqual(_ops(ads2)[0]["campaign_label_operation"], {"remove": f"customers/{CID}/campaignLabels/11~9"})
+
+    def test_a_label_link_is_named_by_the_label_and_the_campaign_not_their_ids(self):
+        ads = FakeAds({
+            f"customers/{CID}/labels/9": ("label", {"name": "qore-test"}),
+            f"customers/{CID}/campaigns/11": ("campaign", {"name": "qore-search-campaign"}),
+        })
+        out = _call(manage_label_associations, ads, operation="CREATE", association_type="CAMPAIGN", resource_id="11", label_id="9")
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Label "qore-test" on campaign "qore-search-campaign"')
+
+    def test_a_label_link_falls_back_to_ids_when_the_names_cant_be_read(self):
+        out = _call(manage_label_associations, FakeAds({}), operation="CREATE", association_type="AD_GROUP_CRITERION",
+                    resource_id="7~88", label_id="9")
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], "Label 9 on keyword 7~88")
+
+
+class NamedByNameTests(unittest.TestCase):
+    """Cards name items as a person knows them, not by their ids."""
+
+    def test_an_existing_callout_on_a_campaign(self):
+        ads = FakeAds({f"customers/{CID}/assets/77": ("asset", {"callout_asset.callout_text": "Free shipping"}),
+                       f"customers/{CID}/campaigns/11": ("campaign", {"name": "Brand"})})
+        out = _call(manage_assets, ads, items=[{"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+                                                "asset_id": "77"}])
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Callout "Free shipping" on campaign "Brand"')
+
+    def test_an_asset_added_to_an_asset_group(self):
+        ads = FakeAds({f"customers/{CID}/assets/77": ("asset", {"text_asset.text": "Soft wool rugs"}),
+                       f"customers/{CID}/assetGroups/5": ("asset_group", {"name": "Rugs"})})
+        out = _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Asset "Soft wool rugs" as headline in asset group "Rugs"')
+
+    def test_a_new_ad_names_its_ad_group(self):
+        ads = FakeAds({f"customers/{CID}/adGroups/7": ("ad_group", {"name": "Wool rugs"})})
+        out = _call(manage_ads, ads, operation="CREATE", items=[{"ad_group_id": "7", "headlines": ["A", "B", "C"],
+                                                                 "descriptions": ["D one", "D two"], "final_urls": ["https://a.com"]}])
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'New ad in ad group "Wool rugs"')
 
 
 if __name__ == "__main__":

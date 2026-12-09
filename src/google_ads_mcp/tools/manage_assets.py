@@ -90,20 +90,21 @@ def _asset_fields(item: dict[str, Any], kind: str) -> tuple[dict[str, Any], str]
     return {"structured_snippet_asset.header": header, "structured_snippet_asset.values": values}, f"{header}: {', '.join(values)}"
 
 
-def _parent(cid: str, item: dict[str, Any], level: str) -> tuple[str, dict[str, Any], str, str]:
-    """(link resource, parent fields, link path segment with parent id, readable place)"""
+def _parent(cid: str, item: dict[str, Any], level: str) -> tuple[str, dict[str, Any], str, str | tuple[str, str]]:
+    """(link resource, parent fields, link path segment with parent id, the place as a name part)"""
     if level == "CAMPAIGN":
         campaign = _area.digits(item.get("campaign_id"), "campaign_id")
-        return "campaign_asset", {"campaign": f"customers/{cid}/campaigns/{campaign}"}, f"campaignAssets/{campaign}~", f"campaign {campaign}"
+        return "campaign_asset", {"campaign": f"customers/{cid}/campaigns/{campaign}"}, f"campaignAssets/{campaign}~", (f"customers/{cid}/campaigns/{campaign}", "campaign")
     if level == "AD_GROUP":
         ad_group = _area.digits(item.get("ad_group_id"), "ad_group_id")
-        return "ad_group_asset", {"ad_group": f"customers/{cid}/adGroups/{ad_group}"}, f"adGroupAssets/{ad_group}~", f"ad group {ad_group}"
+        return "ad_group_asset", {"ad_group": f"customers/{cid}/adGroups/{ad_group}"}, f"adGroupAssets/{ad_group}~", (f"customers/{cid}/adGroups/{ad_group}", "ad group")
     return "customer_asset", {}, "customerAssets/", "the account"
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes: list[ItemChange] = []
+    pending: list[tuple[ItemChange, _area.Parts]] = []
     for index, item in enumerate(_area.items_of(arguments)):
         kind, action, level = str(item.get("kind") or "").upper(), str(item.get("action") or "").upper(), str(item.get("level") or "").upper()
         if kind not in KINDS or action not in ("ADD", "REMOVE") or level not in LEVELS:
@@ -113,10 +114,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if action == "REMOVE":
             asset = _area.digits(item.get("asset_id"), "asset_id")
             changes.append(ItemChange(resource=link_resource, key=f"customers/{cid}/{segment}{asset}~{field_type}", operation="REMOVE",
-                                      entity=f"{kind.title()} link", name=f"{kind.title()} {asset} on {place}", reads=["status"]))
+                                      entity=f"{kind.title()} link", name=f"{kind.title()} {asset}", reads=["status"]))
+            pending.append((changes[-1], [(f"customers/{cid}/assets/{asset}", kind.title()), " on ", place]))
             continue
         if item.get("asset_id"):
-            asset_name, label = f"customers/{cid}/assets/{_area.digits(item['asset_id'], 'asset_id')}", f"existing {kind.lower()}"
+            asset_name = f"customers/{cid}/assets/{_area.digits(item['asset_id'], 'asset_id')}"
+            label: str | tuple[str, str] = (asset_name, kind.title())
         else:
             fields, label = _asset_fields(item, kind)
             asset_name = f"customers/{cid}/assets/-{index + 1}"
@@ -127,5 +130,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                               "structured_snippet_asset.values": "values"}))
         changes.append(ItemChange(resource=link_resource, key=f"{asset_name}/link", operation="CREATE",
                                   fields={**parent, "asset": asset_name, "field_type": field_type}, entity=f"{kind.title()} link",
-                                  name=f"{label} on {place}", labels={"field_type": ""}))
+                                  name=f"{kind.title()} link", labels={"field_type": ""}))
+        pending.append((changes[-1], [label, " on ", place]))
+    _area.name_all(client, cid, pending)
     return _area.respond(client, arguments, cid, changes, atomic=True)
