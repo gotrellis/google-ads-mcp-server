@@ -1,0 +1,419 @@
+# Search campaigns and ad groups: every step and question of Google's interface flow, in its order, with Google's
+# options and the interface's defaults (Qore research 15-launch-flows/01-search.md §2; v26 field paths).
+# Paths are resource-qualified; qore.* are Qore-only answers never sent to Google. No question for languages: Google
+# removed language targeting for Search in late September 2026.
+# Q never picks money, bid strategy, targets, dates or locations: those questions have no default.
+
+search_campaign:
+  - step: Goal
+    questions:
+      - key: goal
+        path: qore.goal
+        text: What is this campaign's goal?
+        kind: choice
+        options: [[SALES, Sales], [LEADS, Leads], [WEBSITE_TRAFFIC, Website traffic], [NONE, "No goal (show every setting)"]]
+        required: true
+
+  - step: Conversion goals
+    questions:
+      - key: conversion_goals
+        path: campaign_conversion_goal.biddable
+        covers: [campaign_conversion_goal.category, campaign_conversion_goal.origin]
+        text: Which conversion goals should this campaign optimize for?
+        kind: multi_choice
+        options_from: conversion_goals
+        default: ACCOUNT_DEFAULTS
+        required: true
+
+  - step: Campaign name
+    questions:
+      - key: name
+        path: campaign.name
+        text: What should the campaign be called?
+        kind: text
+        required: true
+        limits: {max_chars: 255, unique_in_account: true}
+
+  - step: Bidding
+    questions:
+      - key: bidding_strategy
+        path: campaign.bidding_strategy_type
+        covers: [campaign.maximize_conversions, campaign.maximize_conversion_value, campaign.target_spend,
+                 campaign.target_impression_share, campaign.manual_cpc]
+        text: How should Google bid?
+        kind: choice
+        enum: "bidding_strategy_type:BiddingStrategyTypeEnum.BiddingStrategyType"
+        options:
+          - [MAXIMIZE_CONVERSIONS, "Conversions: maximize conversions"]
+          - [MAXIMIZE_CONVERSION_VALUE, "Conversion value: maximize conversion value"]
+          - [TARGET_SPEND, "Clicks: maximize clicks"]
+          - [TARGET_IMPRESSION_SHARE, "Impression share: target impression share"]
+          - [MANUAL_CPC, "Manual CPC (set bids yourself)"]
+        required: true
+      - key: target_cpa
+        path: campaign.maximize_conversions.target_cpa_micros
+        text: Set a target cost per action? (optional)
+        kind: money
+        when: bidding_strategy == MAXIMIZE_CONVERSIONS
+      - key: target_roas
+        path: campaign.maximize_conversion_value.target_roas
+        text: Set a target return on ad spend, in percent? (optional; 350 = 350%)
+        kind: number
+        when: bidding_strategy == MAXIMIZE_CONVERSION_VALUE
+        limits: {min: 1, max: 100000}
+      - key: max_cpc_limit
+        path: campaign.target_spend.cpc_bid_ceiling_micros
+        text: Set a maximum cost-per-click bid limit? (optional)
+        kind: money
+        when: bidding_strategy == TARGET_SPEND
+      - key: impression_share_location
+        path: campaign.target_impression_share.location
+        text: Where on the page should the ads appear?
+        kind: choice
+        enum: "target_impression_share_location:TargetImpressionShareLocationEnum.TargetImpressionShareLocation"
+        options: [[ANYWHERE_ON_PAGE, Anywhere on results page], [TOP_OF_PAGE, Top of results page], [ABSOLUTE_TOP_OF_PAGE, Absolute top of results page]]
+        when: bidding_strategy == TARGET_IMPRESSION_SHARE
+        required: true
+      - key: impression_share_percent
+        path: campaign.target_impression_share.location_fraction_micros
+        text: What percent impression share to target?
+        kind: number
+        when: bidding_strategy == TARGET_IMPRESSION_SHARE
+        required: true
+        limits: {min: 1, max: 100}
+      - key: impression_share_max_cpc
+        path: campaign.target_impression_share.cpc_bid_ceiling_micros
+        text: What maximum cost per click should the impression share bidding stay under?
+        kind: money
+        when: bidding_strategy == TARGET_IMPRESSION_SHARE
+        required: true
+
+  - step: Networks
+    questions:
+      - key: search_partners
+        path: campaign.network_settings.target_search_network
+        text: Include Google search partners?
+        kind: yes_no
+        default: true
+      - key: display_network
+        path: campaign.network_settings.target_content_network
+        text: Include the Google Display Network (show ads on Display with spare budget)?
+        kind: yes_no
+        default: false
+
+  - step: Locations
+    questions:
+      - key: locations
+        path: campaign_criterion.location.geo_target_constant
+        covers: [campaign_criterion.campaign]
+        text: Which locations should the ads show in? (location ids from find_locations, or ALL for every country)
+        kind: list
+        required: true
+        limits: {max_items: 10000}
+      - key: excluded_locations
+        path: campaign_criterion.negative
+        text: Any locations to exclude?
+        kind: list
+      - key: radius_targets
+        path: campaign_criterion.proximity
+        covers: [campaign_criterion.proximity.address, campaign_criterion.proximity.geo_point,
+                 campaign_criterion.proximity.radius, campaign_criterion.proximity.radius_units]
+        text: Any radius around an address to target? (address or coordinates, radius, MILES or KILOMETERS)
+        kind: list
+        limits: {max_items: 500}
+      - key: location_target_type
+        path: campaign.geo_target_type_setting.positive_geo_target_type
+        text: Who should see the ads in those locations?
+        kind: choice
+        enum: "positive_geo_target_type:PositiveGeoTargetTypeEnum.PositiveGeoTargetType"
+        options:
+          - [PRESENCE_OR_INTEREST, "People in, regularly in, or who've shown interest in your locations (recommended)"]
+          - [PRESENCE, "People in or regularly in your locations"]
+        default: PRESENCE_OR_INTEREST
+      - key: location_exclude_type
+        path: campaign.geo_target_type_setting.negative_geo_target_type
+        text: Who should be excluded in excluded locations?
+        kind: choice
+        enum: "negative_geo_target_type:NegativeGeoTargetTypeEnum.NegativeGeoTargetType"
+        options: [[PRESENCE, "People in or regularly in your excluded locations"]]
+        default: PRESENCE
+
+  - step: Audiences
+    questions:
+      - key: audiences
+        path: campaign_criterion.user_list
+        covers: [campaign_criterion.user_interest, campaign_criterion.combined_audience]
+        text: Any audience segments (your data, affinity, in-market, detailed demographics)?
+        kind: list
+        options_from: audiences
+      - key: audience_mode
+        path: campaign.targeting_setting.target_restrictions
+        text: Should audiences narrow who sees the ads (Targeting), or only be watched for bidding (Observation)?
+        kind: choice
+        options: [[OBSERVATION, "Observation (recommended for Search)"], [TARGETING, Targeting]]
+        default: OBSERVATION
+
+  - step: EU political ads
+    questions:
+      - key: eu_political_ads
+        path: campaign.contains_eu_political_advertising
+        text: Does this campaign have European Union political ads?
+        kind: choice
+        enum: "eu_political_advertising_status:EuPoliticalAdvertisingStatusEnum.EuPoliticalAdvertisingStatus"
+        options:
+          - [DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING, "No"]
+          - [CONTAINS_EU_POLITICAL_ADVERTISING, "Yes (the campaign will not show in the EU)"]
+        default: DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING
+        required: true
+
+  - step: AI Max
+    questions:
+      - key: ai_max
+        path: campaign.ai_max_setting.enable_ai_max
+        text: Optimize the campaign with AI Max (search term matching beyond your keywords)?
+        kind: yes_no
+        default: true
+      - key: text_customization
+        path: campaign.asset_automation_settings
+        covers: [campaign.asset_automation_settings.asset_automation_type, campaign.asset_automation_settings.asset_automation_status]
+        text: Let Google customize ad text (text customization)?
+        kind: choice
+        enum: "asset_automation_status:AssetAutomationStatusEnum.AssetAutomationStatus"
+        options: [[OPTED_IN, "Yes"], [OPTED_OUT, "No"]]
+        when: ai_max == true
+        default: OPTED_IN
+      - key: final_url_expansion
+        path: campaign.asset_automation_settings
+        text: Let Google send people to more relevant pages on your site (final URL expansion)?
+        kind: choice
+        enum: "asset_automation_status:AssetAutomationStatusEnum.AssetAutomationStatus"
+        options: [[OPTED_IN, "Yes"], [OPTED_OUT, "No"]]
+        when: ai_max == true and text_customization == OPTED_IN
+        default: OPTED_IN
+      - key: brand_inclusions
+        path: campaign_criterion.brand_list
+        covers: [campaign_criterion.brand_list.shared_set]
+        text: Show ads only on searches for these brands? (brand lists)
+        kind: list
+        options_from: brand_lists
+        when: ai_max == true
+        limits: {max_items: 10}
+      - key: brand_exclusions
+        path: campaign_criterion.brand_list
+        text: Never show ads on searches for these brands? (brand lists)
+        kind: list
+        options_from: brand_lists
+        when: ai_max == true
+        limits: {max_items: 10}
+
+  - step: Assets
+    questions:
+      - key: sitelinks
+        path: asset.sitelink_asset
+        covers: [asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2,
+                 asset.final_urls, campaign_asset.asset, campaign_asset.campaign, campaign_asset.field_type]
+        text: Add sitelinks? (link text up to 25 characters, two descriptions up to 35, a final URL)
+        kind: list
+      - key: callouts
+        path: asset.callout_asset
+        covers: [asset.callout_asset.callout_text]
+        text: Add callouts? (up to 25 characters each)
+        kind: list
+      - key: snippets
+        path: asset.structured_snippet_asset
+        covers: [asset.structured_snippet_asset.header, asset.structured_snippet_asset.values]
+        text: Add structured snippets? (one of Google's headers, 3 to 10 values of up to 25 characters)
+        kind: list
+
+  - step: Budget
+    questions:
+      - key: budget_type
+        path: campaign_budget.period
+        text: Average daily budget, or a total budget for the whole campaign (3 to 90 days)?
+        kind: choice
+        options: [[DAILY, Average daily budget], [TOTAL, Campaign total budget]]
+        default: DAILY
+        required: true
+      - key: budget_source
+        path: qore.budget_source
+        text: A new budget for this campaign, or an existing shared budget?
+        kind: choice
+        options: [[NEW, New budget], [EXISTING, Existing shared budget]]
+        default: NEW
+        required: true
+      - key: budget_amount
+        path: campaign_budget.amount_micros
+        covers: [campaign_budget.total_amount_micros, campaign_budget.name, campaign_budget.explicitly_shared]
+        text: How much (in the account's currency)?
+        kind: money
+        when: budget_source == NEW
+        required: true
+      - key: budget_id
+        path: campaign.campaign_budget
+        text: Which shared budget?
+        kind: choice
+        options_from: shared_budgets
+        when: budget_source == EXISTING
+        required: true
+      - key: total_start_date
+        path: campaign.start_date_time
+        text: Start date (YYYY-MM-DD)?
+        kind: date
+        when: budget_type == TOTAL
+        required: true
+      - key: total_end_date
+        path: campaign.end_date_time
+        text: End date (YYYY-MM-DD)? A total budget runs 3 to 90 days.
+        kind: date
+        when: budget_type == TOTAL
+        required: true
+
+  - step: More settings
+    more_settings: true
+    questions:
+      - key: start_date
+        path: campaign.start_date_time
+        text: Start date
+        kind: date
+        when: budget_type == DAILY
+        default: TODAY
+      - key: end_date
+        path: campaign.end_date_time
+        text: End date
+        kind: date
+        when: budget_type == DAILY
+        default: NONE
+      - key: ad_schedule
+        path: campaign_criterion.ad_schedule
+        covers: [campaign_criterion.ad_schedule.day_of_week, campaign_criterion.ad_schedule.start_hour,
+                 campaign_criterion.ad_schedule.start_minute, campaign_criterion.ad_schedule.end_hour,
+                 campaign_criterion.ad_schedule.end_minute, campaign_criterion.bid_modifier]
+        text: Ad schedule (days and hours; up to 6 per day)
+        kind: list
+        default: ALL_DAY
+      - key: devices
+        path: campaign_criterion.device
+        covers: [campaign_criterion.device.type]
+        text: Device bid adjustments (0 turns a device off)
+        kind: list
+      - key: delivery_method
+        path: campaign_budget.delivery_method
+        text: Budget delivery
+        kind: choice
+        enum: "budget_delivery_method:BudgetDeliveryMethodEnum.BudgetDeliveryMethod"
+        options: [[STANDARD, Standard]]
+        default: STANDARD
+      - key: tracking_template
+        path: campaign.tracking_url_template
+        text: Tracking template (must contain {lpurl})
+        kind: text
+      - key: final_url_suffix
+        path: campaign.final_url_suffix
+        text: Final URL suffix
+        kind: text
+      - key: custom_parameters
+        path: campaign.url_custom_parameters
+        text: Custom parameters (up to 8; key up to 16 letters or digits, value up to 250 characters)
+        kind: list
+        limits: {max_items: 8}
+      - key: term_exclusions
+        path: campaign.text_guidelines.term_exclusions
+        text: Words Google must never put in customized ad text (up to 25, 30 characters each)
+        kind: list
+        when: ai_max == true
+        limits: {max_items: 25, max_chars: 30}
+      - key: messaging_restrictions
+        path: campaign.text_guidelines.messaging_restrictions
+        text: Messaging restrictions for customized ad text (up to 40, 300 characters each)
+        kind: list
+        when: ai_max == true
+        limits: {max_items: 40, max_chars: 300}
+
+search_ad_group:
+  - step: Ad group
+    questions:
+      - key: name
+        path: ad_group.name
+        covers: [ad_group.campaign]
+        text: What should the ad group be called?
+        kind: text
+        required: true
+        limits: {max_chars: 255, unique_in_campaign: true}
+      - key: default_bid
+        path: ad_group.cpc_bid_micros
+        text: Default maximum CPC bid (used only with Manual CPC bidding)
+        kind: money
+
+  - step: Keywords
+    questions:
+      - key: keywords
+        path: ad_group_criterion.keyword.text
+        covers: [ad_group_criterion.keyword.match_type, ad_group_criterion.cpc_bid_micros, ad_group_criterion.final_urls,
+                 ad_group_criterion.ad_group]
+        text: Which keywords? (text and match type EXACT, PHRASE or BROAD; bid and final URL optional)
+        kind: list
+        required: true
+        limits: {max_chars: 80, max_words: 10, max_items: 20000}
+      - key: negative_keywords
+        path: ad_group_criterion.negative
+        text: Any negative keywords for this ad group?
+        kind: list
+
+  - step: Ads
+    questions:
+      - key: ads
+        path: ad_group_ad.ad.responsive_search_ad.headlines
+        covers: [ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1,
+                 ad_group_ad.ad.responsive_search_ad.path2, ad_group_ad.ad.final_urls, ad_group_ad.ad_group]
+        text: "The responsive search ad(s) - 3 to 15 headlines (30 characters), 2 to 4 descriptions (90), final URL, optional paths (15) and pins"
+        kind: list
+        required: true
+        limits: {max_items: 3, headlines: [3, 15], headline_chars: 30, descriptions: [2, 4], description_chars: 90, path_chars: 15}
+
+  - step: More settings
+    more_settings: true
+    questions:
+      - key: ad_rotation
+        path: ad_group.ad_rotation_mode
+        text: Ad rotation
+        kind: choice
+        enum: "ad_group_ad_rotation_mode:AdGroupAdRotationModeEnum.AdGroupAdRotationMode"
+        options: [[OPTIMIZE, "Optimize: prefer best performing ads"], [ROTATE_FOREVER, "Do not optimize: rotate ads indefinitely"]]
+        default: OPTIMIZE
+      - key: target_cpa_override
+        path: ad_group.target_cpa_micros
+        text: A target CPA for this ad group only
+        kind: money
+      - key: target_roas_override
+        path: ad_group.target_roas
+        text: A target ROAS for this ad group only (percent)
+        kind: number
+      - key: search_term_matching
+        path: ad_group.ai_max_ad_group_setting.disable_search_term_matching
+        text: Search term matching for this ad group (AI Max)
+        kind: yes_no
+        default: true
+      - key: audiences
+        path: ad_group_criterion.user_list
+        covers: [ad_group_criterion.user_interest, ad_group_criterion.combined_audience]
+        text: Audience segments for this ad group only
+        kind: list
+        options_from: audiences
+      - key: demographics
+        path: ad_group_criterion.age_range
+        covers: [ad_group_criterion.gender, ad_group_criterion.income_range, ad_group_criterion.parental_status]
+        text: Demographics to exclude (age, gender, household income, parental status)
+        kind: list
+      - key: tracking_template
+        path: ad_group.tracking_url_template
+        text: Tracking template for this ad group
+        kind: text
+      - key: final_url_suffix
+        path: ad_group.final_url_suffix
+        text: Final URL suffix for this ad group
+        kind: text
+      - key: custom_parameters
+        path: ad_group.url_custom_parameters
+        text: Custom parameters for this ad group (up to 8)
+        kind: list
+        limits: {max_items: 8}
