@@ -84,5 +84,64 @@ class YouTubeIdTests(unittest.TestCase):
                 _media.youtube_id(value)
 
 
+class _Search:
+    def __init__(self, rows):
+        self.rows, self.queries = rows, []
+
+    def search(self, customer_id, query):
+        self.queries.append(query)
+        return self.rows
+
+
+def _asset_row(asset_id, kind, **fields):
+    from types import SimpleNamespace as NS
+
+    image = NS(full_size=NS(url=fields.get("url"), width_pixels=fields.get("width"), height_pixels=fields.get("height")))
+    video = NS(youtube_video_id=fields.get("video"), youtube_video_title=fields.get("title"))
+    asset = NS(id=int(asset_id), name=fields.get("name", ""), type_=NS(name=kind), image_asset=image, youtube_video_asset=video)
+    link = NS(field_type=NS(name=fields["field_type"])) if "field_type" in fields else None
+    return NS(asset=asset, asset_group_asset=link, campaign_asset=link)
+
+
+class ListMediaTests(unittest.TestCase):
+    def _call(self, rows, **args):
+        import json
+        from types import SimpleNamespace as NS
+
+        from google_ads_mcp.tools import list_media
+
+        service = _Search(rows)
+        out = json.loads(list_media.call(NS(get_service=lambda name: service), {"customer_id": "6584437513", **args})[0].text)
+        return out, service.queries
+
+    def test_lists_images_and_videos_with_their_links(self):
+        out, queries = self._call([
+            _asset_row(71, "IMAGE", name="hero", url="https://tpc.googlesyndication.com/simgad/1", width=1200, height=628),
+            _asset_row(72, "YOUTUBE_VIDEO", name="", video="dQw4w9WgXcQ", title="Spring launch")])
+        self.assertIn("FROM asset ", queries[0])
+        self.assertIn("asset.type IN ('IMAGE', 'YOUTUBE_VIDEO')", queries[0])
+        self.assertEqual(out["assets"], [
+            {"asset_id": "71", "kind": "IMAGE", "name": "hero", "image_url": "https://tpc.googlesyndication.com/simgad/1",
+             "width": 1200, "height": 628, "youtube_video_id": None, "youtube_title": None},
+            {"asset_id": "72", "kind": "VIDEO", "name": "Spring launch", "image_url": None, "width": None, "height": None,
+             "youtube_video_id": "dQw4w9WgXcQ", "youtube_title": "Spring launch"}])
+        self.assertIs(out["has_more"], False)
+
+    def test_filtered_by_asset_group(self):
+        out, queries = self._call([_asset_row(71, "IMAGE", name="hero", width=1200, height=1200, field_type="SQUARE_MARKETING_IMAGE")],
+                                  asset_group_id="5", kind="IMAGE")
+        self.assertIn("FROM asset_group_asset", queries[0])
+        self.assertIn("asset_group_asset.asset_group = 'customers/6584437513/assetGroups/5'", queries[0])
+        self.assertIn("asset.type IN ('IMAGE')", queries[0])
+        self.assertEqual(out["assets"][0]["placed_as"], "square image")
+
+    def test_page_size_is_capped_at_50(self):
+        rows = [_asset_row(i, "IMAGE", name=str(i), width=10, height=10) for i in range(51)]
+        out, queries = self._call(rows, limit=500)
+        self.assertIn("LIMIT 51", queries[0])
+        self.assertEqual(len(out["assets"]), 50)
+        self.assertIs(out["has_more"], True)
+
+
 if __name__ == "__main__":
     unittest.main()

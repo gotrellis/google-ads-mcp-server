@@ -60,6 +60,7 @@ class ToolRegistryTests(unittest.TestCase):
             "keyword_ideas",
             "keyword_volumes",
             "find_locations",
+            "list_media",
             "create_campaign_structure",
         }
         self.assertEqual(expected - names, set(), "tool missing from TOOL_MODULES")

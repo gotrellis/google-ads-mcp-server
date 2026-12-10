@@ -34,11 +34,13 @@ class AssetGroupTests(unittest.TestCase):
     def test_status_and_assets(self):
         ag = f"customers/{CID}/assetGroups/5"
         ads = FakeAds({ag: ("asset_group", {"name": "Rugs", "status": "ENABLED"})})
-        _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "status": "PAUSED"},
-                                               {"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
+        _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "status": "PAUSED"}])
         self.assertEqual(_ops(ads)[0]["asset_group_operation"]["update"], {"resource_name": ag, "status": "PAUSED"})
-        self.assertEqual(_ops(ads)[1]["asset_group_asset_operation"]["create"],
-                         {"asset_group": ag, "asset": f"customers/{CID}/assets/77", "field_type": "HEADLINE"})
+
+    def test_placing_assets_points_to_manage_assets(self):
+        for key in ("add_asset_id", "remove_asset_id"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "manage_assets \\(level ASSET_GROUP\\)"):
+                _call(manage_asset_groups, FakeAds({}), items=[{"asset_group_id": "5", key: "77", "field_type": "HEADLINE"}])
 
 
 class ProductGroupTests(unittest.TestCase):
@@ -132,12 +134,6 @@ class NamedByNameTests(unittest.TestCase):
         out = _call(manage_assets, ads, items=[{"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
                                                 "asset_id": "77"}])
         self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Callout "Free shipping" on campaign "Brand"')
-
-    def test_an_asset_added_to_an_asset_group(self):
-        ads = FakeAds({f"customers/{CID}/assets/77": ("asset", {"text_asset.text": "Soft wool rugs"}),
-                       f"customers/{CID}/assetGroups/5": ("asset_group", {"name": "Rugs"})})
-        out = _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
-        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Asset "Soft wool rugs" as headline in asset group "Rugs"')
 
     def test_a_new_ad_names_its_ad_group(self):
         ads = FakeAds({f"customers/{CID}/adGroups/7": ("ad_group", {"name": "Wool rugs"})})
