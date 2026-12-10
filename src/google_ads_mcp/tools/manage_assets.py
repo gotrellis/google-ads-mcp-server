@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections import Counter
 from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from . import _area, _media
+from . import _area, _engine, _media, _planning
 from ._engine import ItemChange
 
 TEXT_KINDS = {"SITELINK": "SITELINK", "CALLOUT": "CALLOUT", "SNIPPET": "STRUCTURED_SNIPPET"}
@@ -25,6 +26,14 @@ LEVELS = ("ACCOUNT", "CAMPAIGN", "AD_GROUP", "ASSET_GROUP")
 #: Google's largest image file (5120 KB).
 MAX_IMAGE_BYTES = 5_242_880
 CHAT_ONLY = "A new image is attached in chat (image_upload_id); a skill uses an image already in the account (asset_id)."
+#: An asset group's image and logo field types, and what a person calls the ones it must keep (brand guidelines off).
+GROUP_IMAGES = ("MARKETING_IMAGE", "SQUARE_MARKETING_IMAGE", "PORTRAIT_MARKETING_IMAGE")
+GROUP_LOGOS = ("LOGO", "LANDSCAPE_LOGO")
+GROUP_MINIMUMS = {"MARKETING_IMAGE": "landscape image", "SQUARE_MARKETING_IMAGE": "square image", "LOGO": "logo"}
+MAX_GROUP_IMAGES, MAX_GROUP_LOGOS, MAX_SEARCH_IMAGES = 20, 5, 20
+NO_SPEND = ("Google shows images only on accounts at least 60 days old with Search spend in the last 30 days and a good "
+            "policy history; this campaign has had no spend, so they may not show yet.")
+BRAND_LOGO = "This campaign uses brand guidelines, so its logo is set on the campaign, not the asset group."
 _ASSET_READS = ["name", "image_asset.full_size.url", "image_asset.full_size.width_pixels",
                 "image_asset.full_size.height_pixels", "youtube_video_asset.youtube_video_id",
                 "youtube_video_asset.youtube_video_title"]
@@ -142,6 +151,42 @@ class _Reads:
             self.seen[campaign] = str(now.get("advertising_channel_type") or "")
         return self.seen[campaign]
 
+    def _rows(self, query: str) -> list[Any]:
+        service = self.client.get_service("GoogleAdsService")
+        return list(_planning.with_retry(lambda: service.search(customer_id=self.cid, query=query)))
+
+    def group_campaign(self, group: str) -> tuple[str, bool]:
+        """(the asset group's campaign, whether that campaign uses brand guidelines)."""
+        key = ("group", group)
+        if key not in self.seen:
+            campaign = str(_area.current(self.client, self.cid, "asset_group", group, ["campaign"]).get("campaign") or "")
+            on = campaign and _area.current(self.client, self.cid, "campaign", campaign, ["brand_guidelines_enabled"]).get(
+                "brand_guidelines_enabled")
+            self.seen[key] = (campaign, bool(on))
+        return self.seen[key]
+
+    def group_counts(self, group: str) -> Counter:
+        rows = self._rows(f"SELECT asset_group_asset.field_type, asset_group_asset.asset FROM asset_group_asset WHERE "
+                          f"asset_group_asset.asset_group = '{group}' AND asset_group_asset.status != 'REMOVED'")
+        return Counter(_engine._plain(r.asset_group_asset.field_type) for r in rows if getattr(r, "asset_group_asset", None))
+
+    def campaign_images(self, campaign: str) -> int:
+        rows = self._rows(f"SELECT campaign_asset.asset FROM campaign_asset WHERE campaign_asset.campaign = '{campaign}' AND "
+                          "campaign_asset.field_type = 'AD_IMAGE' AND campaign_asset.status != 'REMOVED'")
+        return sum(1 for r in rows if getattr(r, "campaign_asset", None))
+
+    def spend(self, campaign: str) -> int | None:
+        """The campaign's cost over the last 30 days in micros (Google leaves out days with none); None if unreadable."""
+        try:
+            rows = self._rows(f"SELECT metrics.cost_micros FROM campaign WHERE campaign.resource_name = '{campaign}' AND "
+                              "segments.date DURING LAST_30_DAYS")
+        except Exception:
+            return None
+        return sum(int(getattr(getattr(r, "metrics", None), "cost_micros", 0) or 0) for r in rows)
+
+    def ad_group_campaign(self, ad_group: str) -> str:
+        return str(_area.current(self.client, self.cid, "ad_group", ad_group, ["campaign"]).get("campaign") or "")
+
     def asset(self, asset: str) -> dict[str, Any]:
         if asset not in self.seen:
             now = _area.current(self.client, self.cid, "asset", asset, _ASSET_READS)
@@ -239,14 +284,21 @@ def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: s
         shape = f" ({_shape_word(width, height)})"
     link_resource, parent, segment, place = _parent(cid, item, level)
     where = " in " if level == "ASSET_GROUP" else " on "
+    warnings = []
+    if kind == "LOGO" and level == "ASSET_GROUP":
+        campaign, brand_guidelines = reads.group_campaign(parent["asset_group"])
+        if brand_guidelines:
+            link_resource, parent, place, where = "campaign_asset", {"campaign": campaign}, (campaign, "campaign"), " on "
+            segment, warnings = f"campaignAssets/{campaign.rsplit('/', 1)[-1]}~", [BRAND_LOGO]
     parts: _area.Parts = [label, shape, where, place]
     if action == "REMOVE":
         link = ItemChange(resource=link_resource, key=f"customers/{cid}/{segment}{asset.rsplit('/', 1)[-1]}~{field_type}",
-                          operation="REMOVE", entity=f"{kind.title()} link", name=f"{kind.title()} link", reads=["status"])
+                          operation="REMOVE", entity=f"{kind.title()} link", name=f"{kind.title()} link", reads=["status"],
+                          warnings=warnings)
     else:
         link = ItemChange(resource=link_resource, key=f"{asset}/link-{index}", operation="CREATE",
                           fields={**parent, "asset": asset, "field_type": field_type}, entity=f"{kind.title()} link",
-                          name=f"{kind.title()} link", labels={"field_type": ""})
+                          name=f"{kind.title()} link", labels={"field_type": ""}, warnings=warnings)
     return new, link, parts, entry
 
 
@@ -267,6 +319,62 @@ def _existing_in_group(cid: str, item: dict[str, Any], index: int, action: str) 
                         fields={"asset_group": group, "asset": asset, "field_type": field_type}, entity="Asset group asset",
                         name=f"Asset {asset_id}", labels={"field_type": ""})
     return change, [(asset, "Asset"), f" as {field_type.lower()} in ", (group, "asset group")]
+
+
+def _link_place(change: ItemChange, segment: str, parent: str, cid: str) -> tuple[str, str] | None:
+    """(the parent's resource name, the field type) of a link change on ``segment`` (``assetGroupAssets``...)."""
+    if change.operation == "CREATE":
+        return (change.fields[parent], change.fields["field_type"]) if parent in change.fields else None
+    parts = change.key.split("/")
+    if len(parts) != 4 or parts[2] != segment:
+        return None
+    parent_id, _asset, field_type = parts[3].split("~")
+    kinds = {"asset_group": "assetGroups", "campaign": "campaigns"}
+    return f"customers/{cid}/{kinds[parent]}/{parent_id}", field_type
+
+
+def _check_rules(reads: _Reads, cid: str, changes: list[ItemChange]) -> bool:
+    """Google's image and logo rules, before the card. True when the call adds and removes on one asset group: those
+    items only work together (a replace at a minimum), so a caller must send them as one call."""
+    keep_together = False
+    groups: dict[str, list[tuple[str, str]]] = {}
+    campaigns: dict[str, list[str]] = {}
+    for change in changes:
+        if change.resource == "asset_group_asset":
+            found = _link_place(change, "assetGroupAssets", "asset_group", cid)
+            if found:
+                groups.setdefault(found[0], []).append((change.operation, found[1]))
+        elif change.resource == "campaign_asset":
+            found = _link_place(change, "campaignAssets", "campaign", cid)
+            if found and found[1] == "AD_IMAGE":
+                campaigns.setdefault(found[0], []).append(change.operation)
+        if change.operation == "CREATE" and change.fields.get("field_type") == "AD_IMAGE":
+            campaign = change.fields.get("campaign") or reads.ad_group_campaign(change.fields.get("ad_group", ""))
+            if campaign and reads.spend(campaign) == 0:
+                change.warnings.append(NO_SPEND)
+    for group, operations in groups.items():
+        keep_together = keep_together or {"CREATE", "REMOVE"} <= {op for op, _ in operations}
+        before = reads.group_counts(group)
+        after = Counter(before)
+        for operation, field_type in operations:
+            after[field_type] += 1 if operation == "CREATE" else -1
+        brand_guidelines = reads.group_campaign(group)[1]
+        named = f"Asset group {group.rsplit('/', 1)[-1]}"
+        for field_type, word in GROUP_MINIMUMS.items():
+            if field_type == "LOGO" and brand_guidelines:
+                continue
+            if after[field_type] < 1 and after[field_type] < before[field_type]:
+                raise ValueError(f"{named}: this would leave no {word}; Google needs at least one. Add the new one in "
+                                 "the same call to replace it.")
+        for kinds, most, word in ((GROUP_IMAGES, MAX_GROUP_IMAGES, "images"), (GROUP_LOGOS, MAX_GROUP_LOGOS, "logos")):
+            total = sum(after[k] for k in kinds)
+            if total > most and total > sum(before[k] for k in kinds):
+                raise ValueError(f"{named}: Google takes at most {most} {word} in an asset group; this would make {total}.")
+    for campaign, operations in campaigns.items():
+        total = reads.campaign_images(campaign) + operations.count("CREATE") - operations.count("REMOVE")
+        if operations.count("CREATE") and total > MAX_SEARCH_IMAGES:
+            raise ValueError(f"Google takes at most {MAX_SEARCH_IMAGES} images per campaign; this would make {total}.")
+    return keep_together
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
@@ -296,7 +404,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             if new is not None:
                 creates.append(new)
             if link is not None:
-                (group_links if level == "ASSET_GROUP" else links).append(link)
+                (group_links if link.resource == "asset_group_asset" else links).append(link)
                 pending.append((link, parts))
                 if new is not None:  # the new asset's line says where it goes too
                     pending.append((new, parts))
@@ -326,6 +434,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                 fields={**parent, "asset": asset_name, "field_type": field_type}, entity=f"{kind.title()} link",
                                 name=f"{kind.title()} link", labels={"field_type": ""}))
         pending.append((links[-1], [label, " on ", place]))
+    keep_together = _check_rules(reads, cid, [*links, *group_links])
     _area.name_all(client, cid, pending)
-    extra = {"media": media} if media else None
-    return _area.respond(client, arguments, cid, [*creates, *links, *group_links], extra, atomic=True)
+    extra = {**({"media": media} if media else {}), **({"keep_together": True} if keep_together else {})}
+    return _area.respond(client, arguments, cid, [*creates, *links, *group_links], extra or None, atomic=True)

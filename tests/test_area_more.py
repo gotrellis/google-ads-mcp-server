@@ -311,5 +311,102 @@ class MediaAssetTests(unittest.TestCase):
         self.assertIn("list_media", _errors.FIXES["DUPLICATE_ASSET"])
 
 
+PMAX = f"customers/{CID}/campaigns/12"
+
+
+class _MediaAds(FakeAds):
+    """FakeAds that also answers the rule reads: an asset group's links, a campaign's images, its recent spend."""
+
+    def __init__(self, state, group_links=(), campaign_images=0, spend=1_000_000):
+        super().__init__(state)
+        self.group_links, self.campaign_images, self.spend = list(group_links), campaign_images, spend
+
+    def search(self, customer_id, query):
+        if "asset_group_asset.asset_group =" in query:
+            return [NS(asset_group_asset=NS(field_type=NS(name=ft), asset=f"customers/{CID}/assets/{a}"))
+                    for ft, a in self.group_links]
+        if "campaign_asset.campaign =" in query:
+            return [NS(campaign_asset=NS(asset=f"customers/{CID}/assets/{i}")) for i in range(self.campaign_images)]
+        if "metrics.cost_micros" in query:
+            return [NS(metrics=NS(cost_micros=self.spend))]
+        return super().search(customer_id, query)
+
+
+FULL_GROUP = [("MARKETING_IMAGE", "71"), ("SQUARE_MARKETING_IMAGE", "70"), ("LOGO", "72")]
+
+
+def _square(asset_id):
+    return {f"customers/{CID}/assets/{asset_id}": ("asset", {"name": "old", "image_asset.full_size.width_pixels": 1200,
+                                                           "image_asset.full_size.height_pixels": 1200})}
+
+
+class MediaRuleTests(unittest.TestCase):
+    def _new_square(self):
+        from tests.test_media import png
+
+        return {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                "image_base64": _b64(png(1200, 1200)), "image_filename": "new.png"}
+
+    def test_removing_the_only_square_image_is_refused_with_the_way_around(self):
+        ads = _MediaAds(_media_state(**_square("70")), group_links=FULL_GROUP)
+        with self.assertRaisesRegex(ValueError, "no square image.*same call"):
+            _call(manage_assets, ads, items=[{"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP",
+                                              "asset_group_id": "5", "asset_id": "70"}])
+
+    def test_replacing_the_only_square_image_in_one_call_is_allowed_and_kept_together(self):
+        ads = _MediaAds(_media_state(**_square("70"), **{
+            f"customers/{CID}/assetGroupAssets/5~70~SQUARE_MARKETING_IMAGE": ("asset_group_asset", {"status": "ENABLED"})}),
+            group_links=FULL_GROUP)
+        out = _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP", "asset_group_id": "5", "asset_id": "70"},
+            self._new_square()])
+        self.assertIs(out["keep_together"], True)
+
+    def test_an_independent_add_is_not_kept_together(self):
+        out = _call(manage_assets, _MediaAds(_media_state(), group_links=FULL_GROUP), items=[self._new_square()])
+        self.assertNotIn("keep_together", out)
+
+    def test_a_21st_image_or_6th_logo_is_refused(self):
+        images = [("MARKETING_IMAGE", str(100 + i)) for i in range(10)] + [("SQUARE_MARKETING_IMAGE", str(200 + i)) for i in range(10)]
+        with self.assertRaisesRegex(ValueError, "20 images"):
+            _call(manage_assets, _MediaAds(_media_state(), group_links=[*images, ("LOGO", "72")]), items=[self._new_square()])
+        from tests.test_media import png
+
+        logos = [("LOGO", str(300 + i)) for i in range(5)]
+        with self.assertRaisesRegex(ValueError, "5 logos"):
+            _call(manage_assets, _MediaAds(_media_state(), group_links=[*FULL_GROUP[:2], *logos]), items=[
+                {"kind": "LOGO", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                 "image_base64": _b64(png(800, 800)), "image_filename": "logo.png"}])
+
+    def test_with_brand_guidelines_a_logo_goes_on_the_campaign(self):
+        from tests.test_media import png
+
+        state = _media_state(**{GROUP: ("asset_group", {"name": "Spring PMax", "campaign": PMAX}),
+                                PMAX: ("campaign", {"name": "Spring", "advertising_channel_type": "PERFORMANCE_MAX",
+                                                    "brand_guidelines_enabled": True})})
+        ads = _MediaAds(state, group_links=FULL_GROUP[:2])
+        out = _call(manage_assets, ads, items=[{"kind": "LOGO", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                                                "image_base64": _b64(png(800, 800)), "image_filename": "logo.png"}])
+        link = _ops(ads)[1]["campaign_asset_operation"]["create"]
+        self.assertEqual((link["campaign"], link["field_type"]), (PMAX, "LOGO"))
+        self.assertTrue(any("brand guidelines" in w for line in out["change_items"] for w in line["warnings"]))
+
+    def test_a_21st_search_image_is_refused(self):
+        from tests.test_media import png
+
+        with self.assertRaisesRegex(ValueError, "at most 20 images"):
+            _call(manage_assets, _MediaAds(_media_state(), campaign_images=20), items=[
+                {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+                 "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
+
+    def test_no_recent_spend_warns_on_search_images(self):
+        from tests.test_media import png
+
+        out = _call(manage_assets, _MediaAds(_media_state(), spend=0), items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
+        self.assertTrue(any("no spend" in w for line in out["change_items"] for w in line["warnings"]))
+
+
 if __name__ == "__main__":
     unittest.main()
