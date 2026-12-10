@@ -20,8 +20,9 @@ from __future__ import annotations
 import enum
 import hashlib
 import importlib
-import math
 import json
+import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -224,7 +225,8 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
 def _serving(name: Any) -> str | None:
     """The resource of an existing item Google reports serving for, from its resource name; None otherwise."""
     parts = str(name).split("/")
-    if len(parts) != 4 or parts[0] != "customers" or "-" in parts[3]:  # a temporary id: nothing to read yet
+    # Digits only: a temporary id has nothing to read yet, and text shaped like a name never reaches a query.
+    if len(parts) != 4 or parts[0] != "customers" or not re.fullmatch(r"\d+(~\d+)*", parts[3]):
         return None
     return SERVING.get(parts[2])
 
@@ -444,6 +446,23 @@ def _google_refusal(exc: BaseException) -> GoogleAdsException | None:
     return None
 
 
+def _transient(exc: GoogleAdsException) -> bool:
+    """Whether every error Google sent is one of its internal errors (TRANSIENT_ERROR, INTERNAL_ERROR, DEADLINE...): it
+    cannot promise the request was not committed, so the outcome is unknown, never "refused"."""
+    errors = list(getattr(getattr(exc, "failure", None), "errors", None) or [])
+    if not errors:
+        return False
+    for error in errors:
+        code = getattr(error, "error_code", None)
+        try:
+            which = type(code).pb(code).WhichOneof("error_code")
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if which != "internal_error":
+            return False
+    return True
+
+
 def _refused_send(exc: GoogleAdsException, items: list[ItemChange], atomic: bool) -> dict[int, str]:
     """Item index -> why it was not applied, when Google refused the whole request. An item Google named gets its own
     reason; in an all-or-nothing request every other item was refused because of those, and says so."""
@@ -644,7 +663,10 @@ def run(
             failed = _failed_indexes(response)
             results = list(response.mutate_operation_responses)
     except GoogleAdsException as exc:
-        failed = _refused_send(exc, items, atomic)
+        if _transient(exc):  # Google's own internal or transient error: the change may still have been made
+            lost = google_ads_error_message(exc)[:200]
+        else:
+            failed = _refused_send(exc, items, atomic)
     except Exception as exc:  # transport: the change may or may not have reached Google
         lost = f"{type(exc).__name__}: {exc}"[:200]
 

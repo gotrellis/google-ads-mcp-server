@@ -126,7 +126,10 @@ class CreateCampaignStructureTests(unittest.TestCase):
 
     def test_exemptible_policy_needs_the_exact_keys(self):
         from google.ads.googleads.v26.common.types.policy import PolicyViolationKey
-        from google.ads.googleads.v26.errors.types.errors import ErrorDetails, PolicyViolationDetails
+        from google.ads.googleads.v26.errors.types.errors import (
+            ErrorDetails,
+            PolicyViolationDetails,
+        )
 
         details = ErrorDetails(policy_violation_details=PolicyViolationDetails(
             is_exemptible=True, key=PolicyViolationKey(policy_name="TRADEMARKS", violating_text="Acme")))
@@ -296,3 +299,87 @@ class GoogleAdjustmentsAreNotRefusalsTests(unittest.TestCase):
 
         self.assertTrue(_engine._same_field("start_date_time", "2026-12-10 00:00:00", "2026-12-10 13:57:59"))
         self.assertFalse(_engine._same_field("start_date_time", "2026-12-10 00:00:00", "2026-12-11 00:00:00"))
+
+
+class FailureModeTests(unittest.TestCase):
+    """From the security and failure-mode review: what happens after the launch is sent must never lose its answer."""
+
+    def _apply(self, ads, tree=None):
+        tree = tree or _tree()
+        preview = _call(ads, tree=tree)
+        return _call(ads, tree=tree, validate_only=False, checksum=preview["checksum"])
+
+    def test_a_failed_pause_check_read_keeps_the_launch_answer(self):
+        from unittest import mock
+
+        ads = LaunchAds()
+        preview = _call(ads, tree=_tree())
+        with mock.patch.object(tool._area, "current", side_effect=RuntimeError("UNAVAILABLE")):
+            out = _call(ads, tree=_tree(), validate_only=False, checksum=preview["checksum"])
+        self.assertEqual(out["status"], "APPLIED", out)
+        campaign = next(r for r in out["results"] if "/campaigns/" in r["item_key"] and "~" not in r["item_key"])
+        self.assertTrue(campaign["id"])
+        self.assertIn("could not confirm", campaign["pause_check"])
+
+    def test_a_failed_re_pause_says_the_campaign_may_be_live(self):
+        ads = LaunchAds(campaign_status="ENABLED")
+        original = ads.mutate
+
+        def mutate(request):
+            ops = request.get("mutate_operations") or []
+            if len(ops) == 1 and "update" in ops[0].get("campaign_operation", {}):
+                raise RuntimeError("UNAVAILABLE")
+            return original(request)
+
+        ads.mutate = mutate
+        out = self._apply(ads)
+        campaign = next(r for r in out["results"] if "/campaigns/" in r["item_key"] and "~" not in r["item_key"])
+        self.assertEqual(campaign["outcome"], "unknown")
+        self.assertIn("pause it in Google Ads", campaign["reason"])
+        self.assertEqual(out["status"], "UNKNOWN")
+
+    def test_a_re_paused_campaign_reads_as_created(self):
+        out = self._apply(LaunchAds(campaign_status="ENABLED"))
+        campaign = next(r for r in out["results"] if "/campaigns/" in r["item_key"] and "~" not in r["item_key"])
+        self.assertEqual(campaign["outcome"], "applied")
+        self.assertTrue(campaign["status_corrected"])
+
+    def test_a_refused_launch_runs_no_pause_checks(self):
+        from unittest import mock
+
+        refusal = _google_refusal(("Too long.", 5, None, None))
+        ads = LaunchAds(raise_on_commit=refusal)
+        preview = _call(ads, tree=_tree())
+        with mock.patch.object(tool._area, "current", wraps=tool._area.current) as current:
+            out = _call(ads, tree=_tree(), validate_only=False, checksum=preview["checksum"])
+        self.assertEqual(out["status"], "NOT_APPLIED", out)
+        self.assertEqual(current.call_count, 0)
+
+    def test_a_transient_google_error_at_apply_is_unknown_not_refused(self):
+        from google.ads.googleads.v26.errors.types.errors import ErrorCode
+        from google.ads.googleads.v26.errors.types.internal_error import (
+            InternalErrorEnum,
+        )
+
+        code = ErrorCode(internal_error=InternalErrorEnum.InternalError.TRANSIENT_ERROR)
+        out = self._apply(LaunchAds(raise_on_commit=_google_refusal(("Try again.", None, code, None))))
+        self.assertEqual(out["status"], "UNKNOWN", out)
+
+    def test_a_duplicate_name_after_unknown_says_to_look_first(self):
+        from google_ads_mcp.tools import _errors
+
+        self.assertIn("unknown", _errors.FIXES["DUPLICATE_CAMPAIGN_NAME"])
+
+    def test_a_total_budget_is_not_compared_with_daily_budgets(self):
+        ads = BudgetSanityTests()._ads(100_000_000)
+        out = _call(ads, tree=_tree(budget_type="TOTAL", total_start_date="2099-01-01", total_end_date="2099-01-31",
+                                    budget_amount=3000))
+        self.assertEqual(out["status"], "PROPOSED", out)
+
+
+class ServingKeyTests(unittest.TestCase):
+    def test_a_name_shaped_like_an_id_is_never_read_as_one(self):
+        from google_ads_mcp.tools import _engine
+
+        self.assertIsNone(_engine._serving("customers/1/campaigns/1') AND campaign.id > 0 AND ('"))
+        self.assertEqual(_engine._serving("customers/1/campaigns/12"), "campaign")

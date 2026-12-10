@@ -9,13 +9,17 @@ request with the preview's checksum, reads every created item back, and makes su
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
+from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
 from ..launch import steps
 from ..launch import tree as launch_tree
 from . import _area, _engine
+from ._errors import google_ads_error_message
+from ._planning import with_retry
 
 #: Only these items can carry a policy exemption (asset text cannot be exempted through the API).
 EXEMPTIBLE = {"ad_group_ad": "policy_validation_parameter", "ad_group_criterion": None}
@@ -102,17 +106,20 @@ def _budget_sanity(client: Any, cid: str, items: list[_engine.ItemChange], allow
     for 25.00): refused unless the person confirms it (``allow_large_change``). A new account has nothing to compare."""
     if allow_large_change:
         return
-    new = [item for item in items if item.resource == "campaign_budget" and item.operation == "CREATE"]
+    # Daily against daily only: a total for the whole run is not comparable with the account's daily budgets.
+    new = [item for item in items if item.resource == "campaign_budget" and item.operation == "CREATE"
+           and item.fields.get("amount_micros")]
     if not new:
         return
     query = ("SELECT campaign_budget.amount_micros FROM campaign_budget WHERE campaign_budget.status = 'ENABLED' "
              "ORDER BY campaign_budget.amount_micros DESC LIMIT 1")
-    rows = list(client.get_service("GoogleAdsService").search(customer_id=cid, query=query))
+    service = client.get_service("GoogleAdsService")
+    rows = list(with_retry(lambda: list(service.search(customer_id=cid, query=query))))
     largest = int(rows[0].campaign_budget.amount_micros or 0) if rows else 0
     if largest <= 0:
         return
     for item in new:
-        amount = int(item.fields.get("amount_micros") or item.fields.get("total_amount_micros") or 0)
+        amount = int(item.fields.get("amount_micros") or 0)
         if amount > largest * _engine.JUMP_FACTOR:
             raise ValueError(
                 f"{item.name}: {_engine.money(amount, currency)} is more than {_engine.JUMP_FACTOR}x the largest budget "
@@ -121,21 +128,53 @@ def _budget_sanity(client: Any, cid: str, items: list[_engine.ItemChange], allow
             )
 
 
+#: A campaign Google created (a real id), never a temporary one left on a refused launch's results.
+_REAL_CAMPAIGN = re.compile(r"^customers/\d+/campaigns/\d+$")
+
+
+def _error_text(exc: Exception) -> str:
+    return google_ads_error_message(exc) if isinstance(exc, GoogleAdsException) else (str(exc) or type(exc).__name__)
+
+
 def _keep_paused(client: Any, cid: str, answer: dict[str, Any]) -> None:
-    """The pause guarantee: a new campaign Google shows as anything but PAUSED is paused at once, and the answer says so."""
+    """The pause guarantee: a new campaign Google shows as anything but PAUSED is paused at once, and the answer says so.
+    It runs after the launch was sent, so it never raises: a check that fails is noted on the campaign's result, and a
+    pause that fails makes the campaign (and the launch) unknown, telling the person to pause it."""
     for result in answer.get("results", []):
         key = str(result.get("item_key") or "")
-        if result.get("outcome") == "unknown" or "/campaigns/" not in key or result.get("operation") != "CREATE":
+        if result.get("operation") != "CREATE" or not _REAL_CAMPAIGN.match(key):
             continue
-        status = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
-        if status and status != "PAUSED":
+        try:
+            status = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
+        except Exception as exc:
+            result["pause_check"] = f"could not confirm the campaign is paused: {_error_text(exc)}"
+            continue
+        if not status or status == "PAUSED":
+            continue
+        result["status_found"] = status
+        try:
             client.get_service("GoogleAdsService").mutate(request={
                 "customer_id": cid,
                 "mutate_operations": [{"campaign_operation": {"update": {"resource_name": key, "status": "PAUSED"},
                                                               "update_mask": {"paths": ["status"]}}}],
             })
-            result["status_corrected"] = True
-            result["status_found"] = status
+        except Exception as exc:
+            result["outcome"] = "unknown"
+            result["reason"] = (f"Google shows this campaign {status} and pausing it failed ({_error_text(exc)}): "
+                                "pause it in Google Ads now.")
+            answer["status"] = "UNKNOWN"
+            continue
+        result["status_corrected"] = True
+        reason = str(result.get("reason") or "")
+        if result.get("outcome") == "not_applied" and reason.startswith("Google created it with status") \
+                and ";" not in reason:
+            # Created, and paused again: the one difference was the status, now as asked.
+            result["outcome"] = "applied"
+            result["reason"] = f"Google created it {status}; it was paused again."
+    if answer.get("status") in ("PARTIAL", "NOT_APPLIED") and all(
+        r.get("outcome") == "applied" for r in answer.get("results", [])
+    ):
+        answer["status"] = "APPLIED"
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
