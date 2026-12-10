@@ -4,7 +4,6 @@ The tree holds the answers to the launch steps (``google_ads_mcp/launch/steps``)
 tool answers ``NEEDS_ANSWERS`` with the next step's questions and does not call Google. A complete tree is previewed by
 Google itself (``validate_only``) with every item's refusal named; the apply sends the same operations in one atomic
 request with the preview's checksum, reads every created item back, and makes sure the new campaign is paused.
-Qore calls this from its staged launch (one card, one approval); it is never called directly from chat.
 """
 
 from __future__ import annotations
@@ -26,17 +25,28 @@ TOOL = Tool(
     description=(
         "Launch a Search campaign with its budget, settings, targeting, assets, ad groups, keywords and ads in one "
         "all-or-nothing request, or add ad groups to an existing campaign (tree.campaign_id). tree.campaign and each "
-        "tree.ad_groups[i] hold answers keyed by the launch steps' question keys; while answers are missing the answer is "
-        "NEEDS_ANSWERS with next_questions (ask them in order, then call again). The new campaign is always created "
-        "PAUSED; its ad groups, keywords and ads ENABLED. Money in the account's currency. exempt_policy_keys "
-        "[{item_key, policy_name, violating_text}] asks Google to exempt policy findings the preview showed as exemptible "
-        "(only after the user agreed)." + _area.PREVIEW_NOTE
+        "tree.ad_groups[i] hold answers keyed by the launch questions (the tree schema lists them). While answers are "
+        "missing the answer is NEEDS_ANSWERS with next_questions: ask them in the order given, offering each default, "
+        "add the answers to the tree and call again. Ask the person for the budget, bid strategy, target CPA/ROAS, dates "
+        "and locations; never choose them. You may draft keywords (keyword_ideas) and ad copy within the limits in the "
+        "schema for the person to confirm. The new campaign is always created PAUSED (its ad groups, keywords and ads "
+        "ENABLED): after it is created say so and offer to turn it on (manage_campaigns status ENABLED, its own "
+        "approval). Video, Smart and Local Services campaigns cannot be created here; for Display, Google recommends "
+        "Demand Gen. A budget far above the account's largest is refused as a likely typo: ask, and only if the person "
+        "confirms call again with allow_large_change=true. Money in the account's currency. exempt_policy_keys "
+        "[{item_key, policy_name, violating_text}] asks Google to exempt policy findings the preview showed as "
+        "exemptible: only after the person explicitly agreed, having seen the policy and the text." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",
         "properties": {
             "campaign_type": {"type": "string", "enum": ["SEARCH"]},
             "tree": steps.tree_schema("SEARCH"),
+            "fill_defaults": {
+                "type": "boolean",
+                "description": "For a skill, or anyone who cannot be asked: unanswered optional questions take "
+                "Google's default, and only a missing required answer comes back as NEEDS_ANSWERS.",
+            },
             "exempt_policy_keys": {
                 "type": "array",
                 "items": {"type": "object", "properties": {"item_key": {"type": "string"},
@@ -51,8 +61,9 @@ TOOL = Tool(
 )
 
 
-def _needs(cid: str, tree: dict[str, Any]) -> dict[str, Any] | None:
-    """The next questions for the first incomplete part of the tree, or None when it is complete."""
+def _needs(cid: str, tree: dict[str, Any], fill_defaults: bool = False) -> dict[str, Any] | None:
+    """The next questions for the first incomplete part of the tree, or None when it is complete. With
+    ``fill_defaults`` only a missing required answer is asked for: every optional one takes Google's default."""
     parts: list[tuple[str, str, dict[str, Any]]] = []
     if not tree.get("campaign_id"):
         parts.append(("campaign", "search_campaign", dict(tree.get("campaign") or {})))
@@ -61,7 +72,7 @@ def _needs(cid: str, tree: dict[str, Any]) -> dict[str, Any] | None:
         groups = [{}]
     parts += [(f"ad_groups[{i}]", "search_ad_group", dict(g or {})) for i, g in enumerate(groups)]
     for where, kind, answers in parts:
-        questions = steps.next_questions(kind, answers)
+        questions = steps.missing_required(kind, answers) if fill_defaults else steps.next_questions(kind, answers)
         if questions:
             return {"status": "NEEDS_ANSWERS", "customer_id": cid, "for": where, "kind": kind,
                     "next_questions": steps.as_dicts(questions),
@@ -132,7 +143,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     tree = arguments.get("tree")
     if not isinstance(tree, dict):
         raise ValueError("Give tree: the launch's answers.")
-    needs = _needs(cid, tree)
+    needs = _needs(cid, tree, arguments.get("fill_defaults") is True)
     if needs:
         return [TextContent(type="text", text=json.dumps(needs))]
 

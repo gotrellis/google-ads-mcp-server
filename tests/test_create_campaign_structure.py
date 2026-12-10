@@ -229,3 +229,36 @@ class ToolSchemaTests(unittest.TestCase):
         from google_ads_mcp.launch import steps
 
         self.assertEqual(tool.TOOL.input_schema["properties"]["tree"], steps.tree_schema("SEARCH"))
+
+
+def _required_only(**campaign_overrides) -> dict:
+    """Only the required answers: what a skill that nobody answers questions for maps."""
+    campaign = {
+        "goal": "SALES", "conversion_goals": "ACCOUNT_DEFAULTS", "name": "Shoes - Search",
+        "bidding_strategy": "MAXIMIZE_CONVERSIONS", "search_partners": True, "display_network": False,
+        "locations": ["2840"], "eu_political_ads": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "ai_max": True,
+        "budget_type": "DAILY", "budget_source": "NEW", "budget_amount": 25.0, **campaign_overrides,
+    }
+    group = {"name": "Shoes", "keywords": [{"text": "running shoes", "match_type": "PHRASE"}],
+             "ads": [{"headlines": ["Running shoes", "Free delivery", "Shop the sale"],
+                      "descriptions": ["All sizes in stock.", "Returns within 30 days."],
+                      "final_urls": ["https://example.com/shoes"]}]}
+    return {"campaign": {k: v for k, v in campaign.items() if v is not None}, "ad_groups": [group]}
+
+
+class FillDefaultsTests(unittest.TestCase):
+    """A skill can't be asked: with fill_defaults only a missing required answer stops the launch."""
+
+    def test_fill_defaults_previews_with_only_required_answers(self):
+        self.assertEqual(_call(LaunchAds(), tree=_required_only(), fill_defaults=True)["status"], "PROPOSED")
+
+    def test_fill_defaults_still_names_a_missing_required_answer(self):
+        answer = _call(LaunchAds(), tree=_required_only(name=None), fill_defaults=True)
+        self.assertEqual(answer["status"], "NEEDS_ANSWERS")
+        self.assertEqual([q["key"] for q in answer["next_questions"]], ["name"])
+
+    def test_without_fill_defaults_optional_questions_are_asked(self):
+        self.assertEqual(_call(LaunchAds(), tree=_required_only())["status"], "NEEDS_ANSWERS")
+
+    def test_fill_defaults_is_in_the_schema(self):
+        self.assertEqual(tool.TOOL.input_schema["properties"]["fill_defaults"]["type"], "boolean")
