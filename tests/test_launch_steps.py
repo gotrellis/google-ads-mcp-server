@@ -127,8 +127,8 @@ class TreeSchemaTests(unittest.TestCase):
         self.ad_group = self.schema["properties"]["ad_groups"]["items"]["properties"]
 
     def test_tree_schema_lists_every_question(self):
-        self.assertEqual(set(self.campaign), {q.key for q in steps.load(CAMPAIGN)})
-        self.assertEqual(set(self.ad_group), {q.key for q in steps.load(AD_GROUP)})
+        self.assertEqual(set(self.campaign), {q.key for q in steps.load(CAMPAIGN)} | {steps.MORE_SETTINGS_SEEN})
+        self.assertEqual(set(self.ad_group), {q.key for q in steps.load(AD_GROUP)} | {steps.MORE_SETTINGS_SEEN})
         self.assertEqual(self.schema["properties"]["campaign_id"]["type"], "string")
 
     def test_choice_questions_carry_their_options_as_enum(self):
@@ -153,3 +153,17 @@ class TreeSchemaTests(unittest.TestCase):
     def test_ad_items_name_headlines_and_descriptions(self):
         item = self.ad_group["ads"]["items"]["properties"]
         self.assertEqual(set(item), {"headlines", "descriptions", "final_urls", "path1", "path2"})
+
+
+class SkippingTests(unittest.TestCase):
+    """A caller learns from the tool alone how to skip a question and accept the More settings defaults."""
+
+    def test_schema_offers_more_settings_seen(self):
+        prop = steps.tree_schema("SEARCH")["properties"]["campaign"]["properties"][steps.MORE_SETTINGS_SEEN]
+        self.assertEqual(prop["type"], "boolean")
+
+    def test_tool_description_says_null_skips_a_question(self):
+        from google_ads_mcp.tools import create_campaign_structure as tool
+
+        self.assertIn("null", tool.TOOL.description)
+        self.assertIn(steps.MORE_SETTINGS_SEEN, tool.TOOL.description)

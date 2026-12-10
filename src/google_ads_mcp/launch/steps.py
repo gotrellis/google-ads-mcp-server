@@ -186,6 +186,15 @@ def _property(q: Question) -> dict[str, Any]:
     return out
 
 
+_MORE_SETTINGS_SEEN = {"type": "boolean", "description": "true accepts Google's default for every More settings question "
+                       "left unanswered (so they are not asked)."}
+
+
+def _answers(kind: str) -> dict[str, Any]:
+    return {"type": "object", "properties": {**{q.key: _property(q) for q in load(kind)},
+                                             MORE_SETTINGS_SEEN: _MORE_SETTINGS_SEEN}}
+
+
 def tree_schema(campaign_type: str) -> dict[str, Any]:
     """The launch tool's ``tree`` input, described from the steps file: every answer, its type, options, default and
     condition. Completeness is the walkthrough's (``next_questions``), so nothing here is marked required."""
@@ -196,8 +205,7 @@ def tree_schema(campaign_type: str) -> dict[str, Any]:
         "{campaign_id, ad_groups: [...]} to add ad groups to one that exists.",
         "properties": {
             "campaign_id": {"type": "string", "description": "An existing campaign's id, to add ad groups to it."},
-            "campaign": {"type": "object", "properties": {q.key: _property(q) for q in load(campaign_kind)}},
-            "ad_groups": {"type": "array", "items": {
-                "type": "object", "properties": {q.key: _property(q) for q in load(ad_group_kind)}}},
+            "campaign": _answers(campaign_kind),
+            "ad_groups": {"type": "array", "items": _answers(ad_group_kind)},
         },
     }
