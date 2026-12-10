@@ -211,7 +211,8 @@ search_campaign:
       - key: sitelinks
         path: asset.sitelink_asset
         covers: [asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2,
-                 asset.final_urls, campaign_asset.asset, campaign_asset.campaign, campaign_asset.field_type]
+                 asset.final_urls, asset.final_mobile_urls, asset.tracking_url_template, asset.final_url_suffix,
+                 asset.url_custom_parameters, campaign_asset.asset, campaign_asset.campaign, campaign_asset.field_type]
         text: Add sitelinks? (link text up to 25 characters, two descriptions up to 35, a final URL)
         kind: list
       - key: callouts
@@ -271,6 +272,29 @@ search_campaign:
   - step: More settings
     more_settings: true
     questions:
+      - key: negative_keywords
+        path: campaign_criterion.keyword
+        covers: [campaign_criterion.keyword.text, campaign_criterion.keyword.match_type]
+        text: Negative keywords for the whole campaign (text and match type)
+        kind: list
+        limits: {max_items: 10000, max_chars: 80, max_words: 10}
+      - key: ip_exclusions
+        path: campaign_criterion.ip_block
+        covers: [campaign_criterion.ip_block.ip_address]
+        text: IP addresses to exclude (up to 500)
+        kind: list
+        limits: {max_items: 500}
+      - key: url_exclusions
+        path: campaign_criterion.webpage
+        covers: [campaign_criterion.webpage_list]
+        text: Pages Google must not send people to (URL exclusions, with AI Max final URL expansion)
+        kind: list
+        when: ai_max == true and final_url_expansion == OPTED_IN
+      - key: excluded_account_assets
+        path: campaign.excluded_parent_asset_field_types
+        covers: [campaign.excluded_parent_asset_set_types]
+        text: Account-level assets this campaign should not use (e.g. SITELINK, CALLOUT)
+        kind: list
       - key: start_date
         path: campaign.start_date_time
         text: Start date
@@ -349,7 +373,8 @@ search_ad_group:
       - key: keywords
         path: ad_group_criterion.keyword.text
         covers: [ad_group_criterion.keyword.match_type, ad_group_criterion.cpc_bid_micros, ad_group_criterion.final_urls,
-                 ad_group_criterion.ad_group]
+                 ad_group_criterion.final_mobile_urls, ad_group_criterion.tracking_url_template,
+                 ad_group_criterion.final_url_suffix, ad_group_criterion.url_custom_parameters, ad_group_criterion.ad_group]
         text: Which keywords? (text and match type EXACT, PHRASE or BROAD; bid and final URL optional)
         kind: list
         required: true
@@ -364,7 +389,9 @@ search_ad_group:
       - key: ads
         path: ad_group_ad.ad.responsive_search_ad.headlines
         covers: [ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1,
-                 ad_group_ad.ad.responsive_search_ad.path2, ad_group_ad.ad.final_urls, ad_group_ad.ad_group]
+                 ad_group_ad.ad.responsive_search_ad.path2, ad_group_ad.ad.final_urls, ad_group_ad.ad.final_mobile_urls,
+                 ad_group_ad.ad.tracking_url_template, ad_group_ad.ad.final_url_suffix,
+                 ad_group_ad.ad.url_custom_parameters, ad_group_ad.ad_group]
         text: "The responsive search ad(s) - 3 to 15 headlines (30 characters), 2 to 4 descriptions (90), final URL, optional paths (15) and pins"
         kind: list
         required: true
@@ -395,10 +422,33 @@ search_ad_group:
         default: true
       - key: audiences
         path: ad_group_criterion.user_list
-        covers: [ad_group_criterion.user_interest, ad_group_criterion.combined_audience]
-        text: Audience segments for this ad group only
+        covers: [ad_group_criterion.user_interest, ad_group_criterion.combined_audience, ad_group_criterion.bid_modifier]
+        text: Audience segments for this ad group only (with an optional bid adjustment)
         kind: list
         options_from: audiences
+      - key: audience_mode
+        path: ad_group.targeting_setting.target_restrictions
+        text: Should this ad group's audiences narrow reach (Targeting) or only inform bids (Observation)? (only when the campaign sets none)
+        kind: choice
+        options: [[OBSERVATION, Observation], [TARGETING, Targeting]]
+      - key: brand_inclusions
+        path: ad_group_criterion.brand_list
+        text: Brand lists for this ad group only (inclusions; AI Max)
+        kind: list
+        options_from: brand_lists
+      - key: url_inclusions
+        path: ad_group_criterion.webpage
+        text: Pages Google may send people to from this ad group (URL inclusions; AI Max with a page feed)
+        kind: list
+      - key: locations_of_interest
+        path: ad_group_criterion.location
+        text: Locations people search about, for this ad group (AI Max)
+        kind: list
+      - key: excluded_account_assets
+        path: ad_group.excluded_parent_asset_field_types
+        covers: [ad_group.excluded_parent_asset_set_types]
+        text: Campaign or account assets this ad group should not use
+        kind: list
       - key: demographics
         path: ad_group_criterion.age_range
         covers: [ad_group_criterion.gender, ad_group_criterion.income_range, ad_group_criterion.parental_status]
