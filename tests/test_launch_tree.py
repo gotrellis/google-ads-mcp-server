@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import unittest
 
+from google_ads_mcp.launch import steps
 from google_ads_mcp.launch import tree as launch_tree
 
 CID = "6584437513"
@@ -21,7 +22,13 @@ def _campaign(**overrides) -> dict:
         "budget_type": "DAILY", "budget_source": "NEW", "budget_amount": 25.0, "more_settings_seen": True,
     }
     answers.update(overrides)
-    return answers
+    return _skipping_the_rest("search_campaign", answers)
+
+
+def _skipping_the_rest(kind: str, answers: dict) -> dict:
+    """The answers with every other offered question skipped (null), as a finished walkthrough sends them."""
+    skipped = {q.key: None for q in steps.applicable(kind, answers) if not q.required and not q.more_settings}
+    return {**skipped, **answers}
 
 
 def _ad(**overrides) -> dict:
@@ -34,12 +41,12 @@ def _ad(**overrides) -> dict:
 def _tree(**campaign_overrides) -> dict:
     return {
         "campaign": _campaign(**campaign_overrides),
-        "ad_groups": [{
+        "ad_groups": [_skipping_the_rest("search_ad_group", {
             "name": "Shoes",
             "keywords": [{"text": "running shoes", "match_type": "PHRASE"}],
             "ads": [_ad()],
             "more_settings_seen": True,
-        }],
+        })],
     }
 
 

@@ -51,6 +51,7 @@ exposes tools via the MCP protocol.
 | `manage_asset_groups` | Performance Max asset group status; link/unlink assets. |
 | `manage_product_groups` | Shopping product group bids. |
 | `manage_assets` | Sitelinks, callouts, structured snippets: create and link (atomic), unlink. |
+| `create_campaign_structure` | Launch a Search campaign (budget, settings, targeting, assets, ad groups, keywords, ads) or add ad groups to one, in one all-or-nothing request; guided by the launch steps (`NEEDS_ANSWERS`), previewed by Google, created paused, read back. |
 | `manage_experiments` | End or promote an experiment (runs in the background at Google). |
 | `manage_labels`, `manage_label_associations` | Labels and label links, with Google's own inputs. |
 

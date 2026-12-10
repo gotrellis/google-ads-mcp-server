@@ -1,0 +1,168 @@
+"""create_campaign_structure: a whole Search launch, previewed by Google and sent all-or-nothing.
+
+Run with: ``uv run python -m unittest tests.test_create_campaign_structure``
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from types import SimpleNamespace
+
+from google_ads_mcp.tools import create_campaign_structure as tool
+from tests.test_engine import CID, FakeAds, _client, _google_refusal
+from tests.test_launch_tree import _tree
+
+
+class LaunchAds(FakeAds):
+    """Google for a launch: previews pass (or refuse with ``refuse``), a send creates every item with a real id and
+    keeps it readable; ``campaign_status`` is what a read of the new campaign shows."""
+
+    def __init__(self, *, refuse=None, campaign_status="PAUSED", raise_on_commit=None):
+        super().__init__({})
+        self.refuse, self.campaign_status, self.raise_on_commit = refuse, campaign_status, raise_on_commit
+        self.queries: list[str] = []
+        self.next_id = 100
+
+    def search(self, customer_id, query):
+        self.queries.append(query)
+        return super().search(customer_id, query)
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only"):
+            if self.refuse:
+                raise self.refuse
+            return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+        if self.raise_on_commit:
+            raise self.raise_on_commit
+        responses, real = [], {}
+        for op in request["mutate_operations"]:
+            (kind, body), = op.items()
+            resource = kind.removesuffix("_operation")
+            if "update" in body:
+                rn = body["update"]["resource_name"]
+                for temp, made in real.items():
+                    rn = rn.replace(temp, made)
+                if resource == "campaign" and rn in self.state:
+                    self.state[rn][1]["status"] = body["update"]["status"]
+                responses.append(SimpleNamespace(resource_name=rn))
+                continue
+            create = body["create"]
+            temp = create.get("resource_name", "")
+            segment = temp.rsplit("/", 2)[-2] if temp else f"{resource}s"
+            rn = f"customers/{CID}/{segment}/{self.next_id}"
+            self.next_id += 1
+            if temp:
+                real[temp.rsplit("/", 1)[-1]] = str(self.next_id - 1)
+            values = _flat(create)
+            if resource == "campaign":
+                values["status"] = self.campaign_status
+            for key, value in list(values.items()):
+                if isinstance(value, str):
+                    for t, made in real.items():
+                        value = value.replace(f"/{t}", f"/{made}")
+                    values[key] = value
+            self.state[rn] = (resource, values)
+            responses.append(SimpleNamespace(resource_name=rn))
+        return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+
+def _flat(node, prefix=""):
+    out = {}
+    for key, value in node.items():
+        if key == "resource_name":
+            continue
+        if isinstance(value, dict) and value:
+            out.update(_flat(value, f"{prefix}{key}."))
+        else:
+            out[f"{prefix}{key}"] = value
+    return out
+
+
+def _call(ads, **arguments):
+    args = {"customer_id": CID, "campaign_type": "SEARCH", "_account_currency": "USD", **arguments}
+    return json.loads(tool.call(_client(ads), args)[0].text)
+
+
+class CreateCampaignStructureTests(unittest.TestCase):
+    def test_incomplete_tree_returns_next_questions_without_calling_google(self):
+        ads = LaunchAds()
+        out = _call(ads, tree={"campaign": {}})
+        self.assertEqual(out["status"], "NEEDS_ANSWERS")
+        self.assertEqual(out["for"], "campaign")
+        self.assertEqual(out["next_questions"][0]["key"], "goal")
+        self.assertEqual(ads.requests, [])
+
+    def test_a_new_campaign_without_ad_groups_asks_for_the_first_one(self):
+        tree = _tree()
+        tree["ad_groups"] = []
+        out = _call(LaunchAds(), tree=tree)
+        self.assertEqual(out["status"], "NEEDS_ANSWERS")
+        self.assertEqual(out["for"], "ad_groups[0]")
+
+    def test_preview_sends_one_validate_only_mutate(self):
+        ads = LaunchAds()
+        out = _call(ads, tree=_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+        self.assertTrue(ads.requests[0]["validate_only"])
+        self.assertEqual(out["operation_count"], len(ads.requests[0]["mutate_operations"]))
+
+    def test_apply_is_atomic_and_reads_back(self):
+        ads = LaunchAds()
+        preview = _call(ads, tree=_tree())
+        out = _call(ads, tree=_tree(), validate_only=False, checksum=preview["checksum"])
+        self.assertFalse(ads.requests[-1]["partial_failure"])
+        self.assertEqual({r["outcome"] for r in out["results"]}, {"applied"}, out["results"])
+
+    def test_campaign_found_enabled_after_apply_is_paused_again(self):
+        ads = LaunchAds(campaign_status="ENABLED")
+        preview = _call(ads, tree=_tree())
+        out = _call(ads, tree=_tree(), validate_only=False, checksum=preview["checksum"])
+        campaign = next(r for r in out["results"] if r["item_key"].startswith(f"customers/{CID}/campaigns/"))
+        self.assertTrue(campaign["status_corrected"])
+        self.assertEqual(ads.state[campaign["item_key"]][1]["status"], "PAUSED")
+
+    def test_exemptible_policy_needs_the_exact_keys(self):
+        from google.ads.googleads.v26.common.types.policy import PolicyViolationKey
+        from google.ads.googleads.v26.errors.types.errors import ErrorDetails, PolicyViolationDetails
+
+        details = ErrorDetails(policy_violation_details=PolicyViolationDetails(
+            is_exemptible=True, key=PolicyViolationKey(policy_name="TRADEMARKS", violating_text="Acme")))
+        refusal = _google_refusal(("Trademark.", 5, None, details))
+        out = _call(LaunchAds(refuse=refusal), tree=_tree())
+        self.assertEqual(out["status"], "REFUSED")
+        finding = out["refusals"][0]
+        self.assertTrue(finding["policy"]["exemptible"])
+
+        ads = LaunchAds()
+        exempt = [{"item_key": finding["item_key"], "policy_name": "TRADEMARKS", "violating_text": "Acme"}]
+        _call(ads, tree=_tree(), exempt_policy_keys=exempt)
+        op = ads.requests[0]["mutate_operations"][5]
+        (kind, body), = op.items()
+        keys = body.get("exempt_policy_violation_keys") or body.get("policy_validation_parameter", {}).get(
+            "exempt_policy_violation_keys")
+        self.assertEqual(keys, [{"policy_name": "TRADEMARKS", "violating_text": "Acme"}])
+
+    def test_exemption_for_an_item_that_cannot_be_exempted_is_refused(self):
+        exempt = [{"item_key": f"customers/{CID}/campaigns/-2", "policy_name": "X", "violating_text": "y"}]
+        with self.assertRaisesRegex(ValueError, "only ads and keywords"):
+            _call(LaunchAds(), tree=_tree(), exempt_policy_keys=exempt)
+
+    def test_stale_checksum_writes_nothing(self):
+        ads = LaunchAds()
+        out = _call(ads, tree=_tree(), validate_only=False, checksum="0" * 64)
+        self.assertEqual(out["status"], "STALE")
+        self.assertFalse([r for r in ads.requests if not r.get("validate_only")])
+
+    def test_sub_tree_reads_the_campaign_status(self):
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "ENABLED"})
+        _call(ads, tree={"campaign_id": "111", "ad_groups": _tree()["ad_groups"]})
+        group_op = next(op for op in ads.requests[0]["mutate_operations"] if "ad_group_operation" in op)
+        self.assertEqual(group_op["ad_group_operation"]["create"]["status"], "PAUSED")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -579,7 +579,7 @@ class CreateReadBackTests(unittest.TestCase):
         out = self._apply(ads)
         self.assertEqual(out["results"][0]["outcome"], "applied")
         self.assertEqual(out["results"][0]["id"], "100")
-        self.assertTrue(any(f"campaignBudgets/100" in q and "amount_micros" in q for q in ads.queries),
+        self.assertTrue(any("campaignBudgets/100" in q and "amount_micros" in q for q in ads.queries),
                         "the new budget was not read back")
 
     def test_a_field_google_changed_is_not_applied(self):

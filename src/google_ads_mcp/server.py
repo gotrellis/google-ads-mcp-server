@@ -31,6 +31,7 @@ from .client import build_client
 from .config import load_config
 from .tools import (
     check_fields,
+    create_campaign_structure,
     find_locations,
     gaql_search,
     keyword_ideas,
@@ -91,11 +92,13 @@ TOOL_MODULES = [
     manage_experiments,
     manage_labels,
     manage_label_associations,
+    # Launching — a whole campaign tree in one all-or-nothing request
+    create_campaign_structure,
 ]
 
 
 #: Tools that report money and need the account's currency, which only the account map knows.
-_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes)
+_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes, create_campaign_structure)
 
 
 def _build_dispatch():

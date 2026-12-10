@@ -1,0 +1,135 @@
+"""Tool: create_campaign_structure — launch a whole campaign (or add ad groups to one) as one all-or-nothing request.
+
+The tree holds the answers to the launch steps (``google_ads_mcp/launch/steps``). While a required answer is missing the
+tool answers ``NEEDS_ANSWERS`` with the next step's questions and does not call Google. A complete tree is previewed by
+Google itself (``validate_only``) with every item's refusal named; the apply sends the same operations in one atomic
+request with the preview's checksum, reads every created item back, and makes sure the new campaign is paused.
+Qore calls this from its staged launch (one card, one approval); it is never called directly from chat.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from mcp.types import TextContent, Tool
+
+from ..launch import steps
+from ..launch import tree as launch_tree
+from . import _area, _engine
+
+#: Only these items can carry a policy exemption (asset text cannot be exempted through the API).
+EXEMPTIBLE = {"ad_group_ad": "policy_validation_parameter", "ad_group_criterion": None}
+
+TOOL = Tool(
+    name="create_campaign_structure",
+    description=(
+        "Launch a Search campaign with its budget, settings, targeting, assets, ad groups, keywords and ads in one "
+        "all-or-nothing request, or add ad groups to an existing campaign (tree.campaign_id). tree.campaign and each "
+        "tree.ad_groups[i] hold answers keyed by the launch steps' question keys; while answers are missing the answer is "
+        "NEEDS_ANSWERS with next_questions (ask them in order, then call again). The new campaign is always created "
+        "PAUSED; its ad groups, keywords and ads ENABLED. Money in the account's currency. exempt_policy_keys "
+        "[{item_key, policy_name, violating_text}] asks Google to exempt policy findings the preview showed as exemptible "
+        "(only after the user agreed)." + _area.PREVIEW_NOTE
+    ),
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "campaign_type": {"type": "string", "enum": ["SEARCH"]},
+            "tree": {"type": "object", "description": "{campaign: {...answers}, ad_groups: [{...answers, keywords, ads}]} "
+                     "or {campaign_id, ad_groups: [...]}."},
+            "exempt_policy_keys": {
+                "type": "array",
+                "items": {"type": "object", "properties": {"item_key": {"type": "string"},
+                                                          "policy_name": {"type": "string"},
+                                                          "violating_text": {"type": "string"}},
+                          "required": ["item_key", "policy_name"]},
+            },
+            **_area.COMMON_PROPERTIES,
+        },
+        "required": ["customer_id", "campaign_type", "tree"],
+    },
+)
+
+
+def _needs(cid: str, tree: dict[str, Any]) -> dict[str, Any] | None:
+    """The next questions for the first incomplete part of the tree, or None when it is complete."""
+    parts: list[tuple[str, str, dict[str, Any]]] = []
+    if not tree.get("campaign_id"):
+        parts.append(("campaign", "search_campaign", dict(tree.get("campaign") or {})))
+    groups = list(tree.get("ad_groups") or [])
+    if not groups:
+        groups = [{}]
+    parts += [(f"ad_groups[{i}]", "search_ad_group", dict(g or {})) for i, g in enumerate(groups)]
+    for where, kind, answers in parts:
+        questions = steps.next_questions(kind, answers)
+        if questions:
+            return {"status": "NEEDS_ANSWERS", "customer_id": cid, "for": where, "kind": kind,
+                    "next_questions": steps.as_dicts(questions),
+                    "message": "Ask these questions (show each default), add the answers to the tree, then call again."}
+    return None
+
+
+def _exemptions(items: list[_engine.ItemChange], keys: list[dict[str, Any]]) -> None:
+    by_key = {item.key: item for item in items}
+    for entry in keys or []:
+        item = by_key.get(str(entry.get("item_key") or ""))
+        if item is None or item.resource not in EXEMPTIBLE:
+            raise ValueError(f"Policy exemptions are for only ads and keywords of this launch; "
+                             f"{entry.get('item_key')!r} is not one.")
+        key = {"policy_name": str(entry["policy_name"]), "violating_text": str(entry.get("violating_text") or "")}
+        wrapper = EXEMPTIBLE[item.resource]
+        if wrapper:
+            item.operation_extra.setdefault(wrapper, {}).setdefault("exempt_policy_violation_keys", []).append(key)
+        else:
+            item.operation_extra.setdefault("exempt_policy_violation_keys", []).append(key)
+
+
+def _keep_paused(client: Any, cid: str, answer: dict[str, Any]) -> None:
+    """The pause guarantee: a new campaign Google shows as anything but PAUSED is paused at once, and the answer says so."""
+    for result in answer.get("results", []):
+        key = str(result.get("item_key") or "")
+        if result.get("outcome") == "unknown" or "/campaigns/" not in key or result.get("operation") != "CREATE":
+            continue
+        status = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
+        if status and status != "PAUSED":
+            client.get_service("GoogleAdsService").mutate(request={
+                "customer_id": cid,
+                "mutate_operations": [{"campaign_operation": {"update": {"resource_name": key, "status": "PAUSED"},
+                                                              "update_mask": {"paths": ["status"]}}}],
+            })
+            result["status_corrected"] = True
+            result["status_found"] = status
+
+
+def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
+    cid = _area.customer_id(arguments)
+    if str(arguments.get("campaign_type") or "").upper() != "SEARCH":
+        raise ValueError("campaign_type must be SEARCH.")
+    tree = arguments.get("tree")
+    if not isinstance(tree, dict):
+        raise ValueError("Give tree: the launch's answers.")
+    needs = _needs(cid, tree)
+    if needs:
+        return [TextContent(type="text", text=json.dumps(needs))]
+
+    existing = None
+    if tree.get("campaign_id"):
+        key = f"customers/{cid}/campaigns/{_area.digits(tree['campaign_id'], 'campaign_id')}"
+        existing = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
+        if not existing:
+            raise ValueError(f"Campaign {tree['campaign_id']} was not found in this account.")
+    items = launch_tree.build_search_tree(cid, tree, existing_campaign_status=existing)
+    _exemptions(items, arguments.get("exempt_policy_keys") or [])
+
+    validate_only = arguments.get("validate_only", True) is not False
+    answer = _engine.run(
+        client, cid, items, validate_only=validate_only, checksum=arguments.get("checksum"),
+        currency=str(arguments.get("_account_currency") or ""), allow_large_change=bool(arguments.get("allow_large_change")),
+        atomic=True,
+    )
+    if answer.get("status") == "PROPOSED":
+        answer["operation_count"] = launch_tree.operation_count(items)
+    elif not validate_only and answer.get("status") != "STALE":
+        _keep_paused(client, cid, answer)
+    return [TextContent(type="text", text=json.dumps(answer))]

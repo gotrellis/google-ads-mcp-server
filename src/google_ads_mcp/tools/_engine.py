@@ -68,6 +68,8 @@ class ItemChange:
     #: An UPDATE on something Google makes along with a create in the same request (a new campaign's conversion goals,
     #: named by the campaign's temporary id): nothing to read before the send, read back under its real name after.
     on_new: bool = False
+    #: Extra fields of the operation itself, beside the resource (a policy exemption on a new ad or keyword).
+    operation_extra: dict[str, Any] = field(default_factory=dict)
 
 
 def _plain(value: Any) -> Any:
@@ -132,7 +134,7 @@ def _operation(item: ItemChange) -> dict[str, Any]:
         return {kind: {"update": {"resource_name": item.key, **_nested(item.fields)}, "update_mask": {"paths": list(item.fields)}}}
     if item.operation == "CREATE":
         body = _nested(item.fields)
-        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body}}
+        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body, **item.operation_extra}}
     if item.operation == "REMOVE":
         return {kind: {"remove": item.key}}
     raise ValueError(f"Unknown operation {item.operation!r}.")
