@@ -402,7 +402,9 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
     return items
 
 
-def build_search_tree(cid: str, tree: dict[str, Any], *, existing_campaign_status: str | None = None) -> list[ItemChange]:
+def build_search_tree(
+    cid: str, tree: dict[str, Any], *, existing_campaign_status: str | None = None, check_cap: bool = True
+) -> list[ItemChange]:
     """The operations of a Search launch, in Google's order (budget, campaign, its criteria and assets, then each ad
     group with its criteria and ads). ``existing_campaign_status`` is the status of the campaign a sub-tree goes under."""
     ids = _Ids()
@@ -420,7 +422,7 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, existing_campaign_statu
             raise ValueError("A new Search campaign needs at least one ad group with keywords and an ad.")
     for index, group in enumerate(groups):
         items += _ad_group_items(cid, ids, campaign_key, group, group_status, index)
-    if operation_count(items) > MAX_OPERATIONS:
+    if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items
 

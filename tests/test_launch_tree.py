@@ -197,3 +197,11 @@ def _google_refusal_at(index):
     from tests.test_engine import _google_refusal
 
     return _google_refusal(("Bad.", index, None, None))
+
+
+class CapCountTests(unittest.TestCase):
+    def test_over_cap_tree_can_be_counted_without_refusal(self):
+        big = _tree()
+        big["ad_groups"][0]["keywords"] = [{"text": f"shoe {i}", "match_type": "EXACT"} for i in range(launch_tree.MAX_OPERATIONS)]
+        items = launch_tree.build_search_tree(CID, big, check_cap=False)
+        self.assertGreater(launch_tree.operation_count(items), launch_tree.MAX_OPERATIONS)
