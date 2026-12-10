@@ -29,6 +29,7 @@ from mcp.types import CallToolResult, ListToolsResult, TextContent
 
 from .client import build_client
 from .config import load_config
+from .instructions import INSTRUCTIONS
 from .tools import (
     check_fields,
     create_campaign_structure,
@@ -190,6 +191,7 @@ def _build_server() -> Server:
     return Server(
         SERVER_NAME,
         version=SERVER_VERSION,
+        instructions=INSTRUCTIONS,
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
     )
