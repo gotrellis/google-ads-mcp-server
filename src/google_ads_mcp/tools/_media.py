@@ -84,6 +84,17 @@ def image_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+#: An image's shape as people name it, for picking one Google takes (sizes are checked when it is placed).
+NAMED_SHAPES = ((1.0, "square 1:1"), (1.91, "landscape 1.91:1"), (0.8, "portrait 4:5"), (4.0, "wide logo 4:1"))
+OTHER_SHAPE = "other (not usable in ads)"
+
+
+def shape_name(width: int, height: int) -> str:
+    """``square 1:1``, ``landscape 1.91:1``, ``portrait 4:5``, ``wide logo 4:1``, or that Google takes no ad image of it."""
+    ratio = width / height if width and height else 0
+    return next((name for target, name in NAMED_SHAPES if abs(ratio - target) <= target * RATIO_TOLERANCE), OTHER_SHAPE)
+
+
 def field_type_for(kind: str, place: str, width: int, height: int) -> str:
     """Google's field type for an image of this size at this place; refuses a shape or size Google does not take."""
     shapes = SHAPES.get((place, kind))

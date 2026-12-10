@@ -405,6 +405,17 @@ class MediaRuleTests(unittest.TestCase):
              "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
         self.assertIs(out["keep_together"], True)
 
+    def test_an_asset_google_made_automatically_is_refused_before_google(self):
+        made = f"customers/{CID}/assets/80"
+        ads = FakeAds(_media_state(**{
+            made: ("asset", {"callout_asset.callout_text": "14-Day Free Trial", "source": "AUTOMATICALLY_CREATED"}),
+            f"customers/{CID}/assets/81": ("asset", {"callout_asset.callout_text": "Free returns", "source": "ADVERTISER"})}))
+        with self.assertRaisesRegex(ValueError, '"14-Day Free Trial".*made automatically by Google'):
+            _call(manage_assets, ads, items=[
+                {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "81"},
+                {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "80"}])
+        self.assertEqual(ads.requests, [])  # Google was never asked
+
     def test_no_recent_spend_warns_on_search_images(self):
         from tests.test_media import png
 

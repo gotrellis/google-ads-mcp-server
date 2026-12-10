@@ -122,7 +122,7 @@ class ListMediaTests(unittest.TestCase):
         self.assertIn("asset.type IN ('IMAGE', 'YOUTUBE_VIDEO')", queries[0])
         self.assertEqual(out["assets"], [
             {"asset_id": "71", "kind": "IMAGE", "name": "hero", "image_url": "https://tpc.googlesyndication.com/simgad/1",
-             "width": 1200, "height": 628, "youtube_video_id": None, "youtube_title": None},
+             "width": 1200, "height": 628, "youtube_video_id": None, "youtube_title": None, "shape": "landscape 1.91:1"},
             {"asset_id": "72", "kind": "VIDEO", "name": "Spring launch", "image_url": None, "width": None, "height": None,
              "youtube_video_id": "dQw4w9WgXcQ", "youtube_title": "Spring launch"}])
         self.assertIs(out["has_more"], False)
@@ -134,6 +134,20 @@ class ListMediaTests(unittest.TestCase):
         self.assertIn("asset_group_asset.asset_group = 'customers/6584437513/assetGroups/5'", queries[0])
         self.assertIn("asset.type IN ('IMAGE')", queries[0])
         self.assertEqual(out["assets"][0]["placed_as"], "square image")
+
+    def test_each_image_says_its_shape_and_the_answer_counts_everything(self):
+        rows = [
+            _asset_row(1, "IMAGE", width=1200, height=1200),
+            _asset_row(2, "IMAGE", width=1200, height=628),
+            _asset_row(3, "IMAGE", width=960, height=1200),
+            _asset_row(4, "IMAGE", width=1376, height=768),
+            _asset_row(5, "YOUTUBE_VIDEO", video="dQw4w9WgXcQ"),
+        ]
+        out, queries = self._call(rows, limit=2)
+        self.assertEqual([a["shape"] for a in out["assets"]], ["square 1:1", "landscape 1.91:1"])
+        self.assertEqual(out["counts"], {"images": {"square 1:1": 1, "landscape 1.91:1": 1, "portrait 4:5": 1,
+                                                    "other (not usable in ads)": 1}, "videos": 1})
+        self.assertNotIn("LIMIT", queries[1])  # the count reads every row, the page only its own
 
     def test_page_size_is_capped_at_50(self):
         rows = [_asset_row(i, "IMAGE", name=str(i), width=10, height=10) for i in range(51)]

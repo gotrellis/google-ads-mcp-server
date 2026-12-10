@@ -49,7 +49,8 @@ TOOL = Tool(
         "portrait); VIDEO youtube_video_id (a YouTube link or id; the video must be Public or Unlisted). ADD with asset_id "
         "places an existing asset (find images and videos with list_media). Search campaigns and ad groups take images "
         "(<= 20 per campaign) and a campaign or account logo, never videos; Performance Max asset groups take images, logos "
-        "and videos, and ASSET (asset_id + field_type, e.g. HEADLINE) for any other existing asset. ACCOUNT + IMAGE/VIDEO "
+        "and videos, and ASSET (asset_id + field_type, e.g. HEADLINE) for any other existing asset. An asset Google made "
+        "automatically (asset.source AUTOMATICALLY_CREATED) can't be linked. ACCOUNT + IMAGE/VIDEO "
         "only adds it to the library. REMOVE (asset_id) unlinks it; an asset group must keep a landscape image, a square "
         "image and a logo, so replace one in the same call." + _area.PREVIEW_NOTE
     ),
@@ -379,6 +380,24 @@ def _check_rules(reads: _Reads, cid: str, changes: list[ItemChange]) -> bool:
     return keep_together
 
 
+def _refuse_google_made(client: Any, cid: str, changes: list[ItemChange]) -> None:
+    """Refuse linking an asset Google made automatically (text customization): Google refuses every such link, so
+    one read here saves a round trip and names them all."""
+    existing = sorted({c.fields["asset"] for c in changes if c.operation == "CREATE" and "-" not in str(c.fields.get("asset", "-"))})
+    if not existing:
+        return
+    probes = [ItemChange(resource="asset", key=rn, operation="UPDATE", fields=dict.fromkeys(["source", *_area.NAMED["assets"][1]]))
+              for rn in existing]
+    found = _engine.read_current(client, cid, probes)
+    made = [next((str(v) for k, v in now.items() if k != "source" and v), rn.rsplit("/", 1)[-1])
+            for rn, now in found.items() if now.get("source") == "AUTOMATICALLY_CREATED"]
+    if made:
+        listed = ", ".join(f'"{name}"' for name in made)
+        raise ValueError(f"{listed} {'was' if len(made) == 1 else 'were'} made automatically by Google (text "
+                         "customization), so Google won't link them; pick assets the advertiser made (asset.source = "
+                         "ADVERTISER) or add new ones.")
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     reads = _Reads(client, cid)
@@ -436,6 +455,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                 fields={**parent, "asset": asset_name, "field_type": field_type}, entity=f"{kind.title()} link",
                                 name=f"{kind.title()} link", labels={"field_type": ""}))
         pending.append((links[-1], [label, " on ", place]))
+    _refuse_google_made(client, cid, [*links, *group_links])
     keep_together = _check_rules(reads, cid, [*links, *group_links])
     _area.name_all(client, cid, pending)
     extra = {**({"media": media} if media else {}), **({"keep_together": True} if keep_together else {})}

@@ -11,7 +11,7 @@ from typing import Any
 from mcp.types import TextContent, Tool
 
 from . import _area, _engine, _planning
-from ._media import SHAPE_WORDS
+from ._media import SHAPE_WORDS, shape_name
 
 MAX_LIMIT = 50
 DEFAULT_LIMIT = 24
@@ -24,9 +24,11 @@ TOOL = Tool(
     name="list_media",
     description=(
         "The account's images and YouTube videos (its asset library), or with campaign_id / asset_group_id the ones "
-        "placed there (placed_as says square image, logo, video...). kind IMAGE or VIDEO narrows it. Up to 50 per call "
-        "(limit, default 24); has_more says there are more: narrow by kind or place. Read-only. Use an asset_id from here "
-        "to place an existing image or video with manage_assets."
+        "placed there (placed_as says square image, logo, video...). Each image says its shape (square 1:1, landscape "
+        "1.91:1, portrait 4:5, wide logo 4:1, or other: Google takes no ad image of that shape, so never pick one). counts "
+        "totals every image by shape and every video, so one call answers \"what do we have\". kind IMAGE or VIDEO "
+        "narrows it. Up to 50 per call (limit, default 24); has_more says there are more: narrow by kind or place. "
+        "Read-only. Use an asset_id from here to place an existing image or video with manage_assets."
     ),
     inputSchema={
         "type": "object",
@@ -56,6 +58,8 @@ def _tile(row: Any, placed: str | None) -> dict[str, Any]:
         "youtube_video_id": video,
         "youtube_title": title,
     }
+    if not video:
+        tile["shape"] = shape_name(tile["width"], tile["height"]) if tile["width"] and tile["height"] else None
     if placed:
         link = getattr(row, placed, None)
         field_type = _engine._get(link, "field_type") if link is not None else None
@@ -88,4 +92,20 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     service = client.get_service("GoogleAdsService")
     rows = list(_planning.with_retry(lambda: service.search(customer_id=cid, query=query)))
     tiles = [_tile(row, placed) for row in rows[:limit]]
-    return [TextContent(type="text", text=json.dumps({"customer_id": cid, "assets": tiles, "has_more": len(rows) > limit}))]
+    # Every match, a few small fields each, so the answer can count what the page does not show.
+    # ponytail: one unpaged read; cap it if an account ever holds tens of thousands of images
+    count_query = (f"SELECT asset.type, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels "
+                   f"FROM {source} WHERE {' AND '.join(where)}")
+    counted = list(_planning.with_retry(lambda: service.search(customer_id=cid, query=count_query)))
+    images: dict[str, int] = {}
+    videos = 0
+    for row in counted:
+        if _engine._get(row.asset, "type_") == "YOUTUBE_VIDEO":
+            videos += 1
+            continue
+        shape = shape_name(_engine._get(row.asset, "image_asset.full_size.width_pixels") or 0,
+                           _engine._get(row.asset, "image_asset.full_size.height_pixels") or 0)
+        images[shape] = images.get(shape, 0) + 1
+    answer = {"customer_id": cid, "assets": tiles, "has_more": len(rows) > limit,
+              "counts": {"images": images, "videos": videos}}
+    return [TextContent(type="text", text=json.dumps(answer))]

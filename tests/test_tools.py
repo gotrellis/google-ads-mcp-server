@@ -42,11 +42,22 @@ class BuildQueryTests(unittest.TestCase):
         )
         self.assertEqual(
             q,
-            "SELECT campaign.id,metrics.clicks FROM campaign"
+            "SELECT campaign.id,metrics.clicks,campaign.status FROM campaign"
             " WHERE campaign.status = 'ENABLED' AND metrics.clicks > 0"
             " ORDER BY metrics.clicks DESC"
             " LIMIT 10",
         )
+
+    def test_a_field_used_in_a_filter_is_selected_too(self):
+        # Google refuses a filter on a field the query does not select ("must be present in SELECT clause").
+        q = search._build_query(
+            ["asset.id"],
+            "campaign_asset",
+            conditions=["campaign.id = 24619224233", "asset.name LIKE '%campaign.name%'", "segments.date DURING LAST_7_DAYS"],
+        )
+        self.assertTrue(q.startswith("SELECT asset.id,campaign.id,asset.name FROM campaign_asset WHERE"), q)
+        # segments.* would split the rows by date: a date filter never adds a column.
+        self.assertNotIn("segments.date FROM", q)
 
     def test_empty_clauses_are_omitted(self):
         q = search._build_query(["campaign.id"], "campaign", conditions=[], orderings=[], limit=None)
