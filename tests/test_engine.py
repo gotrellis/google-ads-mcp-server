@@ -384,3 +384,35 @@ class ResourceNameTests(unittest.TestCase):
                          "customers/1/campaignCriteria/5~9")
         with self.assertRaisesRegex(ValueError, "resource name"):
             _area.resource_name("customers/1/campaignCriteria/5' OR 'x", "1", "campaignCriteria")
+
+
+class CreateCeilingTests(unittest.TestCase):
+    """A create has no current value, but its amounts still meet the safety ceilings (a typo of 25000 for 25.00)."""
+
+    def _prepare(self, item):
+        _engine._prepare([item], {}, "USD", allow_large_change=False)
+
+    def test_a_new_budget_over_the_ceiling_is_refused(self):
+        from google_ads_mcp.tools import _limits
+
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"amount_micros": _limits.max_amount_micros() + 1}, name="Summer budget", temp_id=True)
+        with self.assertRaises(ValueError) as ctx:
+            self._prepare(item)
+        self.assertIn("Summer budget", str(ctx.exception))
+        self.assertIn("ceiling", str(ctx.exception))
+
+    def test_a_new_keyword_bid_over_the_ceiling_is_refused(self):
+        from google_ads_mcp.tools import _limits
+
+        item = ItemChange(resource="ad_group_criterion", key=f"customers/{CID}/adGroupCriteria/1~-2", operation="CREATE",
+                          fields={"keyword.text": "shoes", "cpc_bid_micros": _limits.max_cpc_bid_micros() + 1},
+                          name="keyword 'shoes'")
+        with self.assertRaises(ValueError) as ctx:
+            self._prepare(item)
+        self.assertIn("keyword 'shoes'", str(ctx.exception))
+
+    def test_a_create_under_the_ceiling_passes(self):
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"amount_micros": 25_000_000}, name="Summer budget", temp_id=True)
+        self._prepare(item)

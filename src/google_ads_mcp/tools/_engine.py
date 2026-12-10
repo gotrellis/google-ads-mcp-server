@@ -250,21 +250,28 @@ def _ceiling(path: str) -> int:
     return _limits.max_cpc_bid_micros() if path.endswith(("cpc_bid_micros", "cpc_bid_ceiling_micros")) else _limits.max_amount_micros()
 
 
+def _check_ceilings(item: ItemChange, currency: str) -> None:
+    for path, value in item.fields.items():
+        if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path):
+            where = f"{item.name}: " if item.name else ""
+            raise ValueError(
+                f"{where}{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the "
+                "safety ceiling; check the amount (amounts are in the account's currency, not micros)."
+            )
+
+
 def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, allow_large_change: bool) -> None:
     for item in items:
-        if item.operation == "CREATE":
+        if item.operation == "CREATE":  # nothing to compare a new item with, but its amounts still meet the ceilings
+            _check_ceilings(item, currency)
             continue
         now = current.get(item.key)
         if now is None:
             raise ValueError(f"{item.entity or item.resource} {item.key} was not found in this account.")
         if item.name_field and now.get(item.name_field):
             item.name = str(now[item.name_field])
+        _check_ceilings(item, currency)
         for path, value in item.fields.items():
-            if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path):
-                raise ValueError(
-                    f"{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the safety "
-                    "ceiling; check the amount (amounts are in the account's currency, not micros)."
-                )
             if path.endswith("_micros") and _jump(now.get(path), value):
                 message = (
                     f"{item.labels.get(path) or _field_label(path)} {_readable(path, now.get(path), currency)} → {_readable(path, value, currency)} "
