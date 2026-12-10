@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import inspect
 import re
 from importlib import resources
 from typing import Any
@@ -31,7 +32,9 @@ RESOURCES: dict[str, dict[str, tuple[str, int]]] = {
     },
 }
 
-_FIELD = re.compile(r"^ {8}(\w+) \(", re.MULTILINE)
+#: A field's entry under "Attributes:", once the docstring's own indentation is removed (``inspect.cleandoc``): Python
+#: 3.13+ strips docstring indentation at compile time and older versions do not, so it is normalised first.
+_FIELD = re.compile(r"^ {4}(\w+) \(", re.MULTILINE)
 
 
 def prefix(resource: str) -> str:
@@ -41,7 +44,7 @@ def prefix(resource: str) -> str:
 
 def _documented(message_cls: type) -> dict[str, str]:
     """Field name -> its docstring entry."""
-    doc = message_cls.__doc__ or ""
+    doc = inspect.cleandoc(message_cls.__doc__ or "")
     starts = [(m.group(1), m.start()) for m in _FIELD.finditer(doc)]
     out = {}
     for i, (name, start) in enumerate(starts):
