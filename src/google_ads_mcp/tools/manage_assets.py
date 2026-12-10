@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 from collections import Counter
 from typing import Any
 
@@ -250,7 +251,14 @@ def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: s
             name = str(item.get("name") or item.get("image_filename") or "image")
             fields = {"name": name, "image_asset.data": data}
             info = {"image_asset.full_size.width_pixels": size[0], "image_asset.full_size.height_pixels": size[1]}
-        new = ItemChange(resource="asset", key=asset, operation="CREATE", fields=fields, temp_id=True, entity=kind.title(),
+            # The same file twice in one call is one new asset, placed twice (and sent to Google once).
+            digest = ("image", hashlib.sha256(data).hexdigest())
+            if digest in reads.seen:
+                asset = reads.seen[digest]
+                fields = {}
+            else:
+                reads.seen[digest] = asset
+        new = None if not fields else ItemChange(resource="asset", key=asset, operation="CREATE", fields=fields, temp_id=True, entity=kind.title(),
                          name=f'{kind.title()} "{name}"', write_only=["image_asset.data"],
                          labels={"image_asset.data": "", "name": "name", "youtube_video_asset.youtube_video_id": "YouTube video"})
         label: str | tuple[str, str] = f'{kind.title()} "{name}"'
@@ -269,6 +277,8 @@ def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: s
     if level == "ACCOUNT" and kind != "LOGO":
         if action == "REMOVE":
             raise ValueError("An image or video stays in the account library; remove it from a campaign or asset group instead.")
+        if new is None and "-" in asset.rsplit("/", 1)[-1]:
+            return None, None, None, entry  # the same new image again: already added by an earlier item
         if new is None:
             raise ValueError(f"Asset {asset.rsplit('/', 1)[-1]} is already in the account library.")
         new.name = f'{kind.title()} "{name}" in the account library'
@@ -388,7 +398,10 @@ def _refuse_google_made(client: Any, cid: str, changes: list[ItemChange]) -> Non
         return
     probes = [ItemChange(resource="asset", key=rn, operation="UPDATE", fields=dict.fromkeys(["source", *_area.NAMED["assets"][1]]))
               for rn in existing]
-    found = _engine.read_current(client, cid, probes)
+    try:
+        found = _engine.read_current(client, cid, probes)
+    except Exception:  # a read that fails never blocks a link: Google refuses a Google-made one itself
+        return
     made = [next((str(v) for k, v in now.items() if k != "source" and v), rn.rsplit("/", 1)[-1])
             for rn, now in found.items() if now.get("source") == "AUTOMATICALLY_CREATED"]
     if made:

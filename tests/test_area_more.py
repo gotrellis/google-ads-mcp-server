@@ -416,6 +416,31 @@ class MediaRuleTests(unittest.TestCase):
                 {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "80"}])
         self.assertEqual(ads.requests, [])  # Google was never asked
 
+    def test_the_same_image_twice_in_one_call_is_one_new_asset(self):
+        from tests.test_media import png
+
+        data = _b64(png(1200, 1200))
+        ads = FakeAds(_media_state(**{f"customers/{CID}/campaigns/12": ("campaign", {"name": "Other", "advertising_channel_type": "SEARCH"})}))
+        _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": cid, "image_base64": data, "image_filename": "a.png"}
+            for cid in ("11", "12")])
+        kinds = [next(iter(op)) for op in _ops(ads)]
+        self.assertEqual(kinds, ["asset_operation", "campaign_asset_operation", "campaign_asset_operation"])
+        links = [op["campaign_asset_operation"]["create"]["asset"] for op in _ops(ads)[1:]]
+        self.assertEqual(links[0], links[1])
+
+    def test_a_failed_source_read_never_blocks_a_relink(self):
+        class _ReadFails(FakeAds):
+            def search(self, customer_id, query):
+                if "asset.source" in query:
+                    raise RuntimeError("Google Ads API error: internal error")
+                return super().search(customer_id, query)
+
+        ads = _ReadFails(_media_state())
+        out = _call(manage_assets, ads, items=[
+            {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "81"}])
+        self.assertEqual(out["status"], "PROPOSED")
+
     def test_no_recent_spend_warns_on_search_images(self):
         from tests.test_media import png
 
