@@ -162,8 +162,8 @@ class SkippingTests(unittest.TestCase):
         prop = steps.tree_schema("SEARCH")["properties"]["campaign"]["properties"][steps.MORE_SETTINGS_SEEN]
         self.assertEqual(prop["type"], "boolean")
 
-    def test_tool_description_says_null_skips_a_question(self):
+    def test_tool_description_asks_for_the_whole_launch(self):
         from google_ads_mcp.tools import create_campaign_structure as tool
 
-        self.assertIn("null", tool.TOOL.description)
-        self.assertIn(steps.MORE_SETTINGS_SEEN, tool.TOOL.description)
+        self.assertIn("fill_defaults=true", tool.TOOL.description)
+        self.assertNotIn("in the order given", tool.TOOL.description)
