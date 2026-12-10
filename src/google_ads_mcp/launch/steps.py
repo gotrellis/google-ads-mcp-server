@@ -139,3 +139,65 @@ def with_defaults(kind: str, answers: dict[str, Any]) -> dict[str, Any]:
 def as_dicts(questions: list[Question]) -> list[dict[str, Any]]:
     keep = ("key", "step", "text", "kind", "required", "default", "when", "more_settings", "limits", "options_from")
     return [{**{k: getattr(q, k) for k in keep}, "options": [list(o) for o in q.options]} for q in questions]
+
+
+#: The JSON type of each question kind. A multi_choice has none: its default is a word (ACCOUNT_DEFAULTS), not a list.
+_JSON_TYPES = {"choice": "string", "text": "string", "date": "string", "number": "number", "money": "number",
+               "yes_no": "boolean", "list": "array"}
+#: The shape of one item of the lists whose items the launch reads field by field (``launch/tree.py``).
+_ITEMS = {
+    "keywords": {"type": "object", "properties": {
+        "text": {"type": "string"},
+        "match_type": {"type": "string", "enum": ["BROAD", "PHRASE", "EXACT"]},
+        "cpc_bid": {"type": "number", "description": "Optional; in the account's currency."},
+        "final_urls": {"type": "array", "items": {"type": "string"}, "description": "Optional."}}},
+    "ads": {"type": "object", "properties": {
+        "headlines": {"type": "array", "description": "Text, or {text, pin} to pin it (HEADLINE_1...)."},
+        "descriptions": {"type": "array", "description": "Text, or {text, pin} to pin it (DESCRIPTION_1...)."},
+        "final_urls": {"type": "array", "items": {"type": "string"}},
+        "path1": {"type": "string"},
+        "path2": {"type": "string", "description": "Only with path1."}}},
+}
+#: The question kinds of each campaign type: (campaign, ad group).
+KINDS = {"SEARCH": ("search_campaign", "search_ad_group")}
+
+
+def _property(q: Question) -> dict[str, Any]:
+    notes = [q.text]
+    if q.required:
+        notes.append("Required.")
+    if q.default is not None:
+        notes.append(f"Default: {q.default}.")
+    if q.when:
+        notes.append(f"Only when {q.when}.")
+    if q.options_from:
+        notes.append(f"Options are the account's {q.options_from.replace('_', ' ')}.")
+    if q.options and q.kind != "choice":
+        notes.append("Options: " + ", ".join(str(value) for value, _ in q.options) + ".")
+    if q.limits:
+        notes.append("Limits: " + ", ".join(f"{k} {v}" for k, v in q.limits.items()) + ".")
+    out: dict[str, Any] = {"description": " ".join(notes)}
+    if q.kind in _JSON_TYPES:
+        out["type"] = _JSON_TYPES[q.kind]
+    if q.kind == "choice" and q.options:
+        out["enum"] = [value for value, _ in q.options]
+    if q.key in _ITEMS:
+        out["items"] = _ITEMS[q.key]
+    return out
+
+
+def tree_schema(campaign_type: str) -> dict[str, Any]:
+    """The launch tool's ``tree`` input, described from the steps file: every answer, its type, options, default and
+    condition. Completeness is the walkthrough's (``next_questions``), so nothing here is marked required."""
+    campaign_kind, ad_group_kind = KINDS[campaign_type]
+    return {
+        "type": "object",
+        "description": "{campaign: {...answers}, ad_groups: [{...answers}]} for a new campaign, or "
+        "{campaign_id, ad_groups: [...]} to add ad groups to one that exists.",
+        "properties": {
+            "campaign_id": {"type": "string", "description": "An existing campaign's id, to add ad groups to it."},
+            "campaign": {"type": "object", "properties": {q.key: _property(q) for q in load(campaign_kind)}},
+            "ad_groups": {"type": "array", "items": {
+                "type": "object", "properties": {q.key: _property(q) for q in load(ad_group_kind)}}},
+        },
+    }

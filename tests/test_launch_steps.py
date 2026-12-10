@@ -116,3 +116,40 @@ class EmptyListTests(unittest.TestCase):
     def test_an_empty_required_list_is_missing(self):
         missing = {q.key for q in steps.missing_required(AD_GROUP, {"name": "G", "keywords": [], "ads": []})}
         self.assertEqual(missing, {"keywords", "ads"})
+
+
+class TreeSchemaTests(unittest.TestCase):
+    """The tool's ``tree`` input is described from the steps file, so any caller learns every answer from the tool."""
+
+    def setUp(self):
+        self.schema = steps.tree_schema("SEARCH")
+        self.campaign = self.schema["properties"]["campaign"]["properties"]
+        self.ad_group = self.schema["properties"]["ad_groups"]["items"]["properties"]
+
+    def test_tree_schema_lists_every_question(self):
+        self.assertEqual(set(self.campaign), {q.key for q in steps.load(CAMPAIGN)})
+        self.assertEqual(set(self.ad_group), {q.key for q in steps.load(AD_GROUP)})
+        self.assertEqual(self.schema["properties"]["campaign_id"]["type"], "string")
+
+    def test_choice_questions_carry_their_options_as_enum(self):
+        self.assertIn("MAXIMIZE_CONVERSIONS", self.campaign["bidding_strategy"]["enum"])
+        self.assertEqual(self.campaign["bidding_strategy"]["type"], "string")
+
+    def test_required_and_default_are_in_the_description(self):
+        self.assertIn("Required.", self.campaign["name"]["description"])
+        self.assertIn("Default: OPTIMIZE.", self.ad_group["ad_rotation"]["description"])
+        self.assertIn("Only when bidding_strategy == MAXIMIZE_CONVERSIONS.", self.campaign["target_cpa"]["description"])
+
+    def test_kinds_map_to_json_types(self):
+        self.assertEqual(self.campaign["budget_amount"]["type"], "number")
+        self.assertEqual(self.campaign["locations"]["type"], "array")
+        self.assertEqual(self.ad_group["search_term_matching"]["type"], "boolean")
+
+    def test_keyword_items_name_match_type(self):
+        item = self.ad_group["keywords"]["items"]["properties"]
+        self.assertEqual(item["match_type"]["enum"], ["BROAD", "PHRASE", "EXACT"])
+        self.assertEqual(set(item), {"text", "match_type", "cpc_bid", "final_urls"})
+
+    def test_ad_items_name_headlines_and_descriptions(self):
+        item = self.ad_group["ads"]["items"]["properties"]
+        self.assertEqual(set(item), {"headlines", "descriptions", "final_urls", "path1", "path2"})

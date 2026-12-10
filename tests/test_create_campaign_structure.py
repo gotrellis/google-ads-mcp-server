@@ -222,3 +222,10 @@ class CeilingMessageTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "the most is"):
             _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros() / 1_000_000 + 1))
+
+
+class ToolSchemaTests(unittest.TestCase):
+    def test_tool_schema_describes_the_tree(self):
+        from google_ads_mcp.launch import steps
+
+        self.assertEqual(tool.TOOL.input_schema["properties"]["tree"], steps.tree_schema("SEARCH"))

@@ -36,8 +36,7 @@ TOOL = Tool(
         "type": "object",
         "properties": {
             "campaign_type": {"type": "string", "enum": ["SEARCH"]},
-            "tree": {"type": "object", "description": "{campaign: {...answers}, ad_groups: [{...answers, keywords, ads}]} "
-                     "or {campaign_id, ad_groups: [...]}."},
+            "tree": steps.tree_schema("SEARCH"),
             "exempt_policy_keys": {
                 "type": "array",
                 "items": {"type": "object", "properties": {"item_key": {"type": "string"},
