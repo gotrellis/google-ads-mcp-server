@@ -20,16 +20,23 @@ COMMON_PROPERTIES: dict[str, Any] = {
         "parameters and the checksum.",
     },
     "checksum": {"type": "string", "description": "From the preview; required when validate_only=false."},
+    "compact": {
+        "type": "boolean",
+        "description": "Answer without the per-field lines and serving state (for a caller that reads the verdicts).",
+    },
     "allow_large_change": {
         "type": "boolean",
-        "description": f"Allow an amount more than {_engine.JUMP_FACTOR}x up or down from its current value.",
+        "description": f"Allow an amount more than {_engine.JUMP_FACTOR}x up or down from its current value; ask the "
+        "person first.",
     },
 }
 
 PREVIEW_NOTE = (
     " Preview first (validate_only, the default): nothing changes until the same call is sent with "
     "validate_only=false and the preview's checksum, after the user approves. The answer to that call says per item "
-    "whether Google applied it (read back), refused it, or could not be confirmed."
+    "whether Google applied it (read back), refused it, or could not be confirmed. Never say a change is done until its "
+    "item says applied; a created item's id is in results[i].id. unknown: say so and preview again before retrying. "
+    "STALE: the item changed since the preview; preview again."
 )
 
 
@@ -211,4 +218,11 @@ def respond(
         allow_large_change=bool(arguments.get("allow_large_change")),
         atomic=atomic,
     )
+    if answer.get("status") == "REFUSED":
+        # A refused preview stays a tool error here: Qore raises no approval card for an error.
+        raise ValueError("Google refused this change: " + "; ".join(
+            f"{r['name']}: {r['reason']}" if r["name"] else r["reason"] for r in answer["refusals"]
+        ))
+    if arguments.get("compact"):
+        answer = _engine.compact(answer)
     return [TextContent(type="text", text=json.dumps({**answer, **(extra or {})}))]

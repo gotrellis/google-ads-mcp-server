@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import enum
 import hashlib
-import math
+import importlib
 import json
+import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -62,6 +64,15 @@ class ItemChange:
     tolerance: dict[str, float] = field(default_factory=dict)
     #: Field path -> what people call it ("search partners"); defaults to the path in words.
     labels: dict[str, str] = field(default_factory=dict)
+    #: Paths a create sends but Google never returns (``image_asset.data``): not compared on the read-back.
+    write_only: list[str] = field(default_factory=list)
+    #: An UPDATE on something Google makes along with a create in the same request (a new campaign's conversion goals,
+    #: named by the campaign's temporary id): nothing to read before the send, read back under its real name after.
+    on_new: bool = False
+    #: Extra fields of the operation itself, beside the resource (a policy exemption on a new ad or keyword).
+    operation_extra: dict[str, Any] = field(default_factory=dict)
+    #: Where the item sits in a launch tree (``ad_groups[0].keywords[2]``), echoed on its result and refusal.
+    ref: str = ""
 
 
 def _plain(value: Any) -> Any:
@@ -126,7 +137,7 @@ def _operation(item: ItemChange) -> dict[str, Any]:
         return {kind: {"update": {"resource_name": item.key, **_nested(item.fields)}, "update_mask": {"paths": list(item.fields)}}}
     if item.operation == "CREATE":
         body = _nested(item.fields)
-        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body}}
+        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body, **item.operation_extra}}
     if item.operation == "REMOVE":
         return {kind: {"remove": item.key}}
     raise ValueError(f"Unknown operation {item.operation!r}.")
@@ -168,11 +179,30 @@ def _field_label(path: str) -> str:
     return path.removesuffix("_micros").replace(".", " ").replace("_", " ")
 
 
+#: What a compact answer keeps of each result: enough for a caller that ties results to its own rows.
+COMPACT_RESULT_KEYS = ("ref", "item_key", "id", "name", "outcome", "reason", "status_corrected", "status_found")
+
+
+def compact(answer: dict[str, Any]) -> dict[str, Any]:
+    """The answer without the per-field lines and the serving state (a launch's preview runs to hundreds of kilobytes):
+    status, checksum, refusals and each result's verdict. For callers that read it, not for showing a person."""
+    out = {k: v for k, v in answer.items() if k not in ("change_items", "state", "message")}
+    if isinstance(out.get("results"), list):
+        out["results"] = [{k: r[k] for k in COMPACT_RESULT_KEYS if k in r} for r in out["results"]]
+    return out
+
+
+def gaql_path(path: str) -> str:
+    """A library field path in Google's query language: the library adds ``_`` to names Python reserves
+    (``type_``), GAQL does not (``ad_group.type``)."""
+    return ".".join(part.removesuffix("_") for part in path.split("."))
+
+
 def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict[str, dict[str, Any]]:
     """Current values of the fields each existing item's change touches, one query per resource type."""
     by_resource: dict[str, list[ItemChange]] = {}
     for item in items:
-        if item.operation != "CREATE":
+        if item.operation != "CREATE" and not item.on_new:
             by_resource.setdefault(item.resource, []).append(item)
     out: dict[str, dict[str, Any]] = {}
     service = client.get_service("GoogleAdsService")
@@ -182,7 +212,7 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
             | {item.name_field for item in group if item.name_field}
             | {p for item in group for p in item.reads}
         )
-        select = ", ".join([f"{resource}.resource_name", *[f"{resource}.{p}" for p in paths]])
+        select = ", ".join([f"{resource}.resource_name", *[f"{resource}.{gaql_path(p)}" for p in paths]])
         keys = ", ".join(f"'{item.key}'" for item in group)
         query = f"SELECT {select} FROM {resource} WHERE {resource}.resource_name IN ({keys})"
         rows = _planning.with_retry(lambda q=query: list(service.search(customer_id=customer_id, query=q)))
@@ -195,7 +225,8 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
 def _serving(name: Any) -> str | None:
     """The resource of an existing item Google reports serving for, from its resource name; None otherwise."""
     parts = str(name).split("/")
-    if len(parts) != 4 or parts[0] != "customers" or "-" in parts[3]:  # a temporary id: nothing to read yet
+    # Digits only: a temporary id has nothing to read yet, and text shaped like a name never reaches a query.
+    if len(parts) != 4 or parts[0] != "customers" or not re.fullmatch(r"\d+(~\d+)*", parts[3]):
         return None
     return SERVING.get(parts[2])
 
@@ -249,21 +280,29 @@ def _ceiling(path: str) -> int:
     return _limits.max_cpc_bid_micros() if path.endswith(("cpc_bid_micros", "cpc_bid_ceiling_micros")) else _limits.max_amount_micros()
 
 
+def _check_ceilings(item: ItemChange, currency: str) -> None:
+    for path, value in item.fields.items():
+        if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path):
+            where = f"{item.name}: " if item.name else ""
+            raise ValueError(
+                f"{where}{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the "
+                f"safety ceiling (the most is {_readable(path, _ceiling(path), currency)}); check the amount "
+                "(amounts are in the account's currency, not micros)."
+            )
+
+
 def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, allow_large_change: bool) -> None:
     for item in items:
-        if item.operation == "CREATE":
+        if item.operation == "CREATE" or item.on_new:  # nothing to compare a new item with; ceilings still hold
+            _check_ceilings(item, currency)
             continue
         now = current.get(item.key)
         if now is None:
             raise ValueError(f"{item.entity or item.resource} {item.key} was not found in this account.")
         if item.name_field and now.get(item.name_field):
             item.name = str(now[item.name_field])
+        _check_ceilings(item, currency)
         for path, value in item.fields.items():
-            if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path):
-                raise ValueError(
-                    f"{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the safety "
-                    "ceiling; check the amount (amounts are in the account's currency, not micros)."
-                )
             if path.endswith("_micros") and _jump(now.get(path), value):
                 message = (
                     f"{item.labels.get(path) or _field_label(path)} {_readable(path, now.get(path), currency)} → {_readable(path, value, currency)} "
@@ -335,17 +374,106 @@ def _failed_indexes(response: Any) -> dict[int, str]:
     details = getattr(status, "details", None) if status else None
     if not details:
         return {}
-    from google.ads.googleads.v24.errors.types.errors import GoogleAdsFailure
-
     out: dict[int, str] = {}
     for detail in details:
-        failure = GoogleAdsFailure.deserialize(detail.value)
+        # Each detail names its own API version (…/google.ads.googleads.v26.errors.GoogleAdsFailure),
+        # so decoding follows whatever version the call used.
+        package = detail.type_url.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        failure_type = importlib.import_module(f"{package}.types.errors").GoogleAdsFailure
+        failure = failure_type.deserialize(detail.value)
         for error in failure.errors:
             elements = list(error.location.field_path_elements)
             index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)
             if index is not None:
                 out.setdefault(int(index), explain(error))
     return out
+
+
+def _operation_index(error: Any) -> int | None:
+    location = getattr(error, "location", None)
+    elements = list(getattr(location, "field_path_elements", None) or [])
+    index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)
+    return int(index) if index is not None else None
+
+
+def _has(message: Any, name: str) -> bool:
+    try:
+        return type(message).pb(message).HasField(name)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def _policy(error: Any) -> dict[str, Any] | None:
+    """Google's policy finding on one error: its topic, whether it can be exempted, and the key an exemption names."""
+    details = getattr(error, "details", None)
+    if details is None or not (_has(details, "policy_violation_details") or _has(details, "policy_finding_details")):
+        return None
+    violation = details.policy_violation_details
+    entries = list(details.policy_finding_details.policy_topic_entries)
+    topic = entries[0].topic if entries else (violation.key.policy_name or violation.external_policy_name)
+    return {
+        "topic": topic,
+        "exemptible": bool(violation.is_exemptible),
+        "key": {"policy_name": violation.key.policy_name, "violating_text": violation.key.violating_text},
+    }
+
+
+def refusals_of(exc: GoogleAdsException, items: list[ItemChange]) -> list[dict[str, Any]]:
+    """One line per error in Google's refusal, tied to the item (operation index) it is about when Google says."""
+    out = []
+    for error in getattr(getattr(exc, "failure", None), "errors", []) or []:
+        index = _operation_index(error)
+        item = items[index] if index is not None and index < len(items) else None
+        out.append({
+            "index": index if item is not None else None,
+            "item_key": item.key if item is not None else "",
+            "name": (item.name or item.key) if item is not None else "",
+            "reason": explain(error),
+            "policy": _policy(error),
+            **({"ref": item.ref} if item is not None and item.ref else {}),
+        })
+    if not out:
+        out.append({"index": None, "item_key": "", "name": "", "reason": google_ads_error_message(exc), "policy": None})
+    return out
+
+
+def _google_refusal(exc: BaseException) -> GoogleAdsException | None:
+    """The GoogleAdsException behind ``exc`` (``_planning.with_retry`` re-raises it as a plain sentence), else None."""
+    while exc is not None:
+        if isinstance(exc, GoogleAdsException):
+            return exc
+        exc = exc.__cause__
+    return None
+
+
+def _transient(exc: GoogleAdsException) -> bool:
+    """Whether every error Google sent is one of its internal errors (TRANSIENT_ERROR, INTERNAL_ERROR, DEADLINE...): it
+    cannot promise the request was not committed, so the outcome is unknown, never "refused"."""
+    errors = list(getattr(getattr(exc, "failure", None), "errors", None) or [])
+    if not errors:
+        return False
+    for error in errors:
+        code = getattr(error, "error_code", None)
+        try:
+            which = type(code).pb(code).WhichOneof("error_code")
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if which != "internal_error":
+            return False
+    return True
+
+
+def _refused_send(exc: GoogleAdsException, items: list[ItemChange], atomic: bool) -> dict[int, str]:
+    """Item index -> why it was not applied, when Google refused the whole request. An item Google named gets its own
+    reason; in an all-or-nothing request every other item was refused because of those, and says so."""
+    refusals = refusals_of(exc, items)
+    named = {r["index"]: r["reason"] for r in refusals if r["index"] is not None}
+    if not named or not atomic:
+        message = "; ".join(f"{r['name']}: {r['reason']}" if r["name"] else r["reason"] for r in refusals)
+        return dict.fromkeys(range(len(items)), message)
+    causes = ", ".join(items[i].name or items[i].key for i in sorted(named))
+    other = f"not created: another item in this launch was refused (see {causes})."
+    return {i: named.get(i, other) for i in range(len(items))}
 
 
 def _result_name(result: Any) -> str:
@@ -365,14 +493,69 @@ def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     return str(asked) == str(read)
 
 
-def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str) -> dict:
-    base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation}
+def _same_field(path: str, asked: Any, read: Any, tolerance: float = 0.0) -> bool:
+    """``_same`` for one field. Google never starts a campaign in the past: a start asked for earlier today (midnight)
+    begins when it is created, so a start read back later the same day is the start that was asked for."""
+    if path.endswith("start_date_time") and isinstance(asked, str) and isinstance(read, str):
+        return read[:10] == asked[:10] and read >= asked
+    return _same(asked, read, tolerance)
+
+
+def _made(items: list[ItemChange], failed: dict, results: list) -> dict[int, str]:
+    """Item index -> the resource name Google gave each create it did not refuse."""
+    out = {}
+    for i, item in enumerate(items):
+        if (item.operation == "CREATE" or item.on_new) and i not in failed and i < len(results):
+            made = _result_name(results[i])
+            if made:
+                out[i] = made
+    return out
+
+
+def _swap(value: Any, real: dict[str, str]) -> Any:
+    """A value as Google stores it: temporary resource names (``.../-1``) replaced by the real ones."""
+    if isinstance(value, str):
+        return real.get(value, value)
+    if isinstance(value, list):
+        return [_swap(v, real) for v in value]
+    return value
+
+
+def _read_back_probes(items: list[ItemChange], made: dict[int, str]) -> dict[int, ItemChange]:
+    """One read per created item: the fields it asked for (in Google's terms), under its real name."""
+    real = {items[i].key: name for i, name in made.items() if items[i].temp_id}
+    return {
+        i: ItemChange(resource=items[i].resource, key=name, operation="UPDATE", tolerance=items[i].tolerance,
+                      fields={p: _swap(v, real) for p, v in items[i].fields.items() if p not in items[i].write_only})
+        for i, name in made.items()
+    }
+
+
+def _settle_create(base: dict, made: str, probe: ItemChange | None, created_now: dict | None, currency: str) -> dict:
+    out = {**base, "item_key": made, "id": made.rsplit("/", 1)[-1].rsplit("~", 1)[-1]}
+    now = created_now.get(made) if created_now is not None else None
+    if probe is None or now is None:
+        return {**out, "outcome": "unknown",
+                "reason": "Google created it, but it could not be read back; check it in Google Ads before adding it again."}
+    kept = {p: v for p, v in probe.fields.items() if not _same_field(p, v, now.get(p), probe.tolerance.get(p, 0.0))}
+    if not kept:
+        return {**out, "outcome": "applied"}
+    shown = "; ".join(
+        f"{_field_label(p)} = {_readable(p, now.get(p), currency)}, not {_readable(p, v, currency)}" for p, v in kept.items()
+    )
+    return {**out, "outcome": "not_applied", "reason": f"Google created it with {shown}."}
+
+
+def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str,
+            made: dict[int, str] | None = None, probes: dict[int, ItemChange] | None = None,
+            created_now: dict | None = None) -> dict:
+    base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation,
+            **({"ref": item.ref} if item.ref else {})}
     if index in failed:
         return {**base, "outcome": "not_applied", "reason": failed[index]}
-    if item.operation == "CREATE":
-        made = _result_name(results[index]) if index < len(results) else ""
-        if made:
-            return {**base, "outcome": "applied", "item_key": made, "id": made.rsplit("/", 1)[-1].rsplit("~", 1)[-1]}
+    if item.operation == "CREATE" or item.on_new:
+        if made and index in made:
+            return _settle_create(base, made[index], (probes or {}).get(index), created_now, currency)
         return {**base, "outcome": "unknown", "reason": f"No answer from Google ({lost}); check before adding again."}
     if after is None:
         return {**base, "outcome": "unknown", "reason": f"Could not read the item back ({lost or 'read failed'})."}
@@ -423,11 +606,22 @@ def run(
             if note:
                 item.warnings.append(note)
         if send is None:
-            _planning.with_retry(
-                lambda: service.mutate(
-                    request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
+            try:
+                _planning.with_retry(
+                    lambda: service.mutate(
+                        request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
+                    )
                 )
-            )
+            except RuntimeError as exc:
+                refused = _google_refusal(exc)
+                if refused is None:
+                    raise
+                return {
+                    "status": "REFUSED",
+                    "customer_id": customer_id,
+                    "refusals": refusals_of(refused, items),
+                    "message": "Google refused this preview; nothing was changed. Fix the items named and preview again.",
+                }
         return {
             "status": "PROPOSED",
             "validate_only": True,
@@ -469,8 +663,10 @@ def run(
             failed = _failed_indexes(response)
             results = list(response.mutate_operation_responses)
     except GoogleAdsException as exc:
-        message = google_ads_error_message(exc)
-        failed = dict.fromkeys(range(len(items)), message)
+        if _transient(exc):  # Google's own internal or transient error: the change may still have been made
+            lost = google_ads_error_message(exc)[:200]
+        else:
+            failed = _refused_send(exc, items, atomic)
     except Exception as exc:  # transport: the change may or may not have reached Google
         lost = f"{type(exc).__name__}: {exc}"[:200]
 
@@ -478,7 +674,14 @@ def run(
         after = read_current(client, customer_id, items)
     except Exception:
         after = None
-    settled = [_settle(item, i, failed, results, after, lost, currency) for i, item in enumerate(items)]
+    made = _made(items, failed, results)
+    probes = _read_back_probes(items, made)
+    try:
+        created_now = read_current(client, customer_id, list(probes.values())) if probes else {}
+    except Exception:
+        created_now = None
+    settled = [_settle(item, i, failed, results, after, lost, currency, made, probes, created_now)
+               for i, item in enumerate(items)]
     outcomes = {s["outcome"] for s in settled}
     status = (
         "UNKNOWN" if "unknown" in outcomes

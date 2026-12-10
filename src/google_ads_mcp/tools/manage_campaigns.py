@@ -56,7 +56,9 @@ TOOL = Tool(
         "(on the strategy the campaign uses), bidding_strategy switch (MANUAL_CPC, MAXIMIZE_CONVERSIONS, "
         "MAXIMIZE_CONVERSION_VALUE, TARGET_SPEND; with target_cpa / target_roas / max_cpc_limit), campaign_budget_id "
         "(move onto another budget), search_partners / display_network, conversion_goals (biddable on/off). Only the "
-        "fields given change. Money in the account's currency." + _area.PREVIEW_NOTE
+        "fields given change. Money in the account's currency. A started campaign's start date can't move, and a "
+        "portfolio bid strategy can't be changed here: say so."
+        " A campaign without an EU political ads declaration takes no location change: ask the person whether it has EU political ads, set eu_political_ads (manage_campaigns), then add the location." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",

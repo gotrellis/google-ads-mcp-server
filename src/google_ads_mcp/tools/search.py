@@ -37,7 +37,12 @@ TOOL = Tool(
         "and optional `conditions` (WHERE clauses, AND-combined), `orderings` "
         "(ORDER BY) and `limit`. Returns rows keyed by the selected dotted field "
         "names. Use for all reads — campaigns, ad groups, ads, keywords, metrics, "
-        "segments. Obtain customer IDs from list_accessible_customers."
+        "segments. Obtain customer IDs from list_accessible_customers. A `segments.date` in fields needs a finite range "
+        "in conditions (DURING LAST_7_DAYS, LAST_14_DAYS, LAST_30_DAYS, THIS_MONTH, LAST_MONTH, YESTERDAY, or BETWEEN "
+        "two dates); data runs about three hours behind, so end comparison windows yesterday; daily data goes back "
+        "37 months. `segments.keyword.*` in fields silently drops Performance Max and Shopping rows. Before using fields "
+        "not yet used on a resource, call check_fields. Add a date window to any metrics query (a segments.date "
+        "condition), so the numbers cover a known period."
     ),
     inputSchema={
         "type": "object",

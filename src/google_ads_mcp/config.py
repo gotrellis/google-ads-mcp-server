@@ -41,7 +41,7 @@ class ServerConfig:
     # The connection's ticked accounts (``GOOGLE_ADS_ACCOUNTS``). ``None`` = no map: a connection made
     # before accounts were chosen, served on ``login_customer_id`` alone and never refused.
     accounts: dict[str, AccountEntry] | None = field(default=None)
-    # The Google Ads API version every call uses (``GOOGLE_ADS_API_VERSION``, e.g. "v24"). Set by the
+    # The Google Ads API version every call uses (``GOOGLE_ADS_API_VERSION``, e.g. "v26"). Set by the
     # parent from one setting so a library upgrade never moves the version on its own.
     api_version: str = field(default="")
 

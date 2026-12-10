@@ -1,0 +1,60 @@
+"""Google Ads facts about one tool live in that tool's description (moved from Qore's prompt files).
+
+Run with: ``uv run python -m unittest tests.test_tool_descriptions``
+"""
+
+from __future__ import annotations
+
+import importlib
+import unittest
+
+from google_ads_mcp.tools import _area
+
+MOVED = [
+    ("search", "finite range"),
+    ("search", "three hours behind"),
+    ("search", "37 months"),
+    ("search", "segments.keyword"),
+    ("search", "check_fields"),
+    ("check_fields", "names the incompatible field"),
+    ("keyword_ideas", "Settle the country and language first"),
+    ("keyword_ideas", "settings line"),
+    ("keyword_ideas", "search partners only when asked"),
+    ("keyword_ideas", "up to 20 seeds in one call"),
+    ("keyword_ideas", "brand terms apart"),
+    ("keyword_ideas", "another company's brand"),
+    ("keyword_volumes", "Settle the country and language first"),
+    ("keyword_volumes", "settings line"),
+    ("keyword_volumes", "search partners only when asked"),
+    ("keyword_volumes", "whole list in one call"),
+    ("manage_ads", "keeps its history"),
+    ("manage_targeting", "EU political ads declaration"),
+    ("manage_campaigns", "EU political ads declaration"),
+    ("manage_budgets", "campaign_budget_id"),
+    ("manage_budgets", "between daily and total"),
+    ("manage_campaigns", "start date"),
+    ("manage_campaigns", "portfolio"),
+    ("search", "date window to any metrics query"),
+    ("keyword_ideas", "rounded average"),
+    ("keyword_ideas", "not a price"),
+    ("keyword_ideas", "not ranking difficulty"),
+    ("keyword_volumes", "rounded average"),
+    ("find_locations", "type and country fit"),
+    ("manage_budgets", "ask whether they mean all of them"),
+]
+
+
+class MovedFactsTests(unittest.TestCase):
+    def test_each_moved_fact_is_in_its_tool(self):
+        for module, phrase in MOVED:
+            description = importlib.import_module(f"google_ads_mcp.tools.{module}").TOOL.description
+            self.assertIn(phrase, description, f"{module}: {phrase}")
+
+    def test_shared_notes_carry_the_answer_rules(self):
+        for phrase in ("until its item says applied", "results[i].id", "preview again before retrying", "STALE"):
+            self.assertIn(phrase, _area.PREVIEW_NOTE, phrase)
+        self.assertIn("ask the person first", _area.COMMON_PROPERTIES["allow_large_change"]["description"])
+
+
+if __name__ == "__main__":
+    unittest.main()

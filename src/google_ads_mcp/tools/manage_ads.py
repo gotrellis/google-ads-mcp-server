@@ -29,7 +29,7 @@ TOOL = Tool(
         "Change responsive search ads. UPDATE (ad_group_id + ad_id): status (ENABLED/PAUSED), headlines (3-15, each "
         "<= 30 characters), descriptions (2-4, each <= 90), final_urls, path1/path2 (<= 15); headline and description "
         "lists replace the current ones. CREATE (ad_group_id, headlines, descriptions, final_urls, optional path1/path2, "
-        "status default PAUSED)." + _area.PREVIEW_NOTE
+        "status default PAUSED). An ad's copy is updated in place and keeps its history." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",

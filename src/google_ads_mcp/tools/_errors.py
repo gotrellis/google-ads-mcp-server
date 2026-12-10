@@ -15,7 +15,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 
 #: Google's refusals that have a known next step, by error code name. Google's own message says what is wrong; this
-#: says what to do, so Q can offer the fix instead of only the refusal. Sources: the v24 error enums and the API guides
+#: says what to do, so Q can offer the fix instead of only the refusal. Sources: the v26 error enums and the API guides
 #: (see the design doc's "Changes that depend on the current state").
 FIXES = {
     "MISSING_EU_POLITICAL_ADVERTISING_SELF_DECLARATION": "Set the campaign's EU political ads declaration first "
@@ -42,7 +42,9 @@ FIXES = {
     "CANNOT_OPERATE_ON_REMOVED_ADGROUPAD": "A removed ad can't be changed or brought back; create a new one.",
     "BIDDING_STRATEGY_AND_BUDGET_MUST_BE_ALIGNED": "This budget is tied to a portfolio bid strategy; change them "
     "together in Google Ads.",
-    "DUPLICATE_CAMPAIGN_NAME": "Another active or paused campaign has this name; pick another.",
+    "DUPLICATE_CAMPAIGN_NAME": "Another active or paused campaign has this name. If this launch was just sent and its "
+    "outcome was unknown, that campaign may be it: find it with search (campaign.name) before renaming; otherwise "
+    "pick another name.",
     "RECOMMENDATION_ALREADY_APPLIED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_ALREADY_DISMISSED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_INVALIDATED": "Google's recommendation is no longer current; read the recommendations again.",

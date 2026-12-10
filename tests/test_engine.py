@@ -203,7 +203,7 @@ class CommitTests(unittest.TestCase):
 
 class FailedIndexesTests(unittest.TestCase):
     def test_reads_googles_partial_failure_details(self):
-        from google.ads.googleads.v24.errors.types.errors import (
+        from google.ads.googleads.v26.errors.types.errors import (
             ErrorLocation,
             GoogleAdsError,
             GoogleAdsFailure,
@@ -218,7 +218,7 @@ class FailedIndexesTests(unittest.TestCase):
                 )
             ]
         )
-        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v24.errors.GoogleAdsFailure",
+        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
                        value=GoogleAdsFailure.serialize(failure))
         response = SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[detail]))
         self.assertEqual(_engine._failed_indexes(response), {1: "Too low."})
@@ -233,7 +233,7 @@ if __name__ == "__main__":
 
 class RealEnumTests(unittest.TestCase):
     def test_googles_enums_read_as_their_names_not_numbers(self):
-        from google.ads.googleads.v24.enums.types.campaign_status import (
+        from google.ads.googleads.v26.enums.types.campaign_status import (
             CampaignStatusEnum,
         )
 
@@ -359,7 +359,7 @@ class CeilingTests(unittest.TestCase):
 
 class ReviewFixTests(unittest.TestCase):
     def test_a_recommendation_result_has_no_response_oneof_but_still_names_itself(self):
-        from google.ads.googleads.v24.services.types.recommendation_service import ApplyRecommendationResult
+        from google.ads.googleads.v26.services.types.recommendation_service import ApplyRecommendationResult
 
         result = ApplyRecommendationResult(resource_name="customers/1/recommendations/9")
         self.assertEqual(_engine._result_name(result), "customers/1/recommendations/9")
@@ -384,3 +384,275 @@ class ResourceNameTests(unittest.TestCase):
                          "customers/1/campaignCriteria/5~9")
         with self.assertRaisesRegex(ValueError, "resource name"):
             _area.resource_name("customers/1/campaignCriteria/5' OR 'x", "1", "campaignCriteria")
+
+
+class CreateCeilingTests(unittest.TestCase):
+    """A create has no current value, but its amounts still meet the safety ceilings (a typo of 25000 for 25.00)."""
+
+    def _prepare(self, item):
+        _engine._prepare([item], {}, "USD", allow_large_change=False)
+
+    def test_a_new_budget_over_the_ceiling_is_refused(self):
+        from google_ads_mcp.tools import _limits
+
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"amount_micros": _limits.max_amount_micros() + 1}, name="Summer budget", temp_id=True)
+        with self.assertRaises(ValueError) as ctx:
+            self._prepare(item)
+        self.assertIn("Summer budget", str(ctx.exception))
+        self.assertIn("ceiling", str(ctx.exception))
+
+    def test_a_new_keyword_bid_over_the_ceiling_is_refused(self):
+        from google_ads_mcp.tools import _limits
+
+        item = ItemChange(resource="ad_group_criterion", key=f"customers/{CID}/adGroupCriteria/1~-2", operation="CREATE",
+                          fields={"keyword.text": "shoes", "cpc_bid_micros": _limits.max_cpc_bid_micros() + 1},
+                          name="keyword 'shoes'")
+        with self.assertRaises(ValueError) as ctx:
+            self._prepare(item)
+        self.assertIn("keyword 'shoes'", str(ctx.exception))
+
+    def test_a_create_under_the_ceiling_passes(self):
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"amount_micros": 25_000_000}, name="Summer budget", temp_id=True)
+        self._prepare(item)
+
+
+def _google_refusal(*errors):
+    """A real GoogleAdsException carrying ``errors`` (each: message, operation index or None, error_code, details)."""
+    from google.ads.googleads.errors import GoogleAdsException
+    from google.ads.googleads.v26.errors.types.errors import ErrorLocation, GoogleAdsError, GoogleAdsFailure
+
+    built = []
+    for message, index, code, details in errors:
+        location = ErrorLocation(field_path_elements=[ErrorLocation.FieldPathElement(field_name="mutate_operations", index=index)]) if index is not None else None
+        kwargs = {"message": message}
+        if location is not None:
+            kwargs["location"] = location
+        if code is not None:
+            kwargs["error_code"] = code
+        if details is not None:
+            kwargs["details"] = details
+        built.append(GoogleAdsError(**kwargs))
+    return GoogleAdsException(None, None, GoogleAdsFailure(errors=built), "req-1")
+
+
+class RefusingAds(FakeAds):
+    """Refuses the preview (``on_validate``) or the send (``on_commit``) with a GoogleAdsException."""
+
+    def __init__(self, state, *, on_validate=None, on_commit=None):
+        super().__init__(state)
+        self.on_validate, self.on_commit = on_validate, on_commit
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only") and self.on_validate:
+            raise self.on_validate
+        if not request.get("validate_only") and self.on_commit:
+            raise self.on_commit
+        return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+
+
+def _creates(n=3):
+    return [ItemChange(resource="ad_group", key=f"customers/{CID}/adGroups/-{i + 1}", operation="CREATE",
+                       fields={"name": f"Group {i + 1}"}, name=f"ad group 'Group {i + 1}'", temp_id=True) for i in range(n)]
+
+
+class RefusalTests(unittest.TestCase):
+    def test_preview_refusal_names_the_item(self):
+        ads = RefusingAds({}, on_validate=_google_refusal(("Too long.", 2, None, None)))
+        out = _engine.run(_client(ads), CID, _creates(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        self.assertEqual(out["status"], "REFUSED")
+        self.assertEqual(out["refusals"][0]["index"], 2)
+        self.assertEqual(out["refusals"][0]["name"], "ad group 'Group 3'")
+        self.assertIn("Too long.", out["refusals"][0]["reason"])
+
+    def test_atomic_apply_refusal_names_the_cause_and_marks_the_rest(self):
+        items = _creates()
+        preview = _engine.run(_client(FakeAds({})), CID, items, validate_only=True, checksum=None, currency="USD", atomic=True)
+        ads = RefusingAds({}, on_commit=_google_refusal(("Duplicate name.", 1, None, None)))
+        out = _engine.run(_client(ads), CID, _creates(), validate_only=False, checksum=preview["checksum"], currency="USD", atomic=True)
+        by_name = {r["name"]: r for r in out["results"]}
+        self.assertEqual({r["outcome"] for r in out["results"]}, {"not_applied"})
+        self.assertIn("Duplicate name.", by_name["ad group 'Group 2'"]["reason"])
+        self.assertIn("another item in this launch was refused", by_name["ad group 'Group 1'"]["reason"])
+        self.assertIn("ad group 'Group 2'", by_name["ad group 'Group 1'"]["reason"])
+
+    def test_policy_finding_is_exemptible_with_its_key(self):
+        from google.ads.googleads.v26.common.types.policy import PolicyTopicEntry, PolicyViolationKey
+        from google.ads.googleads.v26.errors.types.errors import ErrorDetails, PolicyFindingDetails, PolicyViolationDetails
+
+        details = ErrorDetails(
+            policy_violation_details=PolicyViolationDetails(
+                external_policy_name="Trademarks", is_exemptible=True,
+                key=PolicyViolationKey(policy_name="TRADEMARKS", violating_text="Acme"),
+            ),
+            policy_finding_details=PolicyFindingDetails(policy_topic_entries=[PolicyTopicEntry(topic="TRADEMARKS")]),
+        )
+        ads = RefusingAds({}, on_validate=_google_refusal(("Policy finding.", 0, None, details)))
+        out = _engine.run(_client(ads), CID, _creates(1), validate_only=True, checksum=None, currency="USD", atomic=True)
+        policy = out["refusals"][0]["policy"]
+        self.assertEqual(policy["topic"], "TRADEMARKS")
+        self.assertTrue(policy["exemptible"])
+        self.assertEqual(policy["key"], {"policy_name": "TRADEMARKS", "violating_text": "Acme"})
+
+    def test_eu_declaration_block_has_the_fix_text(self):
+        from google.ads.googleads.v26.errors.types.errors import ErrorCode
+        from google.ads.googleads.v26.errors.types.mutate_error import MutateErrorEnum
+
+        code = ErrorCode(mutate_error=MutateErrorEnum.MutateError.EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED)
+        ads = RefusingAds({}, on_validate=_google_refusal(("Declare EU political ads.", None, code, None)))
+        out = _engine.run(_client(ads), CID, _creates(1), validate_only=True, checksum=None, currency="USD", atomic=True)
+        refusal = out["refusals"][0]
+        self.assertIsNone(refusal["index"])
+        self.assertEqual(refusal["item_key"], "")
+        self.assertIn("campaign.missing_eu_political_advertising_declaration", refusal["reason"])
+
+    def test_manage_tool_refused_preview_is_still_a_tool_error(self):
+        from google_ads_mcp.tools import _area
+
+        ads = RefusingAds({}, on_validate=_google_refusal(("Too long.", 0, None, None)))
+        with self.assertRaises(ValueError) as ctx:
+            _area.respond(_client(ads), {"validate_only": True}, CID, _creates(1))
+        self.assertIn("ad group 'Group 1'", str(ctx.exception))
+        self.assertIn("Too long.", str(ctx.exception))
+
+
+class CreatingAds(FakeAds):
+    """Creates as Google does: each create gets a real id and is readable afterwards (``stored`` overrides what Google
+    keeps for a field; ``unreadable`` makes every read after the send fail)."""
+
+    def __init__(self, state=None, *, stored=None, unreadable=False):
+        super().__init__(dict(state or {}))
+        self.stored, self.unreadable, self.sent = dict(stored or {}), unreadable, False
+        self.next_id = 100
+        self.queries: list[str] = []
+
+    def search(self, customer_id, query):
+        self.queries.append(query)
+        if self.unreadable and self.sent:
+            raise RuntimeError("read failed")
+        return super().search(customer_id, query)
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only"):
+            return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+        self.sent = True
+        responses = []
+        for op in request["mutate_operations"]:
+            (kind, body), = op.items()
+            resource = kind.removesuffix("_operation")
+            create = body["create"]
+            segment = {"campaign_budget": "campaignBudgets", "ad_group": "adGroups"}[resource]
+            rn = f"customers/{CID}/{segment}/{self.next_id}"
+            self.next_id += 1
+            values = {}
+
+            def flat(node, prefix=""):
+                for key, value in node.items():
+                    if key == "resource_name":
+                        continue
+                    if isinstance(value, dict):
+                        flat(value, f"{prefix}{key}.")
+                    else:
+                        values[f"{prefix}{key}"] = value
+
+            flat(create)
+            values.update(self.stored)
+            self.state[rn] = (resource, values)
+            responses.append(SimpleNamespace(resource_name=rn))
+        return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+
+class CreateReadBackTests(unittest.TestCase):
+    def _budget(self):
+        return ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"name": "Brand only", "amount_micros": 20_000_000}, name="budget 'Brand only'", temp_id=True)
+
+    def _apply(self, ads):
+        proposal = _engine.run(_client(ads), CID, [self._budget()], validate_only=True, checksum=None, currency="USD")
+        return _engine.run(_client(ads), CID, [self._budget()], validate_only=False, checksum=proposal["checksum"], currency="USD")
+
+    def test_created_item_is_read_back(self):
+        ads = CreatingAds()
+        out = self._apply(ads)
+        self.assertEqual(out["results"][0]["outcome"], "applied")
+        self.assertEqual(out["results"][0]["id"], "100")
+        self.assertTrue(any("campaignBudgets/100" in q and "amount_micros" in q for q in ads.queries),
+                        "the new budget was not read back")
+
+    def test_a_field_google_changed_is_not_applied(self):
+        out = self._apply(CreatingAds(stored={"amount_micros": 10_000_000}))
+        result = out["results"][0]
+        self.assertEqual(result["outcome"], "not_applied")
+        self.assertIn("Google created it with", result["reason"])
+        self.assertEqual(result["id"], "100")
+
+    def test_read_failure_after_create_is_unknown_not_applied(self):
+        result = self._apply(CreatingAds(unreadable=True))["results"][0]
+        self.assertEqual(result["outcome"], "unknown")
+        self.assertEqual(result["id"], "100")
+
+
+class OnNewTests(unittest.TestCase):
+    """An update on something Google makes with a create in the same request (a new campaign's conversion goals)."""
+
+    def _items(self):
+        campaign = ItemChange(resource="campaign", key=f"customers/{CID}/campaigns/-1", operation="CREATE",
+                              fields={"name": "Shoes"}, name="campaign 'Shoes'", temp_id=True)
+        goal = ItemChange(resource="campaign_conversion_goal", operation="UPDATE", on_new=True,
+                          key=f"customers/{CID}/campaignConversionGoals/-1~PURCHASE~WEBSITE", fields={"biddable": True},
+                          name="conversion goal PURCHASE")
+        return [campaign, goal]
+
+    def test_preview_does_not_look_for_it(self):
+        ads = CampaignCreatingAds()
+        out = _engine.run(_client(ads), CID, self._items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertFalse(any("campaignConversionGoals" in q for q in ads.queries))
+
+    def test_it_is_read_back_under_the_real_id(self):
+        ads = CampaignCreatingAds()
+        preview = _engine.run(_client(ads), CID, self._items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        out = _engine.run(_client(ads), CID, self._items(), validate_only=False, checksum=preview["checksum"], currency="USD", atomic=True)
+        goal = out["results"][1]
+        self.assertEqual(goal["outcome"], "applied", goal)
+        self.assertEqual(goal["item_key"], f"customers/{CID}/campaignConversionGoals/100~PURCHASE~WEBSITE")
+
+
+class CampaignCreatingAds(CreatingAds):
+    """Creates a campaign (id 100), and updates its conversion goal as Google does."""
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only"):
+            return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+        self.sent = True
+        responses = []
+        for op in request["mutate_operations"]:
+            (kind, body), = op.items()
+            if "create" in body:
+                rn = f"customers/{CID}/campaigns/100"
+                self.state[rn] = ("campaign", {"name": body["create"]["name"]})
+            else:
+                rn = body["update"]["resource_name"].replace("/-1~", "/100~")
+                self.state[rn] = ("campaign_conversion_goal", {"biddable": body["update"]["biddable"]})
+            responses.append(SimpleNamespace(resource_name=rn))
+        return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+
+class GaqlNameTests(unittest.TestCase):
+    """Reads use Google's query names: the library's ``type_`` is GAQL's ``type`` (a read with ``type_`` is refused,
+    and with it every read-back of a launch)."""
+
+    def test_read_current_selects_gaql_names(self):
+        ads = CreatingAds({"customers/1/adGroups/5": ("ad_group", {"type_": "SEARCH_STANDARD", "name": "G"})})
+        ads.search = lambda customer_id, query: (ads.queries.append(query), [])[1]
+        item = ItemChange(resource="ad_group", key="customers/1/adGroups/5", operation="UPDATE",
+                          fields={"type_": "SEARCH_STANDARD", "device.type_": "MOBILE"})
+        _engine.read_current(_client(ads), CID, [item])
+        self.assertTrue(ads.queries)
+        self.assertNotIn("type_", ads.queries[0])
+        self.assertIn("ad_group.type", ads.queries[0])
+        self.assertIn("ad_group.device.type", ads.queries[0])

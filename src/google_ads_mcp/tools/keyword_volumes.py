@@ -21,7 +21,8 @@ TOOL = Tool(
         "Google Keyword Planner: search volume for exact `keywords` (up to 10,000) on one account: average "
         "monthly searches, monthly trend, competition and the top-of-page bid range in the account's currency, "
         "with the close variants Google counts together. `locations` are Google location ids (find_locations); "
-        "`language` is a name or code. Default network Google search only, last 12 months. `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only."
+        "`language` is a name or code. Default network Google search only, last 12 months. `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only. Measure a whole list in one call rather than one call per keyword."
+        " Settle the country and language first: find_locations for place names; when the person named neither and the account's campaigns serve one country, use it and say so. Show one settings line (locations, language, network, months, from the answer's `settings`) with every answer. Include search partners only when asked, and say the numbers then differ from Google search alone. avg_monthly_searches is a rounded average; the bid range is what advertisers paid for the top of the page, not a price; competition means advertisers bidding, not ranking difficulty."
     ),
     inputSchema={
         "type": "object",

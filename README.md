@@ -24,7 +24,7 @@ exposes tools via the MCP protocol.
 | `GOOGLE_ADS_CLIENT_SECRET` | OAuth2 client secret. |
 | `GOOGLE_ADS_REFRESH_TOKEN` | OAuth2 refresh token for the connected account. |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | Google Ads API developer token. |
-| `GOOGLE_ADS_API_VERSION` | Google Ads API version every call uses, e.g. `v24`. Required. |
+| `GOOGLE_ADS_API_VERSION` | Google Ads API version every call uses, e.g. `v26`. Required. |
 | `GOOGLE_ADS_ACCOUNTS` | Optional JSON object: customer id → `{login_customer_id, name, currency_code}`. When set, each call's `customer_id` must be one of these (others are refused), its manager id comes from here, and `list_accessible_customers` returns these accounts. |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Optional MCC customer ID, used only when `GOOGLE_ADS_ACCOUNTS` is not set. Only honored when numeric. |
 
@@ -51,6 +51,7 @@ exposes tools via the MCP protocol.
 | `manage_asset_groups` | Performance Max asset group status; link/unlink assets. |
 | `manage_product_groups` | Shopping product group bids. |
 | `manage_assets` | Sitelinks, callouts, structured snippets: create and link (atomic), unlink. |
+| `create_campaign_structure` | Launch a Search campaign (budget, settings, targeting, assets, ad groups, keywords, ads) or add ad groups to one, in one all-or-nothing request; guided by the launch steps (`NEEDS_ANSWERS`), previewed by Google, created paused, read back. |
 | `manage_experiments` | End or promote an experiment (runs in the background at Google). |
 | `manage_labels`, `manage_label_associations` | Labels and label links, with Google's own inputs. |
 

@@ -30,7 +30,8 @@ TOOL = Tool(
         "DEVICE (device MOBILE/DESKTOP/TABLET/CONNECTED_TV; SET_ADJUSTMENT only, 0 excludes the device), AUDIENCE "
         "(audience_id = a user list id, added in observation), LANGUAGE (language name or code), BRAND_LIST "
         "(brand_list_id: excludes those brands). action ADD, REMOVE (criterion_id) or SET_ADJUSTMENT (criterion_id, or "
-        "device). bid_adjustment is a multiplier 0.1-10 (1.2 = +20%)." + _area.PREVIEW_NOTE
+        "device). bid_adjustment is a multiplier 0.1-10 (1.2 = +20%)."
+        " A campaign without an EU political ads declaration takes no location change: ask the person whether it has EU political ads, set eu_political_ads (manage_campaigns), then add the location." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",
