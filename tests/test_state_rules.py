@@ -132,8 +132,8 @@ class RecommendedBudgetTests(unittest.TestCase):
 
 class GoogleRefusalsNameTheFixTests(unittest.TestCase):
     def test_a_refusal_google_explains_gets_the_next_step(self):
-        from google.ads.googleads.v24.errors.types.criterion_error import CriterionErrorEnum
-        from google.ads.googleads.v24.errors.types.errors import ErrorCode, GoogleAdsError, GoogleAdsFailure
+        from google.ads.googleads.v26.errors.types.criterion_error import CriterionErrorEnum
+        from google.ads.googleads.v26.errors.types.errors import ErrorCode, GoogleAdsError, GoogleAdsFailure
 
         error = GoogleAdsError(
             message="This operation is only allowed after you confirm if this campaign has European Union political ads.",

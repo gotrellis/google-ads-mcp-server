@@ -17,7 +17,7 @@ _BASE_ENV = {
     "GOOGLE_ADS_CLIENT_SECRET": "client-secret-xyz",
     "GOOGLE_ADS_REFRESH_TOKEN": "rt-xyz",
     "GOOGLE_ADS_DEVELOPER_TOKEN": "dev-token-abc",
-    "GOOGLE_ADS_API_VERSION": "v24",
+    "GOOGLE_ADS_API_VERSION": "v26",
 }
 _MAP = {
     "6584437513": {"login_customer_id": "5665266647", "name": "Abani Rugs", "currency_code": "USD"},

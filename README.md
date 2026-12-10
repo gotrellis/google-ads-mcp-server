@@ -24,7 +24,7 @@ exposes tools via the MCP protocol.
 | `GOOGLE_ADS_CLIENT_SECRET` | OAuth2 client secret. |
 | `GOOGLE_ADS_REFRESH_TOKEN` | OAuth2 refresh token for the connected account. |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | Google Ads API developer token. |
-| `GOOGLE_ADS_API_VERSION` | Google Ads API version every call uses, e.g. `v24`. Required. |
+| `GOOGLE_ADS_API_VERSION` | Google Ads API version every call uses, e.g. `v26`. Required. |
 | `GOOGLE_ADS_ACCOUNTS` | Optional JSON object: customer id → `{login_customer_id, name, currency_code}`. When set, each call's `customer_id` must be one of these (others are refused), its manager id comes from here, and `list_accessible_customers` returns these accounts. |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Optional MCC customer ID, used only when `GOOGLE_ADS_ACCOUNTS` is not set. Only honored when numeric. |
 

@@ -15,7 +15,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 
 #: Google's refusals that have a known next step, by error code name. Google's own message says what is wrong; this
-#: says what to do, so Q can offer the fix instead of only the refusal. Sources: the v24 error enums and the API guides
+#: says what to do, so Q can offer the fix instead of only the refusal. Sources: the v26 error enums and the API guides
 #: (see the design doc's "Changes that depend on the current state").
 FIXES = {
     "MISSING_EU_POLITICAL_ADVERTISING_SELF_DECLARATION": "Set the campaign's EU political ads declaration first "

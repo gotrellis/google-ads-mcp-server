@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import enum
 import hashlib
+import importlib
 import math
 import json
 from collections.abc import Callable
@@ -335,11 +336,13 @@ def _failed_indexes(response: Any) -> dict[int, str]:
     details = getattr(status, "details", None) if status else None
     if not details:
         return {}
-    from google.ads.googleads.v24.errors.types.errors import GoogleAdsFailure
-
     out: dict[int, str] = {}
     for detail in details:
-        failure = GoogleAdsFailure.deserialize(detail.value)
+        # Each detail names its own API version (…/google.ads.googleads.v26.errors.GoogleAdsFailure),
+        # so decoding follows whatever version the call used.
+        package = detail.type_url.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        failure_type = importlib.import_module(f"{package}.types.errors").GoogleAdsFailure
+        failure = failure_type.deserialize(detail.value)
         for error in failure.errors:
             elements = list(error.location.field_path_elements)
             index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)

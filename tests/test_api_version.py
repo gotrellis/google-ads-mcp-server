@@ -22,9 +22,9 @@ _ENV = {
 class ApiVersionTests(unittest.TestCase):
     @mock.patch("google_ads_mcp.client.GoogleAdsClient.load_from_dict")
     def test_client_uses_env_version(self, load_from_dict):
-        with mock.patch.dict("os.environ", {**_ENV, "GOOGLE_ADS_API_VERSION": "v24"}, clear=True):
+        with mock.patch.dict("os.environ", {**_ENV, "GOOGLE_ADS_API_VERSION": "v26"}, clear=True):
             build_client(load_config())
-        self.assertEqual(load_from_dict.call_args.kwargs["version"], "v24")
+        self.assertEqual(load_from_dict.call_args.kwargs["version"], "v26")
 
     def test_missing_version_is_a_config_error(self):
         with mock.patch.dict("os.environ", _ENV, clear=True):

@@ -203,7 +203,7 @@ class CommitTests(unittest.TestCase):
 
 class FailedIndexesTests(unittest.TestCase):
     def test_reads_googles_partial_failure_details(self):
-        from google.ads.googleads.v24.errors.types.errors import (
+        from google.ads.googleads.v26.errors.types.errors import (
             ErrorLocation,
             GoogleAdsError,
             GoogleAdsFailure,
@@ -218,7 +218,7 @@ class FailedIndexesTests(unittest.TestCase):
                 )
             ]
         )
-        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v24.errors.GoogleAdsFailure",
+        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
                        value=GoogleAdsFailure.serialize(failure))
         response = SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[detail]))
         self.assertEqual(_engine._failed_indexes(response), {1: "Too low."})
@@ -233,7 +233,7 @@ if __name__ == "__main__":
 
 class RealEnumTests(unittest.TestCase):
     def test_googles_enums_read_as_their_names_not_numbers(self):
-        from google.ads.googleads.v24.enums.types.campaign_status import (
+        from google.ads.googleads.v26.enums.types.campaign_status import (
             CampaignStatusEnum,
         )
 
@@ -359,7 +359,7 @@ class CeilingTests(unittest.TestCase):
 
 class ReviewFixTests(unittest.TestCase):
     def test_a_recommendation_result_has_no_response_oneof_but_still_names_itself(self):
-        from google.ads.googleads.v24.services.types.recommendation_service import ApplyRecommendationResult
+        from google.ads.googleads.v26.services.types.recommendation_service import ApplyRecommendationResult
 
         result = ApplyRecommendationResult(resource_name="customers/1/recommendations/9")
         self.assertEqual(_engine._result_name(result), "customers/1/recommendations/9")
