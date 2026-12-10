@@ -211,4 +211,9 @@ def respond(
         allow_large_change=bool(arguments.get("allow_large_change")),
         atomic=atomic,
     )
+    if answer.get("status") == "REFUSED":
+        # A refused preview stays a tool error here: Qore raises no approval card for an error.
+        raise ValueError("Google refused this change: " + "; ".join(
+            f"{r['name']}: {r['reason']}" if r["name"] else r["reason"] for r in answer["refusals"]
+        ))
     return [TextContent(type="text", text=json.dumps({**answer, **(extra or {})}))]

@@ -358,6 +358,75 @@ def _failed_indexes(response: Any) -> dict[int, str]:
     return out
 
 
+def _operation_index(error: Any) -> int | None:
+    location = getattr(error, "location", None)
+    elements = list(getattr(location, "field_path_elements", None) or [])
+    index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)
+    return int(index) if index is not None else None
+
+
+def _has(message: Any, name: str) -> bool:
+    try:
+        return type(message).pb(message).HasField(name)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def _policy(error: Any) -> dict[str, Any] | None:
+    """Google's policy finding on one error: its topic, whether it can be exempted, and the key an exemption names."""
+    details = getattr(error, "details", None)
+    if details is None or not (_has(details, "policy_violation_details") or _has(details, "policy_finding_details")):
+        return None
+    violation = details.policy_violation_details
+    entries = list(details.policy_finding_details.policy_topic_entries)
+    topic = entries[0].topic if entries else (violation.key.policy_name or violation.external_policy_name)
+    return {
+        "topic": topic,
+        "exemptible": bool(violation.is_exemptible),
+        "key": {"policy_name": violation.key.policy_name, "violating_text": violation.key.violating_text},
+    }
+
+
+def refusals_of(exc: GoogleAdsException, items: list[ItemChange]) -> list[dict[str, Any]]:
+    """One line per error in Google's refusal, tied to the item (operation index) it is about when Google says."""
+    out = []
+    for error in getattr(getattr(exc, "failure", None), "errors", []) or []:
+        index = _operation_index(error)
+        item = items[index] if index is not None and index < len(items) else None
+        out.append({
+            "index": index if item is not None else None,
+            "item_key": item.key if item is not None else "",
+            "name": (item.name or item.key) if item is not None else "",
+            "reason": explain(error),
+            "policy": _policy(error),
+        })
+    if not out:
+        out.append({"index": None, "item_key": "", "name": "", "reason": google_ads_error_message(exc), "policy": None})
+    return out
+
+
+def _google_refusal(exc: BaseException) -> GoogleAdsException | None:
+    """The GoogleAdsException behind ``exc`` (``_planning.with_retry`` re-raises it as a plain sentence), else None."""
+    while exc is not None:
+        if isinstance(exc, GoogleAdsException):
+            return exc
+        exc = exc.__cause__
+    return None
+
+
+def _refused_send(exc: GoogleAdsException, items: list[ItemChange], atomic: bool) -> dict[int, str]:
+    """Item index -> why it was not applied, when Google refused the whole request. An item Google named gets its own
+    reason; in an all-or-nothing request every other item was refused because of those, and says so."""
+    refusals = refusals_of(exc, items)
+    named = {r["index"]: r["reason"] for r in refusals if r["index"] is not None}
+    if not named or not atomic:
+        message = "; ".join(f"{r['name']}: {r['reason']}" if r["name"] else r["reason"] for r in refusals)
+        return dict.fromkeys(range(len(items)), message)
+    causes = ", ".join(items[i].name or items[i].key for i in sorted(named))
+    other = f"not created: another item in this launch was refused (see {causes})."
+    return {i: named.get(i, other) for i in range(len(items))}
+
+
 def _result_name(result: Any) -> str:
     try:
         pb = type(result).pb(result)
@@ -433,11 +502,22 @@ def run(
             if note:
                 item.warnings.append(note)
         if send is None:
-            _planning.with_retry(
-                lambda: service.mutate(
-                    request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
+            try:
+                _planning.with_retry(
+                    lambda: service.mutate(
+                        request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
+                    )
                 )
-            )
+            except RuntimeError as exc:
+                refused = _google_refusal(exc)
+                if refused is None:
+                    raise
+                return {
+                    "status": "REFUSED",
+                    "customer_id": customer_id,
+                    "refusals": refusals_of(refused, items),
+                    "message": "Google refused this preview; nothing was changed. Fix the items named and preview again.",
+                }
         return {
             "status": "PROPOSED",
             "validate_only": True,
@@ -479,8 +559,7 @@ def run(
             failed = _failed_indexes(response)
             results = list(response.mutate_operation_responses)
     except GoogleAdsException as exc:
-        message = google_ads_error_message(exc)
-        failed = dict.fromkeys(range(len(items)), message)
+        failed = _refused_send(exc, items, atomic)
     except Exception as exc:  # transport: the change may or may not have reached Google
         lost = f"{type(exc).__name__}: {exc}"[:200]
 

@@ -416,3 +416,103 @@ class CreateCeilingTests(unittest.TestCase):
         item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
                           fields={"amount_micros": 25_000_000}, name="Summer budget", temp_id=True)
         self._prepare(item)
+
+
+def _google_refusal(*errors):
+    """A real GoogleAdsException carrying ``errors`` (each: message, operation index or None, error_code, details)."""
+    from google.ads.googleads.errors import GoogleAdsException
+    from google.ads.googleads.v26.errors.types.errors import ErrorLocation, GoogleAdsError, GoogleAdsFailure
+
+    built = []
+    for message, index, code, details in errors:
+        location = ErrorLocation(field_path_elements=[ErrorLocation.FieldPathElement(field_name="mutate_operations", index=index)]) if index is not None else None
+        kwargs = {"message": message}
+        if location is not None:
+            kwargs["location"] = location
+        if code is not None:
+            kwargs["error_code"] = code
+        if details is not None:
+            kwargs["details"] = details
+        built.append(GoogleAdsError(**kwargs))
+    return GoogleAdsException(None, None, GoogleAdsFailure(errors=built), "req-1")
+
+
+class RefusingAds(FakeAds):
+    """Refuses the preview (``on_validate``) or the send (``on_commit``) with a GoogleAdsException."""
+
+    def __init__(self, state, *, on_validate=None, on_commit=None):
+        super().__init__(state)
+        self.on_validate, self.on_commit = on_validate, on_commit
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only") and self.on_validate:
+            raise self.on_validate
+        if not request.get("validate_only") and self.on_commit:
+            raise self.on_commit
+        return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+
+
+def _creates(n=3):
+    return [ItemChange(resource="ad_group", key=f"customers/{CID}/adGroups/-{i + 1}", operation="CREATE",
+                       fields={"name": f"Group {i + 1}"}, name=f"ad group 'Group {i + 1}'", temp_id=True) for i in range(n)]
+
+
+class RefusalTests(unittest.TestCase):
+    def test_preview_refusal_names_the_item(self):
+        ads = RefusingAds({}, on_validate=_google_refusal(("Too long.", 2, None, None)))
+        out = _engine.run(_client(ads), CID, _creates(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        self.assertEqual(out["status"], "REFUSED")
+        self.assertEqual(out["refusals"][0]["index"], 2)
+        self.assertEqual(out["refusals"][0]["name"], "ad group 'Group 3'")
+        self.assertIn("Too long.", out["refusals"][0]["reason"])
+
+    def test_atomic_apply_refusal_names_the_cause_and_marks_the_rest(self):
+        items = _creates()
+        preview = _engine.run(_client(FakeAds({})), CID, items, validate_only=True, checksum=None, currency="USD", atomic=True)
+        ads = RefusingAds({}, on_commit=_google_refusal(("Duplicate name.", 1, None, None)))
+        out = _engine.run(_client(ads), CID, _creates(), validate_only=False, checksum=preview["checksum"], currency="USD", atomic=True)
+        by_name = {r["name"]: r for r in out["results"]}
+        self.assertEqual({r["outcome"] for r in out["results"]}, {"not_applied"})
+        self.assertIn("Duplicate name.", by_name["ad group 'Group 2'"]["reason"])
+        self.assertIn("another item in this launch was refused", by_name["ad group 'Group 1'"]["reason"])
+        self.assertIn("ad group 'Group 2'", by_name["ad group 'Group 1'"]["reason"])
+
+    def test_policy_finding_is_exemptible_with_its_key(self):
+        from google.ads.googleads.v26.common.types.policy import PolicyTopicEntry, PolicyViolationKey
+        from google.ads.googleads.v26.errors.types.errors import ErrorDetails, PolicyFindingDetails, PolicyViolationDetails
+
+        details = ErrorDetails(
+            policy_violation_details=PolicyViolationDetails(
+                external_policy_name="Trademarks", is_exemptible=True,
+                key=PolicyViolationKey(policy_name="TRADEMARKS", violating_text="Acme"),
+            ),
+            policy_finding_details=PolicyFindingDetails(policy_topic_entries=[PolicyTopicEntry(topic="TRADEMARKS")]),
+        )
+        ads = RefusingAds({}, on_validate=_google_refusal(("Policy finding.", 0, None, details)))
+        out = _engine.run(_client(ads), CID, _creates(1), validate_only=True, checksum=None, currency="USD", atomic=True)
+        policy = out["refusals"][0]["policy"]
+        self.assertEqual(policy["topic"], "TRADEMARKS")
+        self.assertTrue(policy["exemptible"])
+        self.assertEqual(policy["key"], {"policy_name": "TRADEMARKS", "violating_text": "Acme"})
+
+    def test_eu_declaration_block_has_the_fix_text(self):
+        from google.ads.googleads.v26.errors.types.errors import ErrorCode
+        from google.ads.googleads.v26.errors.types.mutate_error import MutateErrorEnum
+
+        code = ErrorCode(mutate_error=MutateErrorEnum.MutateError.EU_POLITICAL_ADVERTISING_DECLARATION_REQUIRED)
+        ads = RefusingAds({}, on_validate=_google_refusal(("Declare EU political ads.", None, code, None)))
+        out = _engine.run(_client(ads), CID, _creates(1), validate_only=True, checksum=None, currency="USD", atomic=True)
+        refusal = out["refusals"][0]
+        self.assertIsNone(refusal["index"])
+        self.assertEqual(refusal["item_key"], "")
+        self.assertIn("campaign.missing_eu_political_advertising_declaration", refusal["reason"])
+
+    def test_manage_tool_refused_preview_is_still_a_tool_error(self):
+        from google_ads_mcp.tools import _area
+
+        ads = RefusingAds({}, on_validate=_google_refusal(("Too long.", 0, None, None)))
+        with self.assertRaises(ValueError) as ctx:
+            _area.respond(_client(ads), {"validate_only": True}, CID, _creates(1))
+        self.assertIn("ad group 'Group 1'", str(ctx.exception))
+        self.assertIn("Too long.", str(ctx.exception))
