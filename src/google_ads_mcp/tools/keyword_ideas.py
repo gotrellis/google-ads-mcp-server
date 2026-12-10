@@ -31,7 +31,7 @@ TOOL = Tool(
         "search only, last 12 months, 50 ideas (`limit` up to 1000). `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only. Allows about one call per second per account: put up to 20 seeds in one call rather than one call per keyword."
         " Settle the country and language first: find_locations for place names; when the person named neither and the account's campaigns serve one country, use it and say so. Show one settings line (locations, language, network, months, from the answer's `settings`) with every answer. Include search partners only when asked, and say the numbers then differ from Google search alone. Set brand terms apart (the account's own brand and other companies' brands), judged from the "
         "keyword text: `concepts` labels help group ideas but are sparse. Never recommend bidding on another company's "
-        "brand unless asked."
+        "brand unless asked. avg_monthly_searches is a rounded average; the bid range is what advertisers paid for the top of the page, not a price; competition means advertisers bidding, not ranking difficulty."
     ),
     inputSchema={
         "type": "object",

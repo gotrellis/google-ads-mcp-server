@@ -13,7 +13,7 @@ from google_ads_mcp.instructions import INSTRUCTIONS
 TOOLS = ("search", "check_fields", "list_accessible_customers", "keyword_ideas", "keyword_volumes", "find_locations",
          "create_campaign_structure")
 FACTS = ("_micros", "1,000,000", "ACOS", "manager account", "search_term_view", "search_impression_share",
-         "quality_score", "all_conversions", "close variants", "Manual CPC", "primary_status", "currency")
+         "quality_score", "all_conversions", "close variants", "Manual CPC", "primary_status", "NOT_ELIGIBLE", "currency")
 
 
 class InstructionsTests(unittest.TestCase):

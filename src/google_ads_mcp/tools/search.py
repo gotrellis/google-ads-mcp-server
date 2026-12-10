@@ -41,7 +41,8 @@ TOOL = Tool(
         "in conditions (DURING LAST_7_DAYS, LAST_14_DAYS, LAST_30_DAYS, THIS_MONTH, LAST_MONTH, YESTERDAY, or BETWEEN "
         "two dates); data runs about three hours behind, so end comparison windows yesterday; daily data goes back "
         "37 months. `segments.keyword.*` in fields silently drops Performance Max and Shopping rows. Before using fields "
-        "not yet used on a resource, call check_fields."
+        "not yet used on a resource, call check_fields. Add a date window to any metrics query (a segments.date "
+        "condition), so the numbers cover a known period."
     ),
     inputSchema={
         "type": "object",

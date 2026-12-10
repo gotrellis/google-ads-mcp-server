@@ -19,7 +19,8 @@ TOOL = Tool(
     description=(
         "Google location ids for place `names` (1-10, e.g. 'United States', 'Toronto'), for keyword_ideas and "
         "keyword_volumes. Returns each match's id, full name, type (Country, State, City...) and country. "
-        "Optional `country_code` (e.g. US) narrows the matches. Needs no customer_id. Read-only."
+        "Optional `country_code` (e.g. US) narrows the matches. Needs no customer_id. Read-only. Pick the match whose "
+        "type and country fit what the person meant."
     ),
     inputSchema={
         "type": "object",

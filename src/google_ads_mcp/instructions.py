@@ -38,6 +38,7 @@ Changes
 - Read the item's state before choosing a change. Amounts are absolute, in the account's currency: work out a \
 percentage from the current value.
 - Bids and most bid adjustments do nothing under automated bidding (the preview warns): say so and offer Manual CPC.
-- Answers carry `state`: `status`, `primary_status` and `primary_status_reasons` for each item and the ad group or \
+- Answers carry `state`: `status`, `primary_status` (ELIGIBLE, PAUSED, NOT_ELIGIBLE, LIMITED...) and \
+`primary_status_reasons` for each item and the ad group or \
 campaign it sits in. When an item is not serving because its parent is paused, say so and offer to enable the parent.
 """

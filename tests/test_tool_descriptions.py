@@ -34,6 +34,13 @@ MOVED = [
     ("manage_budgets", "between daily and total"),
     ("manage_campaigns", "start date"),
     ("manage_campaigns", "portfolio"),
+    ("search", "date window to any metrics query"),
+    ("keyword_ideas", "rounded average"),
+    ("keyword_ideas", "not a price"),
+    ("keyword_ideas", "not ranking difficulty"),
+    ("keyword_volumes", "rounded average"),
+    ("find_locations", "type and country fit"),
+    ("manage_budgets", "ask whether they mean all of them"),
 ]
 
 
