@@ -516,3 +516,80 @@ class RefusalTests(unittest.TestCase):
             _area.respond(_client(ads), {"validate_only": True}, CID, _creates(1))
         self.assertIn("ad group 'Group 1'", str(ctx.exception))
         self.assertIn("Too long.", str(ctx.exception))
+
+
+class CreatingAds(FakeAds):
+    """Creates as Google does: each create gets a real id and is readable afterwards (``stored`` overrides what Google
+    keeps for a field; ``unreadable`` makes every read after the send fail)."""
+
+    def __init__(self, state=None, *, stored=None, unreadable=False):
+        super().__init__(dict(state or {}))
+        self.stored, self.unreadable, self.sent = dict(stored or {}), unreadable, False
+        self.next_id = 100
+        self.queries: list[str] = []
+
+    def search(self, customer_id, query):
+        self.queries.append(query)
+        if self.unreadable and self.sent:
+            raise RuntimeError("read failed")
+        return super().search(customer_id, query)
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only"):
+            return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+        self.sent = True
+        responses = []
+        for op in request["mutate_operations"]:
+            (kind, body), = op.items()
+            resource = kind.removesuffix("_operation")
+            create = body["create"]
+            segment = {"campaign_budget": "campaignBudgets", "ad_group": "adGroups"}[resource]
+            rn = f"customers/{CID}/{segment}/{self.next_id}"
+            self.next_id += 1
+            values = {}
+
+            def flat(node, prefix=""):
+                for key, value in node.items():
+                    if key == "resource_name":
+                        continue
+                    if isinstance(value, dict):
+                        flat(value, f"{prefix}{key}.")
+                    else:
+                        values[f"{prefix}{key}"] = value
+
+            flat(create)
+            values.update(self.stored)
+            self.state[rn] = (resource, values)
+            responses.append(SimpleNamespace(resource_name=rn))
+        return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+
+class CreateReadBackTests(unittest.TestCase):
+    def _budget(self):
+        return ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"name": "Brand only", "amount_micros": 20_000_000}, name="budget 'Brand only'", temp_id=True)
+
+    def _apply(self, ads):
+        proposal = _engine.run(_client(ads), CID, [self._budget()], validate_only=True, checksum=None, currency="USD")
+        return _engine.run(_client(ads), CID, [self._budget()], validate_only=False, checksum=proposal["checksum"], currency="USD")
+
+    def test_created_item_is_read_back(self):
+        ads = CreatingAds()
+        out = self._apply(ads)
+        self.assertEqual(out["results"][0]["outcome"], "applied")
+        self.assertEqual(out["results"][0]["id"], "100")
+        self.assertTrue(any(f"campaignBudgets/100" in q and "amount_micros" in q for q in ads.queries),
+                        "the new budget was not read back")
+
+    def test_a_field_google_changed_is_not_applied(self):
+        out = self._apply(CreatingAds(stored={"amount_micros": 10_000_000}))
+        result = out["results"][0]
+        self.assertEqual(result["outcome"], "not_applied")
+        self.assertIn("Google created it with", result["reason"])
+        self.assertEqual(result["id"], "100")
+
+    def test_read_failure_after_create_is_unknown_not_applied(self):
+        result = self._apply(CreatingAds(unreadable=True))["results"][0]
+        self.assertEqual(result["outcome"], "unknown")
+        self.assertEqual(result["id"], "100")

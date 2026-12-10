@@ -63,6 +63,8 @@ class ItemChange:
     tolerance: dict[str, float] = field(default_factory=dict)
     #: Field path -> what people call it ("search partners"); defaults to the path in words.
     labels: dict[str, str] = field(default_factory=dict)
+    #: Paths a create sends but Google never returns (``image_asset.data``): not compared on the read-back.
+    write_only: list[str] = field(default_factory=list)
 
 
 def _plain(value: Any) -> Any:
@@ -444,14 +446,60 @@ def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     return str(asked) == str(read)
 
 
-def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str) -> dict:
+def _made(items: list[ItemChange], failed: dict, results: list) -> dict[int, str]:
+    """Item index -> the resource name Google gave each create it did not refuse."""
+    out = {}
+    for i, item in enumerate(items):
+        if item.operation == "CREATE" and i not in failed and i < len(results):
+            made = _result_name(results[i])
+            if made:
+                out[i] = made
+    return out
+
+
+def _swap(value: Any, real: dict[str, str]) -> Any:
+    """A value as Google stores it: temporary resource names (``.../-1``) replaced by the real ones."""
+    if isinstance(value, str):
+        return real.get(value, value)
+    if isinstance(value, list):
+        return [_swap(v, real) for v in value]
+    return value
+
+
+def _read_back_probes(items: list[ItemChange], made: dict[int, str]) -> dict[int, ItemChange]:
+    """One read per created item: the fields it asked for (in Google's terms), under its real name."""
+    real = {items[i].key: name for i, name in made.items() if items[i].temp_id}
+    return {
+        i: ItemChange(resource=items[i].resource, key=name, operation="UPDATE", tolerance=items[i].tolerance,
+                      fields={p: _swap(v, real) for p, v in items[i].fields.items() if p not in items[i].write_only})
+        for i, name in made.items()
+    }
+
+
+def _settle_create(base: dict, made: str, probe: ItemChange | None, created_now: dict | None, currency: str) -> dict:
+    out = {**base, "item_key": made, "id": made.rsplit("/", 1)[-1].rsplit("~", 1)[-1]}
+    now = created_now.get(made) if created_now is not None else None
+    if probe is None or now is None:
+        return {**out, "outcome": "unknown",
+                "reason": "Google created it, but it could not be read back; check it in Google Ads before adding it again."}
+    kept = {p: v for p, v in probe.fields.items() if not _same(v, now.get(p), probe.tolerance.get(p, 0.0))}
+    if not kept:
+        return {**out, "outcome": "applied"}
+    shown = "; ".join(
+        f"{_field_label(p)} = {_readable(p, now.get(p), currency)}, not {_readable(p, v, currency)}" for p, v in kept.items()
+    )
+    return {**out, "outcome": "not_applied", "reason": f"Google created it with {shown}."}
+
+
+def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str,
+            made: dict[int, str] | None = None, probes: dict[int, ItemChange] | None = None,
+            created_now: dict | None = None) -> dict:
     base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation}
     if index in failed:
         return {**base, "outcome": "not_applied", "reason": failed[index]}
     if item.operation == "CREATE":
-        made = _result_name(results[index]) if index < len(results) else ""
-        if made:
-            return {**base, "outcome": "applied", "item_key": made, "id": made.rsplit("/", 1)[-1].rsplit("~", 1)[-1]}
+        if made and index in made:
+            return _settle_create(base, made[index], (probes or {}).get(index), created_now, currency)
         return {**base, "outcome": "unknown", "reason": f"No answer from Google ({lost}); check before adding again."}
     if after is None:
         return {**base, "outcome": "unknown", "reason": f"Could not read the item back ({lost or 'read failed'})."}
@@ -567,7 +615,14 @@ def run(
         after = read_current(client, customer_id, items)
     except Exception:
         after = None
-    settled = [_settle(item, i, failed, results, after, lost, currency) for i, item in enumerate(items)]
+    made = _made(items, failed, results)
+    probes = _read_back_probes(items, made)
+    try:
+        created_now = read_current(client, customer_id, list(probes.values())) if probes else {}
+    except Exception:
+        created_now = None
+    settled = [_settle(item, i, failed, results, after, lost, currency, made, probes, created_now)
+               for i, item in enumerate(items)]
     outcomes = {s["outcome"] for s in settled}
     status = (
         "UNKNOWN" if "unknown" in outcomes
