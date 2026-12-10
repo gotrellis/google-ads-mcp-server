@@ -1,0 +1,122 @@
+"""What images and videos share across the asset tools: an image's size from its header, the Google field type its
+shape takes at a place, and a YouTube id from a link. Not a tool."""
+
+from __future__ import annotations
+
+import re
+import struct
+from urllib.parse import parse_qs, urlsplit
+
+#: How far an image's width/height may be from a shape's ratio and still count as that shape.
+RATIO_TOLERANCE = 0.02
+
+#: (place, kind) -> [(ratio, shape as people write it, Google field type, minimum width, minimum height)].
+SHAPES: dict[tuple[str, str], list[tuple[float, str, str, int, int]]] = {
+    ("SEARCH", "IMAGE"): [
+        (1.0, "1:1", "AD_IMAGE", 300, 300),
+        (1.91, "1.91:1", "AD_IMAGE", 600, 314),
+    ],
+    ("SEARCH", "LOGO"): [(1.0, "1:1", "BUSINESS_LOGO", 128, 128)],
+    ("ASSET_GROUP", "IMAGE"): [
+        (1.91, "1.91:1", "MARKETING_IMAGE", 600, 314),
+        (1.0, "1:1", "SQUARE_MARKETING_IMAGE", 300, 300),
+        (0.8, "4:5", "PORTRAIT_MARKETING_IMAGE", 480, 600),
+    ],
+    ("ASSET_GROUP", "LOGO"): [
+        (1.0, "1:1", "LOGO", 128, 128),
+        (4.0, "4:1", "LANDSCAPE_LOGO", 512, 128),
+    ],
+    ("PMAX_CAMPAIGN", "LOGO"): [
+        (1.0, "1:1", "LOGO", 128, 128),
+        (4.0, "4:1", "LANDSCAPE_LOGO", 512, 128),
+    ],
+}
+
+#: What a person calls each field type on a card.
+SHAPE_WORDS = {
+    "MARKETING_IMAGE": "landscape image",
+    "SQUARE_MARKETING_IMAGE": "square image",
+    "PORTRAIT_MARKETING_IMAGE": "portrait image",
+    "LOGO": "logo",
+    "LANDSCAPE_LOGO": "landscape logo",
+    "BUSINESS_LOGO": "logo",
+    "AD_IMAGE": "image",
+    "YOUTUBE_VIDEO": "video",
+}
+
+_YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
+_JPEG_FRAMES = {
+    0xC0,
+    0xC1,
+    0xC2,
+    0xC3,
+    0xC5,
+    0xC6,
+    0xC7,
+    0xC9,
+    0xCA,
+    0xCB,
+    0xCD,
+    0xCE,
+    0xCF,
+}
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a PNG or JPEG header; None for anything else or a header cut short."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":
+        return struct.unpack(">II", data[16:24])
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    at = 2
+    while at + 4 <= len(data):
+        if data[at] != 0xFF:
+            return None
+        marker = data[at + 1]
+        length = struct.unpack(">H", data[at + 2 : at + 4])[0]
+        if marker in _JPEG_FRAMES:
+            if at + 9 > len(data):
+                return None
+            height, width = struct.unpack(">HH", data[at + 5 : at + 9])
+            return width, height
+        at += 2 + length
+    return None
+
+
+def field_type_for(kind: str, place: str, width: int, height: int) -> str:
+    """Google's field type for an image of this size at this place; refuses a shape or size Google does not take."""
+    shapes = SHAPES.get((place, kind))
+    if not shapes:
+        raise ValueError(f"A {kind.lower()} cannot go there.")
+    ratio = width / height if height else 0
+    for target, shape, field_type, min_width, min_height in shapes:
+        if abs(ratio - target) <= target * RATIO_TOLERANCE:
+            if width < min_width or height < min_height:
+                raise ValueError(
+                    f"A {shape} {SHAPE_WORDS[field_type]} must be at least {min_width}×{min_height}; this one is "
+                    f"{width}×{height}."
+                )
+            return field_type
+    accepted = ", ".join(f"{shape} (at least {w}×{h})" for _, shape, _, w, h in shapes)
+    raise ValueError(f"This {kind.lower()} is {width}×{height}; Google takes {accepted} here.")
+
+
+def youtube_id(value: str) -> str:
+    """The 11-character video id from an id or a YouTube link (watch, youtu.be, shorts)."""
+    text = str(value or "").strip()
+    if _YOUTUBE_ID.fullmatch(text):
+        return text
+    parts = urlsplit(text)
+    host = (parts.hostname or "").lower()
+    candidate = ""
+    if host == "youtu.be":
+        candidate = parts.path.strip("/").split("/")[0]
+    elif host in _YOUTUBE_HOSTS:
+        if parts.path.startswith("/shorts/"):
+            candidate = parts.path.split("/")[2]
+        else:
+            candidate = (parse_qs(parts.query).get("v") or [""])[0]
+    if parts.scheme in ("http", "https") and _YOUTUBE_ID.fullmatch(candidate):
+        return candidate
+    raise ValueError(f"'{text[:80]}' is not a YouTube video link or id.")
