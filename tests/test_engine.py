@@ -593,3 +593,50 @@ class CreateReadBackTests(unittest.TestCase):
         result = self._apply(CreatingAds(unreadable=True))["results"][0]
         self.assertEqual(result["outcome"], "unknown")
         self.assertEqual(result["id"], "100")
+
+
+class OnNewTests(unittest.TestCase):
+    """An update on something Google makes with a create in the same request (a new campaign's conversion goals)."""
+
+    def _items(self):
+        campaign = ItemChange(resource="campaign", key=f"customers/{CID}/campaigns/-1", operation="CREATE",
+                              fields={"name": "Shoes"}, name="campaign 'Shoes'", temp_id=True)
+        goal = ItemChange(resource="campaign_conversion_goal", operation="UPDATE", on_new=True,
+                          key=f"customers/{CID}/campaignConversionGoals/-1~PURCHASE~WEBSITE", fields={"biddable": True},
+                          name="conversion goal PURCHASE")
+        return [campaign, goal]
+
+    def test_preview_does_not_look_for_it(self):
+        ads = CampaignCreatingAds()
+        out = _engine.run(_client(ads), CID, self._items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertFalse(any("campaignConversionGoals" in q for q in ads.queries))
+
+    def test_it_is_read_back_under_the_real_id(self):
+        ads = CampaignCreatingAds()
+        preview = _engine.run(_client(ads), CID, self._items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        out = _engine.run(_client(ads), CID, self._items(), validate_only=False, checksum=preview["checksum"], currency="USD", atomic=True)
+        goal = out["results"][1]
+        self.assertEqual(goal["outcome"], "applied", goal)
+        self.assertEqual(goal["item_key"], f"customers/{CID}/campaignConversionGoals/100~PURCHASE~WEBSITE")
+
+
+class CampaignCreatingAds(CreatingAds):
+    """Creates a campaign (id 100), and updates its conversion goal as Google does."""
+
+    def mutate(self, request):
+        self.requests.append(request)
+        if request.get("validate_only"):
+            return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+        self.sent = True
+        responses = []
+        for op in request["mutate_operations"]:
+            (kind, body), = op.items()
+            if "create" in body:
+                rn = f"customers/{CID}/campaigns/100"
+                self.state[rn] = ("campaign", {"name": body["create"]["name"]})
+            else:
+                rn = body["update"]["resource_name"].replace("/-1~", "/100~")
+                self.state[rn] = ("campaign_conversion_goal", {"biddable": body["update"]["biddable"]})
+            responses.append(SimpleNamespace(resource_name=rn))
+        return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)

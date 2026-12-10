@@ -123,12 +123,16 @@ def with_defaults(kind: str, answers: dict[str, Any]) -> dict[str, Any]:
     """The answers plus Google's default for every applicable question left unanswered or skipped. An answer to a
     question that no longer applies (a target CPA after switching to Maximize clicks) is dropped, so it is never sent."""
     known = {q.key for q in load(kind)}
-    live = {q.key: q for q in applicable(kind, answers)}
-    out = {k: v for k, v in answers.items() if k in live or k not in known}
-    for key, q in live.items():
-        if out.get(key) is None and q.default is not None:
-            out[key] = q.default
-    return out
+    out = dict(answers)
+    while True:  # a default can make another question apply (final URL expansion follows text customization)
+        live = {q.key: q for q in applicable(kind, out)}
+        before = dict(out)
+        out = {k: v for k, v in out.items() if k in live or k not in known}
+        for key, q in live.items():
+            if out.get(key) is None and q.default is not None:
+                out[key] = q.default
+        if out == before:
+            return out
 
 
 def as_dicts(questions: list[Question]) -> list[dict[str, Any]]:

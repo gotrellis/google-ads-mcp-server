@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import unittest
 
-from google_ads_mcp.launch import coverage, steps
+from google_ads_mcp.launch import coverage
 
 KINDS = ("search_campaign", "search_ad_group")
 

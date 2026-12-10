@@ -65,6 +65,9 @@ class ItemChange:
     labels: dict[str, str] = field(default_factory=dict)
     #: Paths a create sends but Google never returns (``image_asset.data``): not compared on the read-back.
     write_only: list[str] = field(default_factory=list)
+    #: An UPDATE on something Google makes along with a create in the same request (a new campaign's conversion goals,
+    #: named by the campaign's temporary id): nothing to read before the send, read back under its real name after.
+    on_new: bool = False
 
 
 def _plain(value: Any) -> Any:
@@ -175,7 +178,7 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
     """Current values of the fields each existing item's change touches, one query per resource type."""
     by_resource: dict[str, list[ItemChange]] = {}
     for item in items:
-        if item.operation != "CREATE":
+        if item.operation != "CREATE" and not item.on_new:
             by_resource.setdefault(item.resource, []).append(item)
     out: dict[str, dict[str, Any]] = {}
     service = client.get_service("GoogleAdsService")
@@ -264,7 +267,7 @@ def _check_ceilings(item: ItemChange, currency: str) -> None:
 
 def _prepare(items: list[ItemChange], current: dict[str, dict], currency: str, allow_large_change: bool) -> None:
     for item in items:
-        if item.operation == "CREATE":  # nothing to compare a new item with, but its amounts still meet the ceilings
+        if item.operation == "CREATE" or item.on_new:  # nothing to compare a new item with; ceilings still hold
             _check_ceilings(item, currency)
             continue
         now = current.get(item.key)
@@ -450,7 +453,7 @@ def _made(items: list[ItemChange], failed: dict, results: list) -> dict[int, str
     """Item index -> the resource name Google gave each create it did not refuse."""
     out = {}
     for i, item in enumerate(items):
-        if item.operation == "CREATE" and i not in failed and i < len(results):
+        if (item.operation == "CREATE" or item.on_new) and i not in failed and i < len(results):
             made = _result_name(results[i])
             if made:
                 out[i] = made
@@ -497,7 +500,7 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
     base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation}
     if index in failed:
         return {**base, "outcome": "not_applied", "reason": failed[index]}
-    if item.operation == "CREATE":
+    if item.operation == "CREATE" or item.on_new:
         if made and index in made:
             return _settle_create(base, made[index], (probes or {}).get(index), created_now, currency)
         return {**base, "outcome": "unknown", "reason": f"No answer from Google ({lost}); check before adding again."}
