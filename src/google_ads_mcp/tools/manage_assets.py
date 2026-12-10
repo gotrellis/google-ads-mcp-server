@@ -334,8 +334,9 @@ def _link_place(change: ItemChange, segment: str, parent: str, cid: str) -> tupl
 
 
 def _check_rules(reads: _Reads, cid: str, changes: list[ItemChange]) -> bool:
-    """Google's image and logo rules, before the card. True when the call adds and removes on one asset group: those
-    items only work together (a replace at a minimum), so a caller must send them as one call."""
+    """Google's image and logo rules, before the card. True when the call adds and removes on one asset group or one
+    campaign's images: those items may only work together (a replace at a minimum or at a maximum), so a caller must
+    send them as one call."""
     keep_together = False
     groups: dict[str, list[tuple[str, str]]] = {}
     campaigns: dict[str, list[str]] = {}
@@ -371,6 +372,7 @@ def _check_rules(reads: _Reads, cid: str, changes: list[ItemChange]) -> bool:
             if total > most and total > sum(before[k] for k in kinds):
                 raise ValueError(f"{named}: Google takes at most {most} {word} in an asset group; this would make {total}.")
     for campaign, operations in campaigns.items():
+        keep_together = keep_together or {"CREATE", "REMOVE"} <= set(operations)  # a swap at the 20-image limit
         total = reads.campaign_images(campaign) + operations.count("CREATE") - operations.count("REMOVE")
         if operations.count("CREATE") and total > MAX_SEARCH_IMAGES:
             raise ValueError(f"Google takes at most {MAX_SEARCH_IMAGES} images per campaign; this would make {total}.")

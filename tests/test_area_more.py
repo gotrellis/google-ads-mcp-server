@@ -395,6 +395,16 @@ class MediaRuleTests(unittest.TestCase):
                 {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
                  "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
 
+    def test_swapping_an_image_on_a_full_search_campaign_is_kept_together(self):
+        from tests.test_media import png
+
+        state = _media_state(**_square("70"), **{f"customers/{CID}/campaignAssets/11~70~AD_IMAGE": ("campaign_asset", {"status": "ENABLED"})})
+        out = _call(manage_assets, _MediaAds(state, campaign_images=20), items=[
+            {"kind": "IMAGE", "action": "REMOVE", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "70"},
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
+        self.assertIs(out["keep_together"], True)
+
     def test_no_recent_spend_warns_on_search_images(self):
         from tests.test_media import png
 

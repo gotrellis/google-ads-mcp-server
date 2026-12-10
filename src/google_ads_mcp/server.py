@@ -64,6 +64,8 @@ logging.basicConfig(
     format="[%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("google_ads_mcp")
+# At INFO the google-ads library logs a refused request whole, which for an image is its bytes: WARNING logs one line.
+logging.getLogger("google.ads.googleads.client").setLevel(logging.WARNING)
 
 
 SERVER_NAME = "google-ads-mcp"
