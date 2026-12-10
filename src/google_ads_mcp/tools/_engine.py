@@ -70,6 +70,8 @@ class ItemChange:
     on_new: bool = False
     #: Extra fields of the operation itself, beside the resource (a policy exemption on a new ad or keyword).
     operation_extra: dict[str, Any] = field(default_factory=dict)
+    #: Where the item sits in a launch tree (``ad_groups[0].keywords[2]``), echoed on its result and refusal.
+    ref: str = ""
 
 
 def _plain(value: Any) -> Any:
@@ -406,6 +408,7 @@ def refusals_of(exc: GoogleAdsException, items: list[ItemChange]) -> list[dict[s
             "name": (item.name or item.key) if item is not None else "",
             "reason": explain(error),
             "policy": _policy(error),
+            **({"ref": item.ref} if item is not None and item.ref else {}),
         })
     if not out:
         out.append({"index": None, "item_key": "", "name": "", "reason": google_ads_error_message(exc), "policy": None})
@@ -499,7 +502,8 @@ def _settle_create(base: dict, made: str, probe: ItemChange | None, created_now:
 def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str,
             made: dict[int, str] | None = None, probes: dict[int, ItemChange] | None = None,
             created_now: dict | None = None) -> dict:
-    base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation}
+    base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation,
+            **({"ref": item.ref} if item.ref else {})}
     if index in failed:
         return {**base, "outcome": "not_applied", "reason": failed[index]}
     if item.operation == "CREATE" or item.on_new:

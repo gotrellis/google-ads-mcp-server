@@ -196,6 +196,8 @@ def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[
 
     items += _campaign_criteria(cid, ids, campaign_key, a, name)
     items += _campaign_assets(cid, ids, campaign_key, a, name)
+    for item in items:
+        item.ref = "campaign"
     return items, campaign_key, name
 
 
@@ -330,7 +332,8 @@ def _ad_fields(ad: dict[str, Any], where: str) -> dict[str, Any]:
     return fields
 
 
-def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], status: str) -> list[ItemChange]:
+def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], status: str,
+                    index: int = 0) -> list[ItemChange]:
     a = _require("search_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", 255)
     where = f"ad group '{name}'"
@@ -353,20 +356,23 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
     if a.get("excluded_account_assets"):
         fields["excluded_parent_asset_field_types"] = list(a["excluded_account_assets"])
     _url_options(a, fields, write_only)
+    ref = f"ad_groups[{index}]"
     items = [ItemChange(resource="ad_group", key=key, operation="CREATE", fields=fields, name=where, temp_id=True,
-                        write_only=write_only)]
+                        write_only=write_only, ref=ref)]
 
-    def criterion(fields: dict[str, Any], label: str) -> None:
+    def criterion(fields: dict[str, Any], label: str, item_ref: str = ref) -> None:
         items.append(_criterion(cid, ids, key, "ad_group", {"status": "ENABLED", **fields}, f"{label} in {where}",
                                 "ad_group_criterion"))
+        items[-1].ref = item_ref
 
-    for kw in a["keywords"]:
+    for k, kw in enumerate(a["keywords"]):
         kfields = _keyword_fields(kw, where)
         if kw.get("cpc_bid") is not None:
             kfields["cpc_bid_micros"] = micros(kw["cpc_bid"], f"{where} keyword '{kw['text']}' bid")
         if kw.get("final_urls"):
             kfields["final_urls"] = _urls(kw["final_urls"], f"{where} keyword '{kw['text']}'")
-        criterion(kfields, f"keyword '{kfields['keyword.text']}' ({kfields['keyword.match_type'].lower()})")
+        criterion(kfields, f"keyword '{kfields['keyword.text']}' ({kfields['keyword.match_type'].lower()})",
+                  f"{ref}.keywords[{k}]")
     for kw in a.get("negative_keywords") or []:
         criterion({**_keyword_fields(kw, where), "negative": True}, f"negative keyword '{kw['text']}'")
     for audience in a.get("audiences") or []:
@@ -391,7 +397,7 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
         items.append(ItemChange(
             resource="ad_group_ad", key=_rn(cid, "adGroupAds", f"{key}~{ids.next()}"), operation="CREATE",
             fields={"ad_group": key, "status": "ENABLED", **_ad_fields(ad, f"{where}, ad {i}")},
-            name=f"ad {i} in {where}",
+            name=f"ad {i} in {where}", ref=f"{ref}.ads[{i - 1}]",
         ))
     return items
 
@@ -412,8 +418,8 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, existing_campaign_statu
         group_status = "ENABLED"
         if not groups:
             raise ValueError("A new Search campaign needs at least one ad group with keywords and an ad.")
-    for group in groups:
-        items += _ad_group_items(cid, ids, campaign_key, group, group_status)
+    for index, group in enumerate(groups):
+        items += _ad_group_items(cid, ids, campaign_key, group, group_status, index)
     if operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items

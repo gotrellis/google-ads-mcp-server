@@ -162,3 +162,38 @@ class TreeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefTests(unittest.TestCase):
+    def test_every_item_names_its_place_in_the_tree(self):
+        tree = _tree(sitelinks=[{"link_text": "Sale", "final_urls": ["https://example.com/sale"]}])
+        tree["ad_groups"][0]["negative_keywords"] = [{"text": "free", "match_type": "BROAD"}]
+        refs = [(i.resource, i.ref) for i in launch_tree.build_search_tree(CID, tree)]
+        self.assertIn(("campaign", "campaign"), refs)
+        self.assertIn(("campaign_budget", "campaign"), refs)
+        self.assertIn(("ad_group", "ad_groups[0]"), refs)
+        self.assertIn(("ad_group_criterion", "ad_groups[0].keywords[0]"), refs)
+        self.assertIn(("ad_group_criterion", "ad_groups[0]"), refs)  # a negative keyword belongs to its ad group
+        self.assertIn(("ad_group_ad", "ad_groups[0].ads[0]"), refs)
+
+
+class ResultRefTests(unittest.TestCase):
+    def test_results_carry_the_ref(self):
+        from google_ads_mcp.tools import _engine
+        from google_ads_mcp.tools._engine import ItemChange
+        from tests.test_engine import CreatingAds, _client
+
+        item = ItemChange(resource="ad_group", key=f"customers/{CID}/adGroups/-1", operation="CREATE",
+                          fields={"name": "Shoes"}, temp_id=True, ref="ad_groups[0]")
+        ads = CreatingAds()
+        preview = _engine.run(_client(ads), CID, [item], validate_only=True, checksum=None, currency="USD")
+        out = _engine.run(_client(ads), CID, [item], validate_only=False, checksum=preview["checksum"], currency="USD")
+        self.assertEqual(out["results"][0]["ref"], "ad_groups[0]")
+        refused = _engine.refusals_of(_google_refusal_at(0), [item])
+        self.assertEqual(refused[0]["ref"], "ad_groups[0]")
+
+
+def _google_refusal_at(index):
+    from tests.test_engine import _google_refusal
+
+    return _google_refusal(("Bad.", index, None, None))
