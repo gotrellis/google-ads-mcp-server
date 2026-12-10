@@ -24,7 +24,9 @@ TOOL = Tool(
     name="list_media",
     description=(
         "The account's images and YouTube videos (its asset library), or with campaign_id / asset_group_id the ones "
-        "placed there (placed_as says square image, logo, video...). Each image says its shape (square 1:1, landscape "
+        "placed there (placed_as says square image, logo, video...; status says whether Google lets it serve: eligible, "
+        "pending (asset under review), not eligible (asset disapproved)... Google reviews an asset after it is linked, so "
+        "check status before saying it is live). Each image says its shape (square 1:1, landscape "
         "1.91:1, portrait 4:5, wide logo 4:1, or other: Google takes no ad image of that shape, so never pick one). counts "
         "totals every image by shape and every video, so one call answers \"what do we have\". kind IMAGE or VIDEO "
         "narrows it. Up to 50 per call (limit, default 24); has_more says there are more: narrow by kind or place. "
@@ -63,6 +65,13 @@ def _tile(row: Any, placed: str | None) -> dict[str, Any]:
     if placed:
         link = getattr(row, placed, None)
         field_type = _engine._get(link, "field_type") if link is not None else None
+        status = _engine._get(link, "primary_status") if link is not None else None
+        reasons = (_engine._get(link, "primary_status_reasons") or []) if link is not None else []
+        if status:
+            # Google approves or disapproves a placed asset after it is linked: "eligible", "pending (asset under
+            # review)", "not eligible (asset disapproved)".
+            words = ", ".join(str(r).lower().replace("_", " ") for r in reasons)
+            tile["status"] = str(status).lower().replace("_", " ") + (f" ({words})" if words else "")
         tile["placed_as"] = SHAPE_WORDS.get(str(field_type), str(field_type or "").lower().replace("_", " "))
     return tile
 
@@ -86,7 +95,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         campaign = f"customers/{cid}/campaigns/{_area.digits(arguments['campaign_id'], 'campaign_id')}"
         source, placed = "campaign_asset", "campaign_asset"
         where += [f"campaign_asset.campaign = '{campaign}'", "campaign_asset.status != 'REMOVED'"]
-    select = _FIELDS + (f", {placed}.field_type" if placed else "")
+    select = _FIELDS + (f", {placed}.field_type, {placed}.primary_status, {placed}.primary_status_reasons" if placed else "")
     # ponytail: no paging token (search pages are fixed by Google); LIMIT + has_more, narrow by kind or place instead
     query = f"SELECT {select} FROM {source} WHERE {' AND '.join(where)} ORDER BY asset.id DESC LIMIT {limit + 1}"
     service = client.get_service("GoogleAdsService")

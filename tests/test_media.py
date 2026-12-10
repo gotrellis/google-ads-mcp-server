@@ -99,7 +99,9 @@ def _asset_row(asset_id, kind, **fields):
     image = NS(full_size=NS(url=fields.get("url"), width_pixels=fields.get("width"), height_pixels=fields.get("height")))
     video = NS(youtube_video_id=fields.get("video"), youtube_video_title=fields.get("title"))
     asset = NS(id=int(asset_id), name=fields.get("name", ""), type_=NS(name=kind), image_asset=image, youtube_video_asset=video)
-    link = NS(field_type=NS(name=fields["field_type"])) if "field_type" in fields else None
+    link = (NS(field_type=NS(name=fields["field_type"]), primary_status=NS(name=fields.get("status", "ELIGIBLE")),
+               primary_status_reasons=[NS(name=r) for r in fields.get("reasons", [])])
+            if "field_type" in fields else None)
     return NS(asset=asset, asset_group_asset=link, campaign_asset=link)
 
 
@@ -148,6 +150,19 @@ class ListMediaTests(unittest.TestCase):
         self.assertEqual(out["counts"], {"images": {"square 1:1": 1, "landscape 1.91:1": 1, "portrait 4:5": 1,
                                                     "other (not usable in ads)": 1}, "videos": 1})
         self.assertNotIn("LIMIT", queries[1])  # the count reads every row, the page only its own
+
+    def test_a_placed_asset_says_whether_google_lets_it_serve(self):
+        out, queries = self._call([
+            _asset_row(71, "IMAGE", name="hero", width=1200, height=1200, field_type="BUSINESS_LOGO",
+                       status="NOT_ELIGIBLE", reasons=["ASSET_DISAPPROVED"]),
+            _asset_row(72, "IMAGE", name="banner", width=1200, height=628, field_type="AD_IMAGE",
+                       status="PENDING", reasons=["ASSET_UNDER_REVIEW"]),
+            _asset_row(73, "IMAGE", name="ok", width=1200, height=1200, field_type="AD_IMAGE")], campaign_id="11")
+        self.assertIn("campaign_asset.primary_status", queries[0])
+        self.assertEqual([a["status"] for a in out["assets"]],
+                         ["not eligible (asset disapproved)", "pending (asset under review)", "eligible"])
+        library, _ = self._call([_asset_row(74, "IMAGE", width=10, height=10)])
+        self.assertNotIn("status", library["assets"][0])  # only a placement has a status
 
     def test_page_size_is_capped_at_50(self):
         rows = [_asset_row(i, "IMAGE", name=str(i), width=10, height=10) for i in range(51)]
