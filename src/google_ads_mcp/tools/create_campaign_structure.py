@@ -30,9 +30,10 @@ TOOL = Tool(
         "NEEDS_ANSWERS lists only the required answers still missing (next_questions, with their options). "
         "Ask the person for the budget, bid strategy and targets, dates, locations, networks and the EU political "
         "ads declaration; never choose them. You may draft keywords (keyword_ideas) and ad copy within the limits in the "
-        "schema for the person to confirm. The new campaign is always created PAUSED (its ad groups, keywords and ads "
-        "ENABLED): after it is created say so and offer to turn it on (manage_campaigns status ENABLED, its own "
-        "approval). Video, Smart and Local Services campaigns cannot be created here; for Display, Google recommends "
+        "schema for the person to confirm. The new campaign, its ad groups and its ads are always created PAUSED "
+        "(keywords ENABLED): after it is created say so and offer to turn it on, which takes the campaign "
+        "(manage_campaigns), its ad groups (manage_ad_groups) and its ads (manage_ads) set to ENABLED, with the "
+        "person's approval. Video, Smart and Local Services campaigns cannot be created here; for Display, Google recommends "
         "Demand Gen. A budget far above the account's largest is refused as a likely typo: ask, and only if the person "
         "confirms call again with allow_large_change=true. Money in the account's currency. exempt_policy_keys "
         "[{item_key, policy_name, violating_text}] asks Google to exempt policy findings the preview showed as "
@@ -154,7 +155,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         existing = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
         if not existing:
             raise ValueError(f"Campaign {tree['campaign_id']} was not found in this account.")
-    items = launch_tree.build_search_tree(cid, tree, existing_campaign_status=existing)
+    items = launch_tree.build_search_tree(cid, tree)
     _exemptions(items, arguments.get("exempt_policy_keys") or [])
     _budget_sanity(client, cid, items, bool(arguments.get("allow_large_change")),
                    str(arguments.get("_account_currency") or ""))

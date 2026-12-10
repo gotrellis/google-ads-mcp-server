@@ -4,8 +4,9 @@ The tree is the steps file's answers: ``{"campaign": {...}, "ad_groups": [{..., 
 "ads"}]}``, or ``{"campaign_id": "<digits>", "ad_groups": [...]}`` to add ad groups to a campaign that exists. Temporary
 ids are given in tree order from -1, so the same tree always gives the same request (and the same checksum).
 
-Rules that always hold (Qore's Google Ads design, D25/D40): a new campaign is PAUSED, its ad groups, keywords and ads
-ENABLED; a new ad group under a live campaign starts PAUSED; every setting the walkthrough covers is sent explicitly
+Rules that always hold (Qore's Google Ads design, D25/D40, D49): a new campaign, its new ad groups and ads are PAUSED,
+as TikTok launches are, so nothing serves until a person turns each on; keywords are ENABLED (they serve only with
+their ad group); every setting the walkthrough covers is sent explicitly
 (no API default is relied on) and a new budget is never shared.
 """
 
@@ -398,28 +399,26 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
     for i, ad in enumerate(ads, 1):
         items.append(ItemChange(
             resource="ad_group_ad", key=_rn(cid, "adGroupAds", f"{key}~{ids.next()}"), operation="CREATE",
-            fields={"ad_group": key, "status": "ENABLED", **_ad_fields(ad, f"{where}, ad {i}")},
+            fields={"ad_group": key, "status": "PAUSED", **_ad_fields(ad, f"{where}, ad {i}")},
             name=f"ad {i} in {where}", ref=f"{ref}.ads[{i - 1}]",
         ))
     return items
 
 
-def build_search_tree(
-    cid: str, tree: dict[str, Any], *, existing_campaign_status: str | None = None, check_cap: bool = True
-) -> list[ItemChange]:
+def build_search_tree(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
     """The operations of a Search launch, in Google's order (budget, campaign, its criteria and assets, then each ad
-    group with its criteria and ads). ``existing_campaign_status`` is the status of the campaign a sub-tree goes under."""
+    group with its criteria and ads)."""
     ids = _Ids()
     groups = tree.get("ad_groups") or []
     if tree.get("campaign_id"):
         campaign_key = _rn(cid, "campaigns", str(tree["campaign_id"]).strip())
         items: list[ItemChange] = []
-        group_status = "PAUSED" if existing_campaign_status == "ENABLED" else "ENABLED"
+        group_status = "PAUSED"
     else:
         if not isinstance(tree.get("campaign"), dict):
             raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
         items, campaign_key, _name = _campaign_items(cid, ids, tree["campaign"])
-        group_status = "ENABLED"
+        group_status = "PAUSED"
         if not groups:
             raise ValueError("A new Search campaign needs at least one ad group with keywords and an ad.")
     for index, group in enumerate(groups):

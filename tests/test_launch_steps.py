@@ -167,3 +167,11 @@ class SkippingTests(unittest.TestCase):
 
         self.assertIn("fill_defaults=true", tool.TOOL.description)
         self.assertNotIn("in the order given", tool.TOOL.description)
+
+
+class PausedLaunchTests(unittest.TestCase):
+    def test_tool_says_turning_on_takes_ad_groups_and_ads_too(self):
+        from google_ads_mcp.tools import create_campaign_structure as tool
+
+        self.assertIn("its ad groups and its ads are always created PAUSED", tool.TOOL.description)
+        self.assertIn("manage_ad_groups", tool.TOOL.description)

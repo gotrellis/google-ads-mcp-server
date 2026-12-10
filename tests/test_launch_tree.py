@@ -63,11 +63,12 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(first[0].key, f"customers/{CID}/campaignBudgets/-1")
         self.assertEqual(first[1].key, f"customers/{CID}/campaigns/-2")
 
-    def test_campaign_is_paused_and_children_enabled(self):
+    def test_campaign_ad_groups_and_ads_are_paused_keywords_enabled(self):
+        # As TikTok launches are: nothing serves until a person turns the campaign, its ad groups and ads on.
         items = launch_tree.build_search_tree(CID, _tree())
         self.assertEqual(_by(items, "campaign")[0].fields["status"], "PAUSED")
-        self.assertEqual(_by(items, "ad_group")[0].fields["status"], "ENABLED")
-        self.assertEqual(_by(items, "ad_group_ad")[0].fields["status"], "ENABLED")
+        self.assertEqual(_by(items, "ad_group")[0].fields["status"], "PAUSED")
+        self.assertEqual(_by(items, "ad_group_ad")[0].fields["status"], "PAUSED")
         self.assertEqual(_by(items, "ad_group_criterion")[0].fields["status"], "ENABLED")
 
     def test_enabled_campaign_status_is_refused(self):
@@ -119,12 +120,13 @@ class TreeTests(unittest.TestCase):
         self.assertTrue(all(i.operation == "UPDATE" and i.on_new for i in written))
         self.assertEqual(_by(launch_tree.build_search_tree(CID, _tree()), "campaign_conversion_goal"), [])
 
-    def test_sub_tree_under_existing_enabled_campaign_starts_paused(self):
+    def test_sub_tree_under_an_existing_campaign_starts_paused(self):
         sub = {"campaign_id": "111", "ad_groups": _tree()["ad_groups"]}
-        items = launch_tree.build_search_tree(CID, sub, existing_campaign_status="ENABLED")
+        items = launch_tree.build_search_tree(CID, sub)
         self.assertEqual([i.resource for i in items if i.resource in ("campaign", "campaign_budget")], [])
         group = _by(items, "ad_group")[0]
         self.assertEqual(group.fields["status"], "PAUSED")
+        self.assertEqual(_by(items, "ad_group_ad")[0].fields["status"], "PAUSED")
         self.assertEqual(group.fields["campaign"], f"customers/{CID}/campaigns/111")
 
     def test_headline_over_30_is_refused_by_name(self):
