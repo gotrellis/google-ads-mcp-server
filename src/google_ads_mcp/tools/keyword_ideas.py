@@ -28,7 +28,10 @@ TOOL = Tool(
         "trend, competition (advertisers bidding), the top-of-page bid range in the account's currency and "
         "Google's concept labels (BRAND / OTHER_BRANDS / NON_BRAND groups). `locations` are Google location ids "
         "(use find_locations for place names); `language` is a name or code (English, en). Defaults: Google "
-        "search only, last 12 months, 50 ideas (`limit` up to 1000). `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only. Allows about one call per second per account."
+        "search only, last 12 months, 50 ideas (`limit` up to 1000). `monthly_searches` lists counts in the order of `settings.trend_months`. Read-only. Allows about one call per second per account: put up to 20 seeds in one call rather than one call per keyword."
+        " Settle the country and language first: find_locations for place names; when the person named neither and the account's campaigns serve one country, use it and say so. Show one settings line (locations, language, network, months, from the answer's `settings`) with every answer. Include search partners only when asked, and say the numbers then differ from Google search alone. Set brand terms apart (the account's own brand and other companies' brands), judged from the "
+        "keyword text: `concepts` labels help group ideas but are sparse. Never recommend bidding on another company's "
+        "brand unless asked."
     ),
     inputSchema={
         "type": "object",

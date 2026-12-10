@@ -19,7 +19,8 @@ TOOL = Tool(
         "Change a campaign budget's amount (UPDATE: give campaign_id or budget_id, and amount in the account's "
         "currency). A budget is daily or a total for the campaign's whole run; the amount is of the kind the budget "
         "already is, and the preview says which, so read the budget first and give a total for a total budget. Or create a shared budget (CREATE: name, amount). A budget shared by several campaigns is shown "
-        "with all of them." + _area.PREVIEW_NOTE
+        "with all of them: to change only one campaign, create a budget (CREATE) and move the campaign onto it "
+        "(manage_campaigns campaign_budget_id). A budget can't switch between daily and total." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",

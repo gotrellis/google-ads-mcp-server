@@ -26,14 +26,17 @@ COMMON_PROPERTIES: dict[str, Any] = {
     },
     "allow_large_change": {
         "type": "boolean",
-        "description": f"Allow an amount more than {_engine.JUMP_FACTOR}x up or down from its current value.",
+        "description": f"Allow an amount more than {_engine.JUMP_FACTOR}x up or down from its current value; ask the "
+        "person first.",
     },
 }
 
 PREVIEW_NOTE = (
     " Preview first (validate_only, the default): nothing changes until the same call is sent with "
     "validate_only=false and the preview's checksum, after the user approves. The answer to that call says per item "
-    "whether Google applied it (read back), refused it, or could not be confirmed."
+    "whether Google applied it (read back), refused it, or could not be confirmed. Never say a change is done until its "
+    "item says applied; a created item's id is in results[i].id. unknown: say so and preview again before retrying. "
+    "STALE: the item changed since the preview; preview again."
 )
 
 

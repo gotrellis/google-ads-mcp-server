@@ -22,7 +22,8 @@ TOOL = Tool(
         "Check Google Ads fields before a search: give the FROM `resource` (e.g. 'campaign') and the "
         "`fields` you plan to select; returns which are compatible with the resource, filterable and "
         "sortable, their type and enum values, and any names Google does not know. Without `fields`, "
-        "lists every field selectable with the resource. Needs no customer_id."
+        "lists every field selectable with the resource. Needs no customer_id. Call it before a search with fields not "
+        "yet used on that resource; when a search is still refused, its error names the incompatible field."
     ),
     inputSchema={
         "type": "object",
