@@ -284,7 +284,8 @@ def _check_ceilings(item: ItemChange, currency: str) -> None:
             where = f"{item.name}: " if item.name else ""
             raise ValueError(
                 f"{where}{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the "
-                "safety ceiling; check the amount (amounts are in the account's currency, not micros)."
+                f"safety ceiling (the most is {_readable(path, _ceiling(path), currency)}); check the amount "
+                "(amounts are in the account's currency, not micros)."
             )
 
 

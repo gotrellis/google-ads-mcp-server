@@ -85,6 +85,30 @@ def _exemptions(items: list[_engine.ItemChange], keys: list[dict[str, Any]]) -> 
             item.operation_extra.setdefault("exempt_policy_violation_keys", []).append(key)
 
 
+def _budget_sanity(client: Any, cid: str, items: list[_engine.ItemChange], allow_large_change: bool, currency: str) -> None:
+    """A new budget more than JUMP_FACTOR times the largest budget the account runs now is most likely a typo (25000
+    for 25.00): refused unless the person confirms it (``allow_large_change``). A new account has nothing to compare."""
+    if allow_large_change:
+        return
+    new = [item for item in items if item.resource == "campaign_budget" and item.operation == "CREATE"]
+    if not new:
+        return
+    query = ("SELECT campaign_budget.amount_micros FROM campaign_budget WHERE campaign_budget.status = 'ENABLED' "
+             "ORDER BY campaign_budget.amount_micros DESC LIMIT 1")
+    rows = list(client.get_service("GoogleAdsService").search(customer_id=cid, query=query))
+    largest = int(rows[0].campaign_budget.amount_micros or 0) if rows else 0
+    if largest <= 0:
+        return
+    for item in new:
+        amount = int(item.fields.get("amount_micros") or item.fields.get("total_amount_micros") or 0)
+        if amount > largest * _engine.JUMP_FACTOR:
+            raise ValueError(
+                f"{item.name}: {_engine.money(amount, currency)} is more than {_engine.JUMP_FACTOR}x the largest budget "
+                f"this account runs ({_engine.money(largest, currency)}). Check the amount with the person (amounts are "
+                "in the account's currency); if it is meant, call again with allow_large_change=true."
+            )
+
+
 def _keep_paused(client: Any, cid: str, answer: dict[str, Any]) -> None:
     """The pause guarantee: a new campaign Google shows as anything but PAUSED is paused at once, and the answer says so."""
     for result in answer.get("results", []):
@@ -121,6 +145,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             raise ValueError(f"Campaign {tree['campaign_id']} was not found in this account.")
     items = launch_tree.build_search_tree(cid, tree, existing_campaign_status=existing)
     _exemptions(items, arguments.get("exempt_policy_keys") or [])
+    _budget_sanity(client, cid, items, bool(arguments.get("allow_large_change")),
+                   str(arguments.get("_account_currency") or ""))
 
     validate_only = arguments.get("validate_only", True) is not False
     answer = _engine.run(

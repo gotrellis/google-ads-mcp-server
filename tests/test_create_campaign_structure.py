@@ -182,3 +182,43 @@ class CompactTests(unittest.TestCase):
     def test_compact_and_full_previews_share_the_checksum(self):
         ads = LaunchAds()
         self.assertEqual(_call(ads, tree=_tree(), compact=True)["checksum"], _call(ads, tree=_tree())["checksum"])
+
+
+class BudgetSanityTests(unittest.TestCase):
+    """A launch's budget far above every budget the account already runs is most likely a typo (25000 for 25.00)."""
+
+    def _ads(self, largest):
+        ads = LaunchAds()
+        ads.state["customers/6584437513/campaignBudgets/1"] = ("campaign_budget", {"amount_micros": largest})
+        original = ads.search
+
+        def search(customer_id, query):
+            if "FROM campaign_budget" in query and "ORDER BY" in query:
+                return [SimpleNamespace(campaign_budget=SimpleNamespace(amount_micros=largest))]
+            return original(customer_id, query)
+
+        ads.search = search
+        return ads
+
+    def test_a_budget_far_above_the_account_is_refused(self):
+        tree = _tree(budget_amount=25000)
+        with self.assertRaisesRegex(ValueError, "allow_large_change"):
+            _call(self._ads(30_000_000), tree=tree)
+
+    def test_the_person_can_confirm_it(self):
+        out = _call(self._ads(30_000_000), tree=_tree(budget_amount=25000), allow_large_change=True)
+        self.assertEqual(out["status"], "PROPOSED")
+
+    def test_an_ordinary_budget_passes(self):
+        self.assertEqual(_call(self._ads(30_000_000), tree=_tree(budget_amount=60))["status"], "PROPOSED")
+
+    def test_a_new_account_has_nothing_to_compare(self):
+        self.assertEqual(_call(LaunchAds(), tree=_tree(budget_amount=25000))["status"], "PROPOSED")
+
+
+class CeilingMessageTests(unittest.TestCase):
+    def test_the_refusal_names_the_ceiling(self):
+        from google_ads_mcp.tools import _limits
+
+        with self.assertRaisesRegex(ValueError, "the most is"):
+            _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros() / 1_000_000 + 1))
