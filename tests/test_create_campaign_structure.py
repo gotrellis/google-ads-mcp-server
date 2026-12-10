@@ -262,3 +262,37 @@ class FillDefaultsTests(unittest.TestCase):
 
     def test_fill_defaults_is_in_the_schema(self):
         self.assertEqual(tool.TOOL.input_schema["properties"]["fill_defaults"]["type"], "boolean")
+
+
+class GoogleAdjustsOnCreate(LaunchAds):
+    """Google as it really answers a total-budget launch started today: a campaign's own budget takes the campaign's
+    name, and a start already past (midnight today) begins now."""
+
+    def mutate(self, request):
+        answer = super().mutate(request)
+        if not request.get("validate_only"):
+            campaign = next((v for r, v in self.state.values() if r == "campaign"), {})
+            for resource, values in self.state.values():
+                if resource == "campaign_budget" and campaign.get("name"):
+                    values["name"] = campaign["name"]
+                if resource == "campaign" and str(values.get("start_date_time", "")).endswith("00:00:00"):
+                    values["start_date_time"] = values["start_date_time"][:10] + " 13:57:59"
+        return answer
+
+
+class GoogleAdjustmentsAreNotRefusalsTests(unittest.TestCase):
+    def test_a_total_budget_launch_started_today_reads_back_as_applied(self):
+        import datetime
+
+        today = datetime.date.today().isoformat()
+        tree = _tree(budget_type="TOTAL", total_start_date=today, total_end_date="2099-01-05")
+        ads = GoogleAdjustsOnCreate()
+        preview = _call(ads, tree=tree)
+        out = _call(ads, tree=tree, validate_only=False, checksum=preview["checksum"])
+        self.assertEqual({r["outcome"] for r in out["results"]}, {"applied"}, out["results"])
+
+    def test_a_start_moved_to_another_day_is_still_reported(self):
+        from google_ads_mcp.tools import _engine
+
+        self.assertTrue(_engine._same_field("start_date_time", "2026-12-10 00:00:00", "2026-12-10 13:57:59"))
+        self.assertFalse(_engine._same_field("start_date_time", "2026-12-10 00:00:00", "2026-12-11 00:00:00"))

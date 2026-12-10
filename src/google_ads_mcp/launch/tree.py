@@ -130,8 +130,10 @@ def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[
             budget.update(period="CUSTOM_PERIOD", total_amount_micros=amount)
         else:
             budget.update(period="DAILY", amount_micros=amount)
+        # A campaign's own (unshared) budget takes the campaign's name in Google, whatever name is sent: the name is
+        # sent but not read back.
         items.append(ItemChange(resource="campaign_budget", key=budget_key, operation="CREATE", fields=budget,
-                                name=f"budget for '{name}'", temp_id=True))
+                                name=f"budget for '{name}'", temp_id=True, write_only=["name"]))
     else:
         budget_key = _rn(cid, "campaignBudgets", str(a["budget_id"]).strip())
 

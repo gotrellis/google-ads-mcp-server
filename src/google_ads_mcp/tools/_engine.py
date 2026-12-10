@@ -474,6 +474,14 @@ def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     return str(asked) == str(read)
 
 
+def _same_field(path: str, asked: Any, read: Any, tolerance: float = 0.0) -> bool:
+    """``_same`` for one field. Google never starts a campaign in the past: a start asked for earlier today (midnight)
+    begins when it is created, so a start read back later the same day is the start that was asked for."""
+    if path.endswith("start_date_time") and isinstance(asked, str) and isinstance(read, str):
+        return read[:10] == asked[:10] and read >= asked
+    return _same(asked, read, tolerance)
+
+
 def _made(items: list[ItemChange], failed: dict, results: list) -> dict[int, str]:
     """Item index -> the resource name Google gave each create it did not refuse."""
     out = {}
@@ -510,7 +518,7 @@ def _settle_create(base: dict, made: str, probe: ItemChange | None, created_now:
     if probe is None or now is None:
         return {**out, "outcome": "unknown",
                 "reason": "Google created it, but it could not be read back; check it in Google Ads before adding it again."}
-    kept = {p: v for p, v in probe.fields.items() if not _same(v, now.get(p), probe.tolerance.get(p, 0.0))}
+    kept = {p: v for p, v in probe.fields.items() if not _same_field(p, v, now.get(p), probe.tolerance.get(p, 0.0))}
     if not kept:
         return {**out, "outcome": "applied"}
     shown = "; ".join(
