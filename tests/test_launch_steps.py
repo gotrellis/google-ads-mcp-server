@@ -110,3 +110,9 @@ class StepsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmptyListTests(unittest.TestCase):
+    def test_an_empty_required_list_is_missing(self):
+        missing = {q.key for q in steps.missing_required(AD_GROUP, {"name": "G", "keywords": [], "ads": []})}
+        self.assertEqual(missing, {"keywords", "ads"})

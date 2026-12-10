@@ -166,3 +166,19 @@ class CreateCampaignStructureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompactTests(unittest.TestCase):
+    def test_compact_answers_leave_out_the_per_field_lines(self):
+        ads = LaunchAds()
+        preview = _call(ads, tree=_tree(), compact=True)
+        self.assertNotIn("change_items", preview)
+        self.assertNotIn("state", preview)
+        out = _call(ads, tree=_tree(), validate_only=False, checksum=preview["checksum"], compact=True)
+        self.assertNotIn("state", out)
+        self.assertEqual(set(out["results"][0]) - {"status_corrected", "status_found"},
+                         {"ref", "item_key", "id", "name", "outcome"})
+
+    def test_compact_and_full_previews_share_the_checksum(self):
+        ads = LaunchAds()
+        self.assertEqual(_call(ads, tree=_tree(), compact=True)["checksum"], _call(ads, tree=_tree())["checksum"])

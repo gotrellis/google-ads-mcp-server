@@ -20,6 +20,10 @@ COMMON_PROPERTIES: dict[str, Any] = {
         "parameters and the checksum.",
     },
     "checksum": {"type": "string", "description": "From the preview; required when validate_only=false."},
+    "compact": {
+        "type": "boolean",
+        "description": "Answer without the per-field lines and serving state (for a caller that reads the verdicts).",
+    },
     "allow_large_change": {
         "type": "boolean",
         "description": f"Allow an amount more than {_engine.JUMP_FACTOR}x up or down from its current value.",
@@ -216,4 +220,6 @@ def respond(
         raise ValueError("Google refused this change: " + "; ".join(
             f"{r['name']}: {r['reason']}" if r["name"] else r["reason"] for r in answer["refusals"]
         ))
+    if arguments.get("compact"):
+        answer = _engine.compact(answer)
     return [TextContent(type="text", text=json.dumps({**answer, **(extra or {})}))]

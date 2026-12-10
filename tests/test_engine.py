@@ -640,3 +640,19 @@ class CampaignCreatingAds(CreatingAds):
                 self.state[rn] = ("campaign_conversion_goal", {"biddable": body["update"]["biddable"]})
             responses.append(SimpleNamespace(resource_name=rn))
         return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+
+class GaqlNameTests(unittest.TestCase):
+    """Reads use Google's query names: the library's ``type_`` is GAQL's ``type`` (a read with ``type_`` is refused,
+    and with it every read-back of a launch)."""
+
+    def test_read_current_selects_gaql_names(self):
+        ads = CreatingAds({"customers/1/adGroups/5": ("ad_group", {"type_": "SEARCH_STANDARD", "name": "G"})})
+        ads.search = lambda customer_id, query: (ads.queries.append(query), [])[1]
+        item = ItemChange(resource="ad_group", key="customers/1/adGroups/5", operation="UPDATE",
+                          fields={"type_": "SEARCH_STANDARD", "device.type_": "MOBILE"})
+        _engine.read_current(_client(ads), CID, [item])
+        self.assertTrue(ads.queries)
+        self.assertNotIn("type_", ads.queries[0])
+        self.assertIn("ad_group.type", ads.queries[0])
+        self.assertIn("ad_group.device.type", ads.queries[0])

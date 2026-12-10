@@ -115,8 +115,9 @@ def next_questions(kind: str, answers: dict[str, Any]) -> list[Question]:
 
 
 def missing_required(kind: str, answers: dict[str, Any]) -> list[Question]:
-    """Required questions still without a value (a skip does not answer a required question)."""
-    return [q for q in applicable(kind, answers) if q.required and answers.get(q.key) is None]
+    """Required questions still without a value (a skip does not answer a required question, nor does an empty list:
+    an ad group with no keywords or no ads is not a launch)."""
+    return [q for q in applicable(kind, answers) if q.required and answers.get(q.key) in (None, [])]
 
 
 def with_defaults(kind: str, answers: dict[str, Any]) -> dict[str, Any]:

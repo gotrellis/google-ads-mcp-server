@@ -178,6 +178,25 @@ def _field_label(path: str) -> str:
     return path.removesuffix("_micros").replace(".", " ").replace("_", " ")
 
 
+#: What a compact answer keeps of each result: enough for a caller that ties results to its own rows.
+COMPACT_RESULT_KEYS = ("ref", "item_key", "id", "name", "outcome", "reason", "status_corrected", "status_found")
+
+
+def compact(answer: dict[str, Any]) -> dict[str, Any]:
+    """The answer without the per-field lines and the serving state (a launch's preview runs to hundreds of kilobytes):
+    status, checksum, refusals and each result's verdict. For callers that read it, not for showing a person."""
+    out = {k: v for k, v in answer.items() if k not in ("change_items", "state", "message")}
+    if isinstance(out.get("results"), list):
+        out["results"] = [{k: r[k] for k in COMPACT_RESULT_KEYS if k in r} for r in out["results"]]
+    return out
+
+
+def gaql_path(path: str) -> str:
+    """A library field path in Google's query language: the library adds ``_`` to names Python reserves
+    (``type_``), GAQL does not (``ad_group.type``)."""
+    return ".".join(part.removesuffix("_") for part in path.split("."))
+
+
 def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict[str, dict[str, Any]]:
     """Current values of the fields each existing item's change touches, one query per resource type."""
     by_resource: dict[str, list[ItemChange]] = {}
@@ -192,7 +211,7 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
             | {item.name_field for item in group if item.name_field}
             | {p for item in group for p in item.reads}
         )
-        select = ", ".join([f"{resource}.resource_name", *[f"{resource}.{p}" for p in paths]])
+        select = ", ".join([f"{resource}.resource_name", *[f"{resource}.{gaql_path(p)}" for p in paths]])
         keys = ", ".join(f"'{item.key}'" for item in group)
         query = f"SELECT {select} FROM {resource} WHERE {resource}.resource_name IN ({keys})"
         rows = _planning.with_retry(lambda q=query: list(service.search(customer_id=customer_id, query=q)))

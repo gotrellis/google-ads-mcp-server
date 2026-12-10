@@ -132,4 +132,6 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         answer["operation_count"] = launch_tree.operation_count(items)
     elif not validate_only and answer.get("status") != "STALE":
         _keep_paused(client, cid, answer)
+    if arguments.get("compact"):
+        answer = _engine.compact(answer)
     return [TextContent(type="text", text=json.dumps(answer))]
