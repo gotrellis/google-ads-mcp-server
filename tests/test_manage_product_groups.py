@@ -1,0 +1,259 @@
+"""manage_product_groups: bids as before, and SPLIT / EXCLUDE / INCLUDE on Shopping product groups and Performance Max
+product filters (read the tree, then remove and recreate in one request).
+
+Run with: ``uv run python -m unittest tests.test_manage_product_groups``
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from types import SimpleNamespace as NS
+
+from google.ads.googleads.v26.resources.types.ad_group_criterion import AdGroupCriterion
+from google.ads.googleads.v26.resources.types.asset_group_listing_group_filter import AssetGroupListingGroupFilter
+
+from google_ads_mcp.tools import manage_product_groups
+from tests.test_engine import CID, FakeAds, _client
+
+AG = f"customers/{CID}/adGroups/7"
+CAMPAIGN = f"customers/{CID}/campaigns/11"
+GROUP = f"customers/{CID}/assetGroups/5"
+
+
+def _crit(n: int) -> str:
+    return f"customers/{CID}/adGroupCriteria/7~{n}"
+
+
+def _filter(n: int) -> str:
+    return f"customers/{CID}/assetGroupListingGroupFilters/5~{n}"
+
+
+def _shopping_node(n, kind, parent=None, case=None, bid=0, negative=False):
+    return AdGroupCriterion(resource_name=_crit(n), criterion_id=n, negative=negative, cpc_bid_micros=bid,
+                            listing_group={"type_": kind, "parent_ad_group_criterion": _crit(parent) if parent else "",
+                                           **({"case_value": case} if case is not None else {})})
+
+
+def _pmax_node(n, kind, parent=None, case=None):
+    return AssetGroupListingGroupFilter(resource_name=_filter(n), id=n, type_=kind, listing_source="SHOPPING",
+                                        parent_listing_group_filter=_filter(parent) if parent else "",
+                                        **({"case_value": case} if case is not None else {}))
+
+
+def _brand_tree():
+    """All products split by brand: Acme (bid 0.50) and everything else (bid 0.30)."""
+    return [
+        _shopping_node(1, "SUBDIVISION"),
+        _shopping_node(2, "UNIT", 1, {"product_brand": {"value": "Acme"}}, bid=500_000),
+        _shopping_node(3, "UNIT", 1, {"product_brand": {}}, bid=300_000),
+    ]
+
+
+class _TreeAds(FakeAds):
+    """FakeAds that also answers the tree read: the ad group's listing groups, the asset group's filters."""
+
+    def __init__(self, nodes=(), filters=(), strategy="MANUAL_CPC"):
+        state = {
+            AG: ("ad_group", {"campaign": CAMPAIGN, "name": "Rugs"}),
+            CAMPAIGN: ("campaign", {"bidding_strategy_type": strategy}),
+            **{n.resource_name: ("ad_group_criterion", {"status": "ENABLED", "negative": n.negative,
+                                                        "display_name": "x"}) for n in nodes},
+            **{f.resource_name: ("asset_group_listing_group_filter", {}) for f in filters},
+        }
+        super().__init__(state)
+        self.nodes, self.filters, self.tree_reads = list(nodes), list(filters), 0
+
+    def search(self, customer_id, query):
+        if "ad_group_criterion.ad_group =" in query:
+            self.tree_reads += 1
+            return [NS(ad_group_criterion=n) for n in self.nodes]
+        if "asset_group_listing_group_filter.asset_group =" in query:
+            self.tree_reads += 1
+            return [NS(asset_group_listing_group_filter=f) for f in self.filters]
+        return super().search(customer_id, query)
+
+
+def _call(ads, **args):
+    return json.loads(manage_product_groups.call(_client(ads), {"customer_id": CID, "_account_currency": "USD", **args})[0].text)
+
+
+def _ops(ads):
+    return ads.requests[0]["mutate_operations"]
+
+
+class BidTests(unittest.TestCase):
+    """Old bid-only calls behave exactly as before."""
+
+    def test_old_bid_call_is_one_update_without_reading_the_tree(self):
+        ads = _TreeAds(_brand_tree())
+        out = _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "cpc_bid": 0.6}])
+        self.assertEqual(_ops(ads), [{"ad_group_criterion_operation": {
+            "update": {"resource_name": _crit(2), "cpc_bid_micros": 600_000}, "update_mask": {"paths": ["cpc_bid_micros"]}}}])
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(ads.tree_reads, 0)
+
+    def test_action_bid_is_the_same_call(self):
+        ads = _TreeAds(_brand_tree())
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "BID", "cpc_bid": 0.6}])
+        self.assertEqual(_ops(ads)[0]["ad_group_criterion_operation"]["update"]["cpc_bid_micros"], 600_000)
+
+    def test_old_bid_call_applies_with_partial_failure_as_before(self):
+        ads = _TreeAds(_brand_tree())
+        args = {"items": [{"ad_group_id": "7", "criterion_id": "2", "cpc_bid": 0.6}]}
+        proposal = _call(ads, **args)
+        _call(ads, **args, validate_only=False, checksum=proposal["checksum"])
+        self.assertTrue(ads.requests[-1]["partial_failure"])
+
+    def test_a_bid_needs_cpc_bid(self):
+        with self.assertRaisesRegex(ValueError, "cpc_bid"):
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "criterion_id": "2"}])
+
+
+class ShoppingStructureTests(unittest.TestCase):
+    def test_split_builds_remove_subdivision_children_and_others_in_one_request(self):
+        ads = _TreeAds(_brand_tree())
+        out = _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
+                                 "split": {"dimension": "condition", "children": [{"value": "NEW", "bid": 0.9}]}}])
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+        ops = [op["ad_group_criterion_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _crit(2)})
+        sub, new, others = (op["create"] for op in ops[1:])
+        self.assertEqual(sub["listing_group"]["type"], "SUBDIVISION")
+        self.assertEqual(sub["listing_group"]["parent_ad_group_criterion"], _crit(1))
+        self.assertEqual(sub["listing_group"]["case_value"], {"product_brand": {"value": "Acme"}})
+        self.assertTrue(sub["resource_name"].startswith(f"customers/{CID}/adGroupCriteria/7~-"))
+        self.assertNotIn("cpc_bid_micros", sub)
+        self.assertEqual(new["listing_group"]["parent_ad_group_criterion"], sub["resource_name"])
+        self.assertEqual(new["listing_group"]["case_value"], {"product_condition": {"condition": "NEW"}})
+        self.assertEqual(new["cpc_bid_micros"], 900_000)
+        self.assertEqual(others["listing_group"]["case_value"], {"product_condition": {}})
+        self.assertEqual(others["cpc_bid_micros"], 500_000)  # the split group's own bid
+
+    def test_a_given_id_never_passes_a_new_group_off_as_an_existing_one(self):
+        ads = _TreeAds(_brand_tree())
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
+                           "split": {"dimension": "condition", "children": [{"value": "NEW", "id": _crit(3)}]}}])
+        self.assertEqual(len(_ops(ads)), 4)  # remove, subdivision, NEW, everything else
+
+    def test_split_of_the_root_unit(self):
+        ads = _TreeAds([_shopping_node(1, "UNIT", bid=400_000)])
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "1", "action": "SPLIT",
+                           "split": {"dimension": "brand", "children": [{"value": "Acme"}]}}])
+        ops = [op["ad_group_criterion_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _crit(1)})
+        root = ops[1]["create"]
+        self.assertEqual(root["listing_group"], {"type": "SUBDIVISION"})
+        self.assertEqual([op["create"]["cpc_bid_micros"] for op in ops[2:]], [400_000, 400_000])
+
+    def test_apply_is_all_or_nothing(self):
+        ads = _TreeAds(_brand_tree())
+        args = {"items": [{"ad_group_id": "7", "criterion_id": "3", "action": "EXCLUDE"}]}
+        proposal = _call(ads, **args)
+        _call(ads, **args, validate_only=False, checksum=proposal["checksum"])
+        self.assertFalse(ads.requests[-1]["partial_failure"])
+
+    def test_exclude_a_positive_unit_is_remove_plus_negative_create(self):
+        ads = _TreeAds(_brand_tree())
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "3", "action": "EXCLUDE"}])
+        ops = [op["ad_group_criterion_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _crit(3)})
+        self.assertEqual(ops[1]["create"], {
+            "ad_group": AG, "status": "ENABLED", "negative": True,
+            "listing_group": {"type": "UNIT", "parent_ad_group_criterion": _crit(1), "case_value": {"product_brand": {}}}})
+        self.assertEqual(len(ops), 2)
+
+    def test_include_takes_a_bid_under_manual_cpc(self):
+        nodes = _brand_tree()
+        nodes[2] = _shopping_node(3, "UNIT", 1, {"product_brand": {}}, negative=True)
+        ads = _TreeAds(nodes)
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "3", "action": "INCLUDE", "cpc_bid": 0.4}])
+        ops = [op["ad_group_criterion_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _crit(3)})
+        self.assertEqual(ops[1]["create"]["cpc_bid_micros"], 400_000)
+        self.assertNotIn("negative", ops[1]["create"])
+
+    def test_include_without_a_bid_under_manual_cpc_is_refused(self):
+        nodes = _brand_tree()
+        nodes[2] = _shopping_node(3, "UNIT", 1, {"product_brand": {}}, negative=True)
+        with self.assertRaisesRegex(ValueError, r"Brand \(everything else\).*cpc_bid"):
+            _call(_TreeAds(nodes), items=[{"ad_group_id": "7", "criterion_id": "3", "action": "INCLUDE"}])
+
+    def test_refusals_name_the_node_by_its_path(self):
+        cases = [
+            ({"criterion_id": "1", "action": "EXCLUDE"}, "All products is split"),
+            ({"criterion_id": "1", "action": "SPLIT", "split": {"dimension": "condition", "children": [{"value": "NEW"}]}},
+             "All products is split"),
+            ({"criterion_id": "2", "action": "INCLUDE", "cpc_bid": 0.4}, "Brand 'Acme' isn't excluded"),
+        ]
+        for extra, message in cases:
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, message):
+                _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", **extra}])
+
+    def test_excluding_the_root_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "All products can't be excluded"):
+            _call(_TreeAds([_shopping_node(1, "UNIT", bid=400_000)]),
+                  items=[{"ad_group_id": "7", "criterion_id": "1", "action": "EXCLUDE"}])
+
+    def test_a_node_not_in_the_tree_is_named_by_its_id(self):
+        with self.assertRaisesRegex(ValueError, "Product group 99 was not found in ad group 7"):
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "criterion_id": "99", "action": "EXCLUDE"}])
+
+    def test_split_bids_under_automated_bidding_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "Manual CPC"):
+            _call(_TreeAds(_brand_tree(), strategy="MAXIMIZE_CONVERSION_VALUE"), items=[
+                {"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
+                 "split": {"dimension": "condition", "children": [{"value": "NEW", "bid": 0.9}]}}])
+
+    def test_split_under_automated_bidding_sends_no_bids(self):
+        ads = _TreeAds(_brand_tree(), strategy="MAXIMIZE_CONVERSION_VALUE")
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
+                           "split": {"dimension": "condition", "children": [{"value": "NEW"}]}}])
+        self.assertFalse(any("cpc_bid_micros" in op["ad_group_criterion_operation"].get("create", {}) for op in _ops(ads)))
+
+    def test_the_same_node_twice_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "twice"):
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "criterion_id": "3", "action": "EXCLUDE"},
+                                                  {"ad_group_id": "7", "criterion_id": "3", "action": "BID", "cpc_bid": 1}])
+
+    def test_more_than_two_ad_groups_restructured_is_refused(self):
+        items = [{"ad_group_id": str(g), "criterion_id": "3", "action": "EXCLUDE"} for g in (7, 8, 9)]
+        with self.assertRaisesRegex(ValueError, "at most 2 ad groups"):
+            _call(_TreeAds(_brand_tree()), items=items)
+
+
+class PerformanceMaxTests(unittest.TestCase):
+    def _filters(self):
+        return [_pmax_node(1, "SUBDIVISION"),
+                _pmax_node(2, "UNIT_INCLUDED", 1, {"product_brand": {"value": "Acme"}}),
+                _pmax_node(3, "UNIT_INCLUDED", 1, {"product_brand": {}})]
+
+    def test_exclude_on_a_filter_builds_the_filter_equivalent(self):
+        ads = _TreeAds(filters=self._filters())
+        _call(ads, items=[{"asset_group_id": "5", "filter_id": "2", "action": "EXCLUDE"}])
+        ops = [op["asset_group_listing_group_filter_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _filter(2)})
+        self.assertEqual(ops[1]["create"], {"asset_group": GROUP, "type": "UNIT_EXCLUDED", "listing_source": "SHOPPING",
+                                            "parent_listing_group_filter": _filter(1),
+                                            "case_value": {"product_brand": {"value": "Acme"}}})
+
+    def test_split_a_filter(self):
+        ads = _TreeAds(filters=self._filters())
+        _call(ads, items=[{"asset_group_id": "5", "filter_id": "3", "action": "SPLIT",
+                           "split": {"dimension": "condition", "children": [{"value": "USED", "excluded": True}]}}])
+        ops = [op["asset_group_listing_group_filter_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _filter(3)})
+        self.assertEqual([op["create"]["type"] for op in ops[1:]], ["SUBDIVISION", "UNIT_EXCLUDED", "UNIT_INCLUDED"])
+        self.assertEqual(ops[1]["create"]["case_value"], {"product_brand": {}})
+
+    def test_bids_on_filters_are_refused(self):
+        for item in ({"filter_id": "2", "cpc_bid": 0.5}, {"filter_id": "2", "action": "BID", "cpc_bid": 0.5},
+                     {"filter_id": "3", "action": "SPLIT", "split": {"dimension": "condition",
+                                                                     "children": [{"value": "NEW", "bid": 1}]}}):
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, "take no bids"):
+                _call(_TreeAds(filters=self._filters()), items=[{"asset_group_id": "5", **item}])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,11 @@ A tree is ``None`` (all products) or ``{"dimension": str, "children": [node]}``;
 "bid": float | None, "excluded": bool, "dimension"?, "level"?, "index"?, "children"?}``. ``value: None`` is "Everything
 else". A node without a ``dimension`` splits along its parent's. Items come out in tree order (parents before children)
 with temporary ids from ``_Ids``, so the same tree always gives the same request.
+
+A tree read from Google (``read_tree``) has the same shape, with each node's resource name as ``id`` (the root too: a
+root with no children is the single group "All products"). ``change`` applies SPLIT / EXCLUDE / INCLUDE to it and
+``rebuild_items`` removes each changed node and recreates it, with its new children, in one request: listing groups are
+immutable (research/03 §2.11, research/02 §3.4).
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..tools import _engine, _planning
 from ..tools._area import micros
 from ..tools._engine import ItemChange
 from .tree import _Ids, _rn
@@ -42,6 +48,7 @@ class _Node:
     excluded: bool
     parent: int | None  # position in the flat list
     leaf: bool
+    id: str | None = None  # the resource name of a node read from Google
 
 
 def _word(dimension: str) -> str:
@@ -54,11 +61,11 @@ def _name(dimension: str, value: str | None) -> str:
 
 def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
     """The tree's nodes, parents before children, each checked on its own. Raises in words naming the node."""
-    if tree is None:
-        return [_Node("all products", None, None, None, None, None, False, None, True)]
+    if tree is None or (tree.get("id") and not tree.get("children")):  # a read tree's root with no children
+        return [_Node("all products", None, None, None, None, None, False, None, True, (tree or {}).get("id"))]
     if not tree.get("children"):
         raise ValueError("The product groups split all products but list no groups.")
-    out = [_Node("all products", None, None, None, None, None, False, None, False)]
+    out = [_Node("all products", None, None, None, None, None, False, None, False, tree.get("id"))]
 
     def walk(node: dict[str, Any], me: int, own_dim: str | None, ancestors: tuple[str, ...], depth: int) -> None:
         children = node.get("children") or []
@@ -106,7 +113,7 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
             excluded = bool(child.get("excluded"))
             if grand and excluded:
                 raise ValueError(f"{here} is excluded and split; only a last group can be excluded.")
-            out.append(_Node(here, dim, value, level, index, child.get("bid"), excluded, me, not grand))
+            out.append(_Node(here, dim, value, level, index, child.get("bid"), excluded, me, not grand, child.get("id")))
             if grand:
                 walk(child, len(out) - 1, dim, ancestors + (dim,), depth + 1)
 
@@ -163,49 +170,215 @@ def _items(cid: str, ids: _Ids, owner_key: str, tree: dict[str, Any] | None, *, 
     return [make(n, keys[i], keys[n.parent] if n.parent is not None else None) for i, n in enumerate(nodes)]
 
 
-def ad_group_items(cid: str, ids: _Ids, ad_group_key: str, tree: dict[str, Any] | None, *, manual_cpc: bool,
-                   default_bid_micros: int | None = None) -> list[ItemChange]:
-    """Shopping: the ad group's ``listing_group`` criteria. A positive last group takes its own bid, else the default."""
-    validate(tree, manual_cpc=manual_cpc)
-
-    def make(n: _Node, key: str, parent: str | None) -> ItemChange:
-        fields: dict[str, Any] = {"ad_group": ad_group_key, "status": "ENABLED",
-                                  "listing_group.type": "UNIT" if n.leaf else "SUBDIVISION"}
-        if parent:
-            fields["listing_group.parent_ad_group_criterion"] = parent
-        fields.update(_case_value(n, "listing_group."))
-        if n.excluded:
-            fields["negative"] = True
-        elif n.leaf and manual_cpc:
-            if n.bid is not None:
-                fields["cpc_bid_micros"] = micros(n.bid, f"the bid for {n.path}")
-            elif default_bid_micros:
-                fields["cpc_bid_micros"] = default_bid_micros
-            else:
-                raise ValueError(f"{n.path} needs a bid (there is no default bid to use).")
-        return ItemChange(resource="ad_group_criterion", key=key, operation="CREATE", fields=fields,
-                          name=f"product group {n.path}", temp_id=not n.leaf)
-
-    return _items(cid, ids, ad_group_key, tree, resource="ad_group_criterion", segment="adGroupCriteria", make=make)
+def _criterion(n: _Node, key: str, parent: str | None, ad_group_key: str, manual_cpc: bool,
+               default_bid_micros: int | None) -> ItemChange:
+    fields: dict[str, Any] = {"ad_group": ad_group_key, "status": "ENABLED",
+                              "listing_group.type": "UNIT" if n.leaf else "SUBDIVISION"}
+    if parent:
+        fields["listing_group.parent_ad_group_criterion"] = parent
+    fields.update(_case_value(n, "listing_group."))
+    if n.excluded:
+        fields["negative"] = True
+    elif n.leaf and manual_cpc:
+        if n.bid is not None:
+            fields["cpc_bid_micros"] = micros(n.bid, f"the bid for {n.path}")
+        elif default_bid_micros:
+            fields["cpc_bid_micros"] = default_bid_micros
+        else:
+            raise ValueError(f"{n.path} needs a bid (there is no default bid to use).")
+    return ItemChange(resource="ad_group_criterion", key=key, operation="CREATE", fields=fields,
+                      name=f"product group {n.path}", temp_id=not n.leaf)
 
 
-def asset_group_items(cid: str, ids: _Ids, asset_group_key: str, tree: dict[str, Any] | None) -> list[ItemChange]:
-    """Performance Max retail: the asset group's listing filters. No bids; an excluded group is an excluded unit."""
+def _filter(n: _Node, key: str, parent: str | None, asset_group_key: str) -> ItemChange:
+    kind = "SUBDIVISION" if not n.leaf else "UNIT_EXCLUDED" if n.excluded else "UNIT_INCLUDED"
+    fields: dict[str, Any] = {"asset_group": asset_group_key, "type": kind, "listing_source": "SHOPPING"}
+    if parent:
+        fields["parent_listing_group_filter"] = parent
+    fields.update(_case_value(n, ""))
+    return ItemChange(resource="asset_group_listing_group_filter", key=key, operation="CREATE", fields=fields,
+                      name=f"product filter {n.path}", temp_id=not n.leaf)
+
+
+def _no_bids(tree: dict[str, Any] | None) -> None:
     for n in _flatten(tree):
         if n.bid is not None:
             raise ValueError(f"{n.path} has a bid; Performance Max product filters take no bids.")
 
-    def make(n: _Node, key: str, parent: str | None) -> ItemChange:
-        kind = "SUBDIVISION" if not n.leaf else "UNIT_EXCLUDED" if n.excluded else "UNIT_INCLUDED"
-        fields: dict[str, Any] = {"asset_group": asset_group_key, "type": kind, "listing_source": "SHOPPING"}
-        if parent:
-            fields["parent_listing_group_filter"] = parent
-        fields.update(_case_value(n, ""))
-        return ItemChange(resource="asset_group_listing_group_filter", key=key, operation="CREATE", fields=fields,
-                          name=f"product filter {n.path}", temp_id=not n.leaf)
 
+def ad_group_items(cid: str, ids: _Ids, ad_group_key: str, tree: dict[str, Any] | None, *, manual_cpc: bool,
+                   default_bid_micros: int | None = None) -> list[ItemChange]:
+    """Shopping: the ad group's ``listing_group`` criteria. A positive last group takes its own bid, else the default."""
+    validate(tree, manual_cpc=manual_cpc)
+    return _items(cid, ids, ad_group_key, tree, resource="ad_group_criterion", segment="adGroupCriteria",
+                  make=lambda n, key, parent: _criterion(n, key, parent, ad_group_key, manual_cpc, default_bid_micros))
+
+
+def asset_group_items(cid: str, ids: _Ids, asset_group_key: str, tree: dict[str, Any] | None) -> list[ItemChange]:
+    """Performance Max retail: the asset group's listing filters. No bids; an excluded group is an excluded unit."""
+    _no_bids(tree)
     return _items(cid, ids, asset_group_key, tree, resource="asset_group_listing_group_filter",
-                  segment="assetGroupListingGroupFilters", make=make)
+                  segment="assetGroupListingGroupFilters", make=lambda n, key, parent: _filter(n, key, parent, asset_group_key))
+
+
+#: Where a tree lives: owner segment -> (resource, path prefix to listing_group fields, parent field, segment of nodes)
+_TREES = {
+    "adGroups": ("ad_group_criterion", "listing_group.", "listing_group.parent_ad_group_criterion", "adGroupCriteria"),
+    "assetGroups": ("asset_group_listing_group_filter", "", "parent_listing_group_filter", "assetGroupListingGroupFilters"),
+}
+_DIMENSION = {member: dim for dim, (member, _) in _MEMBER.items()}
+_UNSET = (None, "", 0, "UNSPECIFIED", "UNKNOWN")
+
+
+def _read_node(obj: Any, prefix: str, parent_field: str) -> tuple[dict[str, Any], str]:
+    """One listing group read from Google as a tree node, and its parent's resource name ("" for the root)."""
+    group = obj.listing_group if prefix else obj
+    case = group.case_value
+    member = type(case).pb(case).WhichOneof("dimension")
+    if member and member not in _DIMENSION:
+        raise ValueError(f"A product group is set by {member.removeprefix('product_').replace('_', ' ')}, which this "
+                         "tool can't rebuild; change this tree in Google Ads.")
+    node: dict[str, Any] = {"id": obj.resource_name, "dimension": _DIMENSION.get(member), "value": None, "bid": None,
+                            "children": []}
+    if member:
+        attr = _MEMBER[node["dimension"]][1]
+        value = _engine._plain(getattr(getattr(case, member), attr))
+        node["value"] = None if value in _UNSET else str(value)
+        for extra in ("level", "index"):
+            got = _engine._plain(getattr(getattr(case, member), extra, None))
+            if got not in _UNSET:
+                node[extra] = got
+    kind = _engine._plain(group.type_)
+    node["excluded"] = bool(obj.negative) if prefix else kind == "UNIT_EXCLUDED"
+    node["bid_micros"] = int(getattr(obj, "cpc_bid_micros", 0) or 0)
+    return node, _engine._get(obj, parent_field) or ""
+
+
+def read_tree(client: Any, cid: str, owner_key: str) -> dict[str, Any] | None:
+    """The product groups of a Shopping ad group (``.../adGroups/..``) or the product filters of a Performance Max asset
+    group (``.../assetGroups/..``) as a tree with ids; None when it has none. Siblings are in resource-name order, so
+    the same tree always gives the same request."""
+    resource, prefix, parent_field, _ = _TREES[owner_key.split("/")[2]]
+    values = [f"case_value.{member}.{attr}" for member, attr in _MEMBER.values()]
+    values += ["case_value.product_category.level", "case_value.product_type.level", "case_value.product_custom_attribute.index"]
+    fields = [f"{prefix}type", parent_field, *(prefix + v for v in values)]
+    if prefix:
+        fields += ["negative", "cpc_bid_micros"]
+        where = f"{resource}.ad_group = '{owner_key}' AND {resource}.type = 'LISTING_GROUP' AND {resource}.status != 'REMOVED'"
+    else:
+        where = f"{resource}.asset_group = '{owner_key}'"
+    query = f"SELECT {resource}.resource_name, {', '.join(f'{resource}.{f}' for f in fields)} FROM {resource} WHERE {where}"
+    service = client.get_service("GoogleAdsService")
+    rows = _planning.with_retry(lambda: list(service.search(customer_id=cid, query=query)))
+    nodes: dict[str, tuple[dict[str, Any], str]] = {}
+    for row in rows:
+        obj = getattr(row, resource)
+        nodes[obj.resource_name] = _read_node(obj, prefix, parent_field)
+    root = None
+    for rn in sorted(nodes):
+        node, parent = nodes[rn]
+        if parent in nodes:
+            nodes[parent][0]["children"].append(node)
+        elif not parent:
+            root = node
+    for node, _ in nodes.values():
+        # Google may leave an "Everything else" group's empty dimension out: it splits like its siblings.
+        known = next((c["dimension"] for c in node["children"] if c["dimension"]), None)
+        for child in node["children"]:
+            child["dimension"] = child["dimension"] or known
+    if root is not None:
+        root["dimension"] = root["children"][0]["dimension"] if root["children"] else None
+    return root
+
+
+def find(tree: dict[str, Any] | None, node_id: str) -> dict[str, Any] | None:
+    """The node of a read tree with this resource name."""
+    stack = [tree] if tree else []
+    while stack:
+        node = stack.pop()
+        if node.get("id") == node_id:
+            return node
+        stack += node.get("children") or []
+    return None
+
+
+def _new(node: dict[str, Any]) -> dict[str, Any]:
+    """A group the caller gives, without what marks a node read from Google (an id would make it look existing)."""
+    out = {k: v for k, v in node.items() if k not in ("id", "bid_micros")}
+    if isinstance(node.get("children"), list):
+        out["children"] = [_new(c) if isinstance(c, dict) else c for c in node["children"]]
+    return out
+
+
+def change(tree: dict[str, Any], node_id: str, action: str, *, split: Any = None, bid: float | None = None,
+           manual_cpc: bool = False) -> None:
+    """Apply one SPLIT, EXCLUDE or INCLUDE to a read tree, refusing in words what Google would refuse, naming the node
+    by its path. SPLIT makes a last group a split one with ``split``'s groups plus an "Everything else" group; under
+    Manual CPC its new groups take ``bid``, else the split group's own bid. INCLUDE under Manual CPC needs ``bid``."""
+    n = next(n for n in _flatten(tree) if n.id == node_id)
+    source = find(tree, node_id)
+    where = n.path[:1].upper() + n.path[1:]
+    if not n.leaf:
+        raise ValueError(f"{where} is split into groups; {action.lower()} one of its last groups instead.")
+    if action == "SPLIT":
+        if n.excluded:
+            raise ValueError(f"{where} is excluded; include it again before splitting it.")
+        if not isinstance(split, dict) or not isinstance(split.get("children"), list) or not split["children"]:
+            raise ValueError(f"{where}: give split as {{dimension, children: [{{value, bid?, excluded?}}]}}.")
+        dimension = split.get("dimension")
+        if not all(isinstance(c, dict) for c in split["children"]):
+            raise ValueError(f"{where}: each group of the split is an object with its value.")
+        children = [{**_new(c), "dimension": c.get("dimension") or dimension} for c in split["children"]]
+        if all(c.get("value") is not None for c in children):
+            children.append({"value": None, "dimension": dimension})
+        default = bid if bid is not None else (source.get("bid_micros") or 0) / 1_000_000 or None
+        for child in children:
+            if manual_cpc and child.get("bid") is None and not child.get("excluded") and not child.get("children"):
+                child["bid"] = default
+        source["children"] = children
+        if n.parent is None:  # a node's own dimension is how it was split from its parent; the root's is its groups'
+            source["dimension"] = dimension
+    elif action == "EXCLUDE":
+        if n.parent is None:
+            raise ValueError("All products can't be excluded; pause the ad group or asset group instead.")
+        if n.excluded:
+            raise ValueError(f"{where} is already excluded.")
+        source["excluded"] = True
+    elif action == "INCLUDE":
+        if not n.excluded:
+            raise ValueError(f"{where} isn't excluded.")
+        if manual_cpc and bid is None:
+            raise ValueError(f"{where}: under Manual CPC an included product group needs its bid; give cpc_bid.")
+        source["excluded"], source["bid"] = False, bid
+    else:
+        raise ValueError(f"Unknown action {action!r}.")
+
+
+def rebuild_items(cid: str, ids: _Ids, owner_key: str, tree: dict[str, Any], changed: set[str], *,
+                  manual_cpc: bool) -> list[ItemChange]:
+    """The whole tree checked as at launch, then one request's items: each changed node removed, then recreated with its
+    new children under the same parent (parents before children)."""
+    resource, _, _, segment = _TREES[owner_key.split("/")[2]]
+    shopping = resource == "ad_group_criterion"
+    if shopping:
+        validate(tree, manual_cpc=manual_cpc)
+    else:
+        _no_bids(tree)
+    nodes = _flatten(tree)
+    owner = owner_key.rsplit("/", 1)[-1]
+    keys = [n.id if n.id and n.id not in changed else _rn(cid, segment, f"{owner}~{ids.next()}") for n in nodes]
+    removes, creates = [], []
+    for i, n in enumerate(nodes):
+        if n.id and n.id not in changed:
+            continue
+        if n.id:
+            word = "product group" if shopping else "product filter"
+            removes.append(ItemChange(resource=resource, key=n.id, operation="REMOVE", entity=word.capitalize(),
+                                      name=f"{word} {n.path}", reads=["status"] if shopping else []))
+        parent = keys[n.parent] if n.parent is not None else None
+        creates.append(_criterion(n, keys[i], parent, owner_key, manual_cpc, None) if shopping
+                       else _filter(n, keys[i], parent, owner_key))
+    return removes + creates
 
 
 def _column(n: _Node) -> str | None:

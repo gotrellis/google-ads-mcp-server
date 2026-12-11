@@ -1,0 +1,166 @@
+"""manage_asset_groups: pause/enable as before; text assets and signals added to or removed from an existing Performance
+Max asset group, with Google's minimums and limits kept.
+
+Run with: ``uv run python -m unittest tests.test_manage_asset_groups``
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from types import SimpleNamespace as NS
+
+from google_ads_mcp.tools import manage_asset_groups
+from tests.test_engine import CID, FakeAds, _client
+
+GROUP = f"customers/{CID}/assetGroups/5"
+CAMPAIGN = f"customers/{CID}/campaigns/12"
+#: A full asset group's text: (field type, asset id, text)
+FULL_TEXT = [("HEADLINE", "61", "Soft rugs"), ("HEADLINE", "62", "Wool rugs"), ("HEADLINE", "63", "Rugs on sale"),
+             ("LONG_HEADLINE", "64", "Handmade wool rugs for every room"),
+             ("DESCRIPTION", "65", "Free shipping on all rugs."),
+             ("DESCRIPTION", "66", "Our rugs are woven by hand from undyed wool, and every one ships free within a week."),
+             ("BUSINESS_NAME", "67", "Rug Co")]
+
+
+def _link(field_type, asset_id):
+    return f"customers/{CID}/assetGroupAssets/5~{asset_id}~{field_type}"
+
+
+class _GroupAds(FakeAds):
+    """FakeAds that also answers an asset group's text links and its signals."""
+
+    def __init__(self, texts=FULL_TEXT, themes=0, brand_guidelines=False):
+        state = {
+            GROUP: ("asset_group", {"name": "Spring PMax", "status": "ENABLED", "campaign": CAMPAIGN}),
+            CAMPAIGN: ("campaign", {"name": "PMax", "brand_guidelines_enabled": brand_guidelines}),
+            **{_link(ft, a): ("asset_group_asset", {"status": "ENABLED"}) for ft, a, _ in texts},
+            **{f"customers/{CID}/assetGroupSignals/5~{900 + i}": ("asset_group_signal", {}) for i in range(themes)},
+        }
+        super().__init__(state)
+        self.texts, self.themes = list(texts), themes
+
+    def search(self, customer_id, query):
+        if "asset_group_asset.asset_group =" in query:
+            return [NS(asset_group_asset=NS(field_type=NS(name=ft), asset=f"customers/{CID}/assets/{a}"),
+                       asset=NS(text_asset=NS(text=text))) for ft, a, text in self.texts]
+        if "asset_group_signal.asset_group =" in query:
+            return [NS(asset_group_signal=NS(resource_name=f"customers/{CID}/assetGroupSignals/5~{900 + i}",
+                                             search_theme=NS(text=f"theme {i}"))) for i in range(self.themes)]
+        return super().search(customer_id, query)
+
+
+def _call(ads, **args):
+    return json.loads(manage_asset_groups.call(_client(ads), {"customer_id": CID, "_account_currency": "USD", **args})[0].text)
+
+
+def _ops(ads):
+    return ads.requests[0]["mutate_operations"]
+
+
+def _item(kind, action, **kw):
+    return {"asset_group_id": "5", "kind": kind, "action": action, **kw}
+
+
+class StatusTests(unittest.TestCase):
+    """Pause and enable behave exactly as before."""
+
+    def test_pause_is_one_update_applied_with_partial_failure(self):
+        ads = _GroupAds()
+        args = {"items": [{"asset_group_id": "5", "status": "PAUSED"}]}
+        proposal = _call(ads, **args)
+        self.assertEqual(_ops(ads), [{"asset_group_operation": {"update": {"resource_name": GROUP, "status": "PAUSED"},
+                                                                "update_mask": {"paths": ["status"]}}}])
+        _call(ads, **args, validate_only=False, checksum=proposal["checksum"])
+        self.assertTrue(ads.requests[-1]["partial_failure"])
+
+    def test_placing_an_existing_asset_still_points_to_manage_assets(self):
+        with self.assertRaisesRegex(ValueError, "manage_assets \\(level ASSET_GROUP\\)"):
+            _call(_GroupAds(), items=[{"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
+
+
+class TextTests(unittest.TestCase):
+    def test_add_a_headline_creates_the_text_then_links_it(self):
+        ads = _GroupAds()
+        out = _call(ads, items=[_item("HEADLINE", "ADD", text="Rugs that last")])
+        ops = _ops(ads)
+        self.assertEqual(ops[0]["asset_operation"]["create"]["text_asset"], {"text": "Rugs that last"})
+        link = ops[1]["asset_group_asset_operation"]["create"]
+        self.assertEqual((link["asset_group"], link["asset"], link["field_type"]), (GROUP, ops[0]["asset_operation"]["create"]["resource_name"], "HEADLINE"))
+        self.assertEqual(out["status"], "PROPOSED")
+
+    def test_removing_one_of_the_three_required_headlines_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "headlines.*at least 3"):
+            _call(_GroupAds(), items=[_item("HEADLINE", "REMOVE", asset_id="61")])
+
+    def test_a_replace_in_one_call_is_allowed_and_atomic(self):
+        ads = _GroupAds()
+        args = {"items": [_item("HEADLINE", "REMOVE", asset_id="61"), _item("HEADLINE", "ADD", text="Rugs that last")]}
+        proposal = _call(ads, **args)
+        kinds = [next(iter(op)) for op in _ops(ads)]
+        self.assertEqual(kinds, ["asset_operation", "asset_group_asset_operation", "asset_group_asset_operation"])
+        self.assertEqual(_ops(ads)[1]["asset_group_asset_operation"], {"remove": _link("HEADLINE", "61")})
+        self.assertTrue(proposal.get("keep_together"))
+        _call(ads, **args, validate_only=False, checksum=proposal["checksum"])
+        self.assertFalse(ads.requests[-1]["partial_failure"])
+
+    def test_the_last_short_description_cannot_go(self):
+        long = "Our rugs are woven by hand from undyed wool and every one ships free in a week."
+        with self.assertRaisesRegex(ValueError, "60 characters or fewer"):
+            _call(_GroupAds(), items=[_item("DESCRIPTION", "REMOVE", asset_id="65"), _item("DESCRIPTION", "ADD", text=long)])
+
+    def test_the_most_headlines(self):
+        texts = FULL_TEXT + [("HEADLINE", str(70 + i), f"Rug {i}") for i in range(12)]
+        with self.assertRaisesRegex(ValueError, "at most 15 headlines"):
+            _call(_GroupAds(texts=texts), items=[_item("HEADLINE", "ADD", text="One more")])
+
+    def test_a_headline_over_30_characters_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "the most is 30"):
+            _call(_GroupAds(), items=[_item("HEADLINE", "ADD", text="x" * 31)])
+
+    def test_a_business_name_is_one_so_it_is_replaced(self):
+        with self.assertRaisesRegex(ValueError, "at most 1 business name"):
+            _call(_GroupAds(), items=[_item("BUSINESS_NAME", "ADD", text="Rug Company")])
+        ads = _GroupAds()
+        _call(ads, items=[_item("BUSINESS_NAME", "REMOVE", asset_id="67"), _item("BUSINESS_NAME", "ADD", text="Rug Company")])
+        self.assertEqual(_ops(ads)[2]["asset_group_asset_operation"]["create"]["field_type"], "BUSINESS_NAME")
+
+    def test_business_name_under_brand_guidelines_is_on_the_campaign(self):
+        with self.assertRaisesRegex(ValueError, "brand guidelines.*campaign"):
+            _call(_GroupAds(brand_guidelines=True), items=[_item("BUSINESS_NAME", "ADD", text="Rug Company")])
+
+
+class SignalTests(unittest.TestCase):
+    def test_adding_a_search_theme_previews(self):
+        ads = _GroupAds()
+        out = _call(ads, items=[_item("SEARCH_THEME", "ADD", text="wool rugs for living rooms")])
+        self.assertEqual(out["status"], "PROPOSED")
+        create = _ops(ads)[0]["asset_group_signal_operation"]["create"]
+        self.assertEqual(create, {"asset_group": GROUP, "search_theme": {"text": "wool rugs for living rooms"}})
+
+    def test_a_search_theme_has_at_most_ten_words(self):
+        with self.assertRaisesRegex(ValueError, "the most is 10 words"):
+            _call(_GroupAds(), items=[_item("SEARCH_THEME", "ADD", text=" ".join(["rug"] * 11))])
+
+    def test_at_most_fifty_search_themes_per_group(self):
+        with self.assertRaisesRegex(ValueError, "at most 50 search themes"):
+            _call(_GroupAds(themes=49), items=[_item("SEARCH_THEME", "ADD", text="a"), _item("SEARCH_THEME", "ADD", text="b")])
+
+    def test_an_audience_signal_is_an_audience_scoped_to_the_group(self):
+        ads = _GroupAds()
+        _call(ads, items=[_item("AUDIENCE", "ADD", user_list="321")])
+        audience = _ops(ads)[0]["audience_operation"]["create"]
+        self.assertEqual((audience["scope"], audience["asset_group"]), ("ASSET_GROUP", GROUP))
+        self.assertEqual(audience["dimensions"][0]["audience_segments"]["segments"][0],
+                         {"user_list": {"user_list": f"customers/{CID}/userLists/321"}})
+        signal = _ops(ads)[1]["asset_group_signal_operation"]["create"]
+        self.assertEqual(signal, {"asset_group": GROUP, "audience": {"audience": audience["resource_name"]}})
+
+    def test_remove_a_signal(self):
+        ads = _GroupAds(themes=1)
+        _call(ads, items=[_item("SEARCH_THEME", "REMOVE", signal_id="900")])
+        self.assertEqual(_ops(ads), [{"asset_group_signal_operation": {"remove": f"customers/{CID}/assetGroupSignals/5~900"}}])
+
+
+if __name__ == "__main__":
+    unittest.main()
