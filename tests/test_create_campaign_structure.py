@@ -99,6 +99,16 @@ class CreateCampaignStructureTests(unittest.TestCase):
             tool.call(_client(ads), args)
         self.assertEqual(ads.requests, [])
 
+    def test_type_without_builder_refused_plainly(self):
+        from unittest import mock
+
+        from google_ads_mcp.launch import steps
+
+        with mock.patch.dict(steps.KINDS, {"NEW_TYPE": ("new_campaign", "new_ad_group")}):
+            with self.assertRaises(ValueError) as caught:
+                _call(LaunchAds(), campaign_type="NEW_TYPE", tree={"campaign": {}})
+        self.assertIn("not available yet", str(caught.exception))
+
     def test_demand_gen_previews(self):
         from tests.test_launch_demand_gen import _tree as demand_gen_tree
 

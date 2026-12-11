@@ -210,9 +210,18 @@ class AdTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "landscape or square"):
             _build(_tree(None, _group(_ad(landscape_images=None, portrait_images=[{"asset_id": "5"}]))))
 
-    def test_image_ad_needs_a_headline_of_30_or_fewer(self):
-        with self.assertRaisesRegex(ValueError, "30 characters or fewer"):
-            _build(_tree(None, _group(_ad(headlines=["Running shoes for every distance, free"]))))
+    def test_image_ad_headlines_over_30_are_not_refused(self):
+        items = _build(_tree(None, _group(_ad(headlines=["Running shoes for every distance, free"]))))
+        self.assertEqual(len(_by(items, "ad_group_ad")), 1)
+
+    def test_image_ad_needs_a_headline(self):
+        with self.assertRaisesRegex(ValueError, "still needs: headlines"):
+            _build(_tree(None, _group(_ad(headlines=None))))
+
+    def test_final_url_with_asset_in_it_is_still_compared(self):
+        ad = _by(_build(_tree(None, _group(_ad(final_urls=["https://x.com/assets/p"])))), "ad_group_ad")[0]
+        self.assertNotIn("ad.final_urls", ad.write_only)
+        self.assertIn("ad.demand_gen_multi_asset_ad.marketing_images", ad.write_only)
 
     def test_image_ad_headline_over_40_refused(self):
         with self.assertRaisesRegex(ValueError, "the most is 40"):
@@ -235,12 +244,22 @@ class AdTests(unittest.TestCase):
         self.assertEqual(ad["ad.demand_gen_video_responsive_ad.videos"], [{"asset": video.key}])
         self.assertEqual(ad["ad.demand_gen_video_responsive_ad.business_name"], {"text": "Acme Shoes"})
 
+    def test_video_ad_with_no_text_builds(self):
+        video = _video(headlines=None, long_headlines=None, descriptions=None)
+        ad = _by(_build(_tree(None, _group(video))), "ad_group_ad")[0].fields
+        self.assertNotIn("ad.demand_gen_video_responsive_ad.headlines", ad)
+        self.assertEqual(ad["ad.demand_gen_video_responsive_ad.business_name"], {"text": "Acme Shoes"})
+
+    def test_video_ad_text_over_five_refused(self):
+        with self.assertRaisesRegex(ValueError, "0 to 5 long headlines"):
+            _build(_tree(None, _group(_video(long_headlines=[f"Long {i}" for i in range(6)]))))
+
     def test_video_ad_without_logo_refused(self):
         with self.assertRaisesRegex(ValueError, "still needs: logos"):
             _build(_tree(None, _group(_video(logos=None))))
 
     def test_video_ad_takes_at_most_five_videos(self):
-        with self.assertRaisesRegex(ValueError, "videos"):
+        with self.assertRaisesRegex(ValueError, "1 to 5 videos"):
             _build(_tree(None, _group(_video(videos=[f"https://youtu.be/dQw4w9WgXc{i}" for i in range(6)]))))
 
     def test_carousel_ad_makes_its_cards(self):
@@ -264,7 +283,26 @@ class AdTests(unittest.TestCase):
 
     def test_carousel_card_image_must_already_be_in_the_account(self):
         cards = [{"square_image": SQUARE, "headline": "One"}, *_cards(1)]
-        with self.assertRaisesRegex(ValueError, "already in the account"):
+        with self.assertRaisesRegex(ValueError, "already be in the account.*manage_assets"):
+            _build(_tree(None, _group(_carousel(cards=cards))))
+
+    def test_carousel_card_takes_landscape_and_square_together(self):
+        cards = [{"landscape_image": {"asset_id": str(800 + i)}, "square_image": {"asset_id": str(900 + i)},
+                  "headline": f"Card {i}"} for i in range(2)]
+        items = _build(_tree(None, _group(_carousel(cards=cards))))
+        card = [i for i in _by(items, "asset") if "demand_gen_carousel_card_asset.headline" in i.fields][0].fields
+        self.assertEqual(card["demand_gen_carousel_card_asset.marketing_image_asset"], f"customers/{CID}/assets/800")
+        self.assertEqual(card["demand_gen_carousel_card_asset.square_marketing_image_asset"],
+                         f"customers/{CID}/assets/900")
+
+    def test_carousel_card_with_only_a_portrait_image_refused(self):
+        cards = [{"portrait_image": {"asset_id": "700"}, "headline": "One"}, *_cards(1)]
+        with self.assertRaisesRegex(ValueError, "needs a landscape_image or a square_image"):
+            _build(_tree(None, _group(_carousel(cards=cards))))
+
+    def test_carousel_cards_must_share_their_shapes(self):
+        cards = [{"landscape_image": {"asset_id": "800"}, "headline": "One"}, *_cards(1)]
+        with self.assertRaisesRegex(ValueError, "same shapes"):
             _build(_tree(None, _group(_carousel(cards=cards))))
 
     def test_product_ad_with_the_feed_gets_all_products(self):

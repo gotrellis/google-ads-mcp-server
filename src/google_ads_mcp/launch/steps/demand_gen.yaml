@@ -374,29 +374,40 @@ demand_gen_ad:
 
   - step: Text
     questions:
+      # headlines, long_headlines and descriptions: an image ad needs 1 to 5; a video ad's are optional (Google
+      # requires none), so each kind has its own question.
       - key: headlines
         path: ad_group_ad.ad.demand_gen_multi_asset_ad.headlines
-        covers: [ad_group_ad.ad.demand_gen_video_responsive_ad.headlines]
-        text: Headlines (1 to 5, up to 40 characters; on an image ad at least one of 30 or fewer)
+        text: Headlines (1 to 5, up to 40 characters; one of 30 or fewer lets the ad serve on the Display Network)
         kind: list
-        when: kind in [IMAGE, VIDEO]
+        when: kind == IMAGE
         required: true
-        limits: {min_items: 1, max_items: 5, max_chars: 40, one_at_most_chars: 30}
-      - key: long_headlines
-        path: ad_group_ad.ad.demand_gen_video_responsive_ad.long_headlines
-        text: Long headlines (1 to 5, up to 90 characters)
+        limits: {min_items: 1, max_items: 5, max_chars: 40}
+      - key: headlines
+        path: ad_group_ad.ad.demand_gen_video_responsive_ad.headlines
+        text: Headlines (up to 5, up to 40 characters), optional
         kind: list
         when: kind == VIDEO
+        limits: {max_items: 5, max_chars: 40}
+      - key: long_headlines
+        path: ad_group_ad.ad.demand_gen_video_responsive_ad.long_headlines
+        text: Long headlines (up to 5, up to 90 characters), optional
+        kind: list
+        when: kind == VIDEO
+        limits: {max_items: 5, max_chars: 90}
+      - key: descriptions
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.descriptions
+        text: Descriptions (1 to 5, up to 90 characters)
+        kind: list
+        when: kind == IMAGE
         required: true
         limits: {min_items: 1, max_items: 5, max_chars: 90}
       - key: descriptions
-        path: ad_group_ad.ad.demand_gen_multi_asset_ad.descriptions
-        covers: [ad_group_ad.ad.demand_gen_video_responsive_ad.descriptions]
-        text: Descriptions (1 to 5, up to 90 characters)
+        path: ad_group_ad.ad.demand_gen_video_responsive_ad.descriptions
+        text: Descriptions (up to 5, up to 90 characters), optional
         kind: list
-        when: kind in [IMAGE, VIDEO]
-        required: true
-        limits: {min_items: 1, max_items: 5, max_chars: 90}
+        when: kind == VIDEO
+        limits: {max_items: 5, max_chars: 90}
       - key: headline
         path: ad_group_ad.ad.demand_gen_carousel_ad.headline
         covers: [ad_group_ad.ad.demand_gen_product_ad.headline]
@@ -475,8 +486,9 @@ demand_gen_ad:
       - key: cards
         path: ad_group_ad.ad.demand_gen_carousel_ad.carousel_cards
         covers: [asset.demand_gen_carousel_card_asset, asset.final_urls]
-        text: "Carousel cards (2 to 10), each {landscape_image, square_image or portrait_image: {asset_id} of an image
-          already in the account (one shape for every card), headline (up to 40 characters), final_urls (optional; the
+        text: "Carousel cards (2 to 10), each {landscape_image and/or square_image, optional portrait_image: each
+          {asset_id} of an image already in the account (upload new ones first with manage_assets); every card the
+          same shapes, headline (up to 40 characters), final_urls (optional; the
           ad's by default), call_to_action_text (optional)}"
         kind: list
         when: kind == CAROUSEL

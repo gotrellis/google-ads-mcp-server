@@ -15,10 +15,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..tools import _area, _media
+from ..tools import _area
 from ..tools._engine import ItemChange
-from . import images, listing_groups, steps
-from .tree import MAX_OPERATIONS, _Ids, _require, _rn, _text, _urls, campaign_items, operation_count, refuse_lifecycle
+from . import listing_groups, steps
+from .assets import Launch
+from .tree import MAX_OPERATIONS, _require, _rn, _text, _urls, campaign_items, operation_count, refuse_lifecycle
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"})
 #: answer -> (field type, what one is called, (fewest, most), characters)
@@ -58,44 +59,10 @@ def _id(key: str) -> str:
     return key.rsplit("/", 1)[-1]
 
 
-class _Launch:
-    """What one launch shares: temporary ids, and every new asset (sent before the campaign, so the asset links of an
-    asset group stay one consecutive block). One asset per identical text, video or image bytes."""
-
-    def __init__(self, cid: str) -> None:
-        self.cid, self.ids = cid, _Ids()
-        self.assets: list[ItemChange] = []
-        self.made: dict[str, str] = {}  # text or video id -> asset key
-        self.seen: dict[str, str] = {}  # image checksum -> asset key
-
-    def _asset(self, token: str, fields: dict[str, Any], entity: str, ref: str) -> str:
-        if token not in self.made:
-            key = self.made[token] = _rn(self.cid, "assets", self.ids.next())
-            self.assets.append(ItemChange(resource="asset", key=key, operation="CREATE", fields=fields, temp_id=True,
-                                          entity=entity, name=f"{entity} '{token.split(':', 1)[1]}'", ref=ref))
-        return self.made[token]
-
-    def text(self, text: str, ref: str) -> str:
-        return self._asset(f"text:{text}", {"text_asset.text": text}, "Text", ref)
-
-    def video(self, value: Any, ref: str) -> str:
-        video = _media.youtube_id(value)
-        return self._asset(f"video:{video}", {"youtube_video_asset.youtube_video_id": video}, "YouTube video", ref)
-
-    def image(self, entry: Any, field_type: str, what: str, ref: str) -> str:
-        if not isinstance(entry, dict):
-            raise ValueError(f"{what}: give an image as {{asset_id}} or {{image_base64, filename}}.")
-        change, key = images.image_ref(self.cid, self.ids, entry, field_type, what, seen=self.seen)
-        if change:
-            change.ref = ref
-            self.assets.append(change)
-        return key
-
-
 class _Links:
     """The asset links of one campaign or asset group, refusing the same asset twice in one field."""
 
-    def __init__(self, launch: _Launch, owner_key: str, *, group: bool, where: str) -> None:
+    def __init__(self, launch: Launch, owner_key: str, *, group: bool, where: str) -> None:
         self.launch, self.owner_key, self.group, self.where = launch, owner_key, group, where
         self.items: list[ItemChange] = []
 
@@ -137,7 +104,7 @@ def _brand(links: _Links, a: dict[str, Any], ref: str, *, required: bool) -> Non
                       f"{label} {i + 1}", item_ref)
 
 
-def _campaign(launch: _Launch, answers: dict[str, Any], group: dict[str, Any]) -> tuple[list[ItemChange], str, bool, bool]:
+def _campaign(launch: Launch, answers: dict[str, Any], group: dict[str, Any]) -> tuple[list[ItemChange], str, bool, bool]:
     """The campaign's items in Google's order (its new assets come from ``launch.assets``), its key, and whether brand
     guidelines are on and it is retail."""
     head, campaign_key, _name = campaign_items(launch.cid, launch.ids, answers, kind="pmax_campaign",
@@ -179,7 +146,7 @@ def _campaign(launch: _Launch, answers: dict[str, Any], group: dict[str, Any]) -
     return [budget, campaign, *links.items, *rest], campaign_key, brand_on, retail
 
 
-def _signals(launch: _Launch, group_key: str, a: dict[str, Any], where: str, ref: str) -> list[ItemChange]:
+def _signals(launch: Launch, group_key: str, a: dict[str, Any], where: str, ref: str) -> list[ItemChange]:
     cid, out = launch.cid, []
 
     def signal(fields: dict[str, Any], name: str, item_ref: str) -> None:
@@ -215,7 +182,7 @@ def _signals(launch: _Launch, group_key: str, a: dict[str, Any], where: str, ref
     return out
 
 
-def _asset_group(launch: _Launch, campaign_key: str, group: dict[str, Any], index: int, *, brand_on: bool | None,
+def _asset_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: int, *, brand_on: bool | None,
                  retail: bool | None) -> list[ItemChange]:
     """One asset group, its asset links (one block), audiences, signals and product filters. ``brand_on`` / ``retail``
     are None under an existing campaign (not read): Google's preview then has the last word on them."""
@@ -272,7 +239,7 @@ def _asset_group(launch: _Launch, campaign_key: str, group: dict[str, Any], inde
 
 def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemChange]:
     """The operations of a Performance Max launch (``tree.BUILDERS["PERFORMANCE_MAX"]``)."""
-    launch = _Launch(cid)
+    launch = Launch(cid)
     groups = list(tree.get("asset_groups") or [])
     if tree.get("campaign_id"):
         campaign_key = _rn(cid, "campaigns", _area.digits(tree["campaign_id"], "campaign_id"))

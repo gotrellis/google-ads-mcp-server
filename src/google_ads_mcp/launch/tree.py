@@ -553,8 +553,6 @@ def check_children(campaign_type: str, tree: dict[str, Any]) -> None:
 def build_tree(campaign_type: str, cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
     """The operations of a launch of ``campaign_type``, by that type's builder."""
     check_children(campaign_type, tree)
-    if campaign_type not in BUILDERS:
-        raise ValueError(f"Launching {campaign_type} campaigns is not available yet.")
     return BUILDERS[campaign_type](cid, tree, check_cap=check_cap)
 
 
