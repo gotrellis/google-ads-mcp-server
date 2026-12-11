@@ -73,6 +73,7 @@ TOOL = Tool(
 def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bool = False) -> dict[str, Any] | None:
     """The next questions for the first incomplete part of the tree, or None when it is complete. With
     ``fill_defaults`` only a missing required answer is asked for: every optional one takes Google's default."""
+    launch_tree.check_children(campaign_type, tree)
     parts: list[tuple[str, str, dict[str, Any]]] = []
     if not tree.get("campaign_id"):
         parts.append(("campaign", steps.KINDS[campaign_type][0], dict(tree.get("campaign") or {})))

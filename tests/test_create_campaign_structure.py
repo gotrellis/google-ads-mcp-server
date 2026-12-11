@@ -101,8 +101,21 @@ class CreateCampaignStructureTests(unittest.TestCase):
 
     def test_type_without_builder_refused_plainly(self):
         with self.assertRaises(ValueError) as caught:
-            _call(LaunchAds(), campaign_type="PERFORMANCE_MAX", tree={"campaign": {}})
+            _call(LaunchAds(), campaign_type="SHOPPING", tree={"campaign": {}})
         self.assertIn("not available yet", str(caught.exception))
+
+    def test_wrong_child_key_is_named_before_any_question(self):
+        with self.assertRaises(ValueError) as caught:
+            _call(LaunchAds(), campaign_type="PERFORMANCE_MAX", tree={"campaign": {}, "ad_groups": [{}]})
+        self.assertIn("asset_groups", str(caught.exception))
+
+    def test_performance_max_previews(self):
+        from tests.test_launch_performance_max import _tree as pmax_tree
+
+        ads = LaunchAds()
+        out = _call(ads, campaign_type="PERFORMANCE_MAX", tree=pmax_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
 
     def test_incomplete_tree_returns_next_questions_without_calling_google(self):
         ads = LaunchAds()
@@ -247,8 +260,6 @@ class CeilingMessageTests(unittest.TestCase):
 
 class ToolSchemaTests(unittest.TestCase):
     def test_tool_schema_describes_the_tree(self):
-        from google_ads_mcp.launch import steps
-
         self.assertEqual(tool.TOOL.input_schema["properties"]["tree"]["type"], "object")
         self.assertNotIn("properties", tool.TOOL.input_schema["properties"]["tree"])
         self.assertEqual(tool.TOOL.input_schema["properties"]["campaign_type"]["enum"],

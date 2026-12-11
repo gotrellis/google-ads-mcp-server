@@ -22,7 +22,7 @@ MORE_SETTINGS_SEEN = "more_settings_seen"
 #: Which steps file holds each kind.
 FILES = {
     "search_campaign": "search.yaml", "search_ad_group": "search.yaml",
-    "pmax_campaign": "pmax.yaml", "pmax_asset_group": "pmax.yaml",
+    "pmax_campaign": "performance_max.yaml", "pmax_asset_group": "performance_max.yaml",
     "shopping_campaign": "shopping.yaml", "shopping_ad_group": "shopping.yaml",
     "demand_gen_campaign": "demand_gen.yaml", "demand_gen_ad_group": "demand_gen.yaml", "demand_gen_ad": "demand_gen.yaml",
 }
@@ -131,12 +131,13 @@ def with_defaults(kind: str, answers: dict[str, Any]) -> dict[str, Any]:
     known = {q.key for q in load(kind)}
     out = dict(answers)
     while True:  # a default can make another question apply (final URL expansion follows text customization)
-        live = {q.key: q for q in applicable(kind, out)}
         before = dict(out)
+        for q in applicable(kind, out):
+            if out.get(q.key) is None and q.default is not None:
+                out[q.key] = q.default
+        # Defaults first: a business name answered under a skipped brand guidelines question (default on) is kept.
+        live = {q.key for q in applicable(kind, out)}
         out = {k: v for k, v in out.items() if k in live or k not in known}
-        for key, q in live.items():
-            if out.get(key) is None and q.default is not None:
-                out[key] = q.default
         if out == before:
             return out
 
@@ -146,23 +147,6 @@ def as_dicts(questions: list[Question]) -> list[dict[str, Any]]:
     return [{**{k: getattr(q, k) for k in keep}, "options": [list(o) for o in q.options]} for q in questions]
 
 
-#: The JSON type of each question kind. A multi_choice has none: its default is a word (ACCOUNT_DEFAULTS), not a list.
-_JSON_TYPES = {"choice": "string", "text": "string", "date": "string", "number": "number", "money": "number",
-               "yes_no": "boolean", "list": "array", "object": "object"}
-#: The shape of one item of the lists whose items the launch reads field by field (``launch/tree.py``).
-_ITEMS = {
-    "keywords": {"type": "object", "properties": {
-        "text": {"type": "string"},
-        "match_type": {"type": "string", "enum": ["BROAD", "PHRASE", "EXACT"]},
-        "cpc_bid": {"type": "number", "description": "Optional; in the account's currency."},
-        "final_urls": {"type": "array", "items": {"type": "string"}, "description": "Optional."}}},
-    "ads": {"type": "object", "properties": {
-        "headlines": {"type": "array", "description": "Text, or {text, pin} to pin it (HEADLINE_1...)."},
-        "descriptions": {"type": "array", "description": "Text, or {text, pin} to pin it (DESCRIPTION_1...)."},
-        "final_urls": {"type": "array", "items": {"type": "string"}},
-        "path1": {"type": "string"},
-        "path2": {"type": "string", "description": "Only with path1."}}},
-}
 #: The question kinds of each campaign type: (campaign, then its children: ad group, asset group, ad).
 KINDS: dict[str, tuple[str, ...]] = {
     "SEARCH": ("search_campaign", "search_ad_group"),
@@ -170,52 +154,3 @@ KINDS: dict[str, tuple[str, ...]] = {
     "SHOPPING": ("shopping_campaign", "shopping_ad_group"),
     "DEMAND_GEN": ("demand_gen_campaign", "demand_gen_ad_group", "demand_gen_ad"),
 }
-
-
-def _property(q: Question) -> dict[str, Any]:
-    notes = [q.text]
-    if q.required:
-        notes.append("Required.")
-    if q.default is not None:
-        notes.append(f"Default: {q.default}.")
-    if q.when:
-        notes.append(f"Only when {q.when}.")
-    if q.options_from:
-        notes.append(f"Options are the account's {q.options_from.replace('_', ' ')}.")
-    if q.options and q.kind != "choice":
-        notes.append("Options: " + ", ".join(str(value) for value, _ in q.options) + ".")
-    if q.limits:
-        notes.append("Limits: " + ", ".join(f"{k} {v}" for k, v in q.limits.items()) + ".")
-    out: dict[str, Any] = {"description": " ".join(notes)}
-    if q.kind in _JSON_TYPES:
-        out["type"] = _JSON_TYPES[q.kind]
-    if q.kind == "choice" and q.options:
-        out["enum"] = [value for value, _ in q.options]
-    if q.key in _ITEMS:
-        out["items"] = _ITEMS[q.key]
-    return out
-
-
-_MORE_SETTINGS_SEEN = {"type": "boolean", "description": "true accepts Google's default for every More settings question "
-                       "left unanswered (so they are not asked)."}
-
-
-def _answers(kind: str) -> dict[str, Any]:
-    return {"type": "object", "properties": {**{q.key: _property(q) for q in load(kind)},
-                                             MORE_SETTINGS_SEEN: _MORE_SETTINGS_SEEN}}
-
-
-def tree_schema(campaign_type: str) -> dict[str, Any]:
-    """The launch tool's ``tree`` input, described from the steps file: every answer, its type, options, default and
-    condition. Completeness is the walkthrough's (``next_questions``), so nothing here is marked required."""
-    campaign_kind, ad_group_kind = KINDS[campaign_type][:2]
-    return {
-        "type": "object",
-        "description": "{campaign: {...answers}, ad_groups: [{...answers}]} for a new campaign, or "
-        "{campaign_id, ad_groups: [...]} to add ad groups to one that exists.",
-        "properties": {
-            "campaign_id": {"type": "string", "description": "An existing campaign's id, to add ad groups to it."},
-            "campaign": _answers(campaign_kind),
-            "ad_groups": {"type": "array", "items": _answers(ad_group_kind)},
-        },
-    }

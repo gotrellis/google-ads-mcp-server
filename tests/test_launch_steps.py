@@ -38,11 +38,10 @@ class KindsTests(unittest.TestCase):
     def test_kinds_have_files(self):
         self._load_all("SEARCH")
 
-    # Each of these loses its marker in the task that adds the type's steps file.
-    @unittest.expectedFailure
     def test_performance_max_kinds_have_files(self):
         self._load_all("PERFORMANCE_MAX")
 
+    # Each of these loses its marker in the task that adds the type's steps file.
     @unittest.expectedFailure
     def test_shopping_kinds_have_files(self):
         self._load_all("SHOPPING")
@@ -92,7 +91,7 @@ class StepsTests(unittest.TestCase):
             self.assertIsNone(steps.question(CAMPAIGN, key).default, key)
 
     def test_every_option_is_a_v26_enum_value(self):
-        for kind in (CAMPAIGN, AD_GROUP):
+        for kind in (CAMPAIGN, AD_GROUP, *steps.KINDS["PERFORMANCE_MAX"]):
             for q in steps.load(kind):
                 if not q.enum:
                     continue
@@ -140,49 +139,8 @@ class EmptyListTests(unittest.TestCase):
         self.assertEqual(missing, {"keywords", "ads"})
 
 
-class TreeSchemaTests(unittest.TestCase):
-    """The tool's ``tree`` input is described from the steps file, so any caller learns every answer from the tool."""
-
-    def setUp(self):
-        self.schema = steps.tree_schema("SEARCH")
-        self.campaign = self.schema["properties"]["campaign"]["properties"]
-        self.ad_group = self.schema["properties"]["ad_groups"]["items"]["properties"]
-
-    def test_tree_schema_lists_every_question(self):
-        self.assertEqual(set(self.campaign), {q.key for q in steps.load(CAMPAIGN)} | {steps.MORE_SETTINGS_SEEN})
-        self.assertEqual(set(self.ad_group), {q.key for q in steps.load(AD_GROUP)} | {steps.MORE_SETTINGS_SEEN})
-        self.assertEqual(self.schema["properties"]["campaign_id"]["type"], "string")
-
-    def test_choice_questions_carry_their_options_as_enum(self):
-        self.assertIn("MAXIMIZE_CONVERSIONS", self.campaign["bidding_strategy"]["enum"])
-        self.assertEqual(self.campaign["bidding_strategy"]["type"], "string")
-
-    def test_required_and_default_are_in_the_description(self):
-        self.assertIn("Required.", self.campaign["name"]["description"])
-        self.assertIn("Default: OPTIMIZE.", self.ad_group["ad_rotation"]["description"])
-        self.assertIn("Only when bidding_strategy == MAXIMIZE_CONVERSIONS.", self.campaign["target_cpa"]["description"])
-
-    def test_kinds_map_to_json_types(self):
-        self.assertEqual(self.campaign["budget_amount"]["type"], "number")
-        self.assertEqual(self.campaign["locations"]["type"], "array")
-        self.assertEqual(self.ad_group["search_term_matching"]["type"], "boolean")
-
-    def test_keyword_items_name_match_type(self):
-        item = self.ad_group["keywords"]["items"]["properties"]
-        self.assertEqual(item["match_type"]["enum"], ["BROAD", "PHRASE", "EXACT"])
-        self.assertEqual(set(item), {"text", "match_type", "cpc_bid", "final_urls"})
-
-    def test_ad_items_name_headlines_and_descriptions(self):
-        item = self.ad_group["ads"]["items"]["properties"]
-        self.assertEqual(set(item), {"headlines", "descriptions", "final_urls", "path1", "path2"})
-
-
 class SkippingTests(unittest.TestCase):
     """A caller learns from the tool alone how to skip a question and accept the More settings defaults."""
-
-    def test_schema_offers_more_settings_seen(self):
-        prop = steps.tree_schema("SEARCH")["properties"]["campaign"]["properties"][steps.MORE_SETTINGS_SEEN]
-        self.assertEqual(prop["type"], "boolean")
 
     def test_tool_description_asks_for_the_whole_launch(self):
         from google_ads_mcp.tools import create_campaign_structure as tool
@@ -197,3 +155,10 @@ class PausedLaunchTests(unittest.TestCase):
 
         self.assertIn("its ad groups and its ads are always created PAUSED", tool.TOOL.description)
         self.assertIn("manage_ad_groups", tool.TOOL.description)
+
+
+class DefaultsOrderTests(unittest.TestCase):
+    def test_an_answer_under_a_skipped_question_with_a_default_is_kept(self):
+        # brand_inclusions applies when ai_max == true; ai_max skipped takes its default (true), so the answer stays.
+        filled = steps.with_defaults(CAMPAIGN, {**_complete_campaign(), "ai_max": None, "brand_inclusions": ["1"]})
+        self.assertEqual(filled["brand_inclusions"], ["1"])

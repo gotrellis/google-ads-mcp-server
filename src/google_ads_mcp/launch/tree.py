@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from ..tools import _area
 from ..tools._area import micros
 from ..tools._engine import ItemChange
 from . import steps
@@ -107,10 +108,13 @@ def _bidding(a: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any]
 
 
 def _require(kind: str, answers: dict[str, Any], what: str) -> dict[str, Any]:
+    """The answers with Google's defaults, keeping only this kind's questions: an answer another campaign type asks
+    (a Search sitelink in a Performance Max tree) is never read."""
     missing = steps.missing_required(kind, answers)
     if missing:
         raise ValueError(f"{what} still needs: " + ", ".join(f"{q.key} ({q.text})" for q in missing))
-    return steps.with_defaults(kind, answers)
+    known = {q.key for q in steps.load(kind)}
+    return {k: v for k, v in steps.with_defaults(kind, answers).items() if k in known}
 
 
 def _criterion(cid: str, ids: _Ids, parent_key: str, parent: str, fields: dict[str, Any], name: str,
@@ -160,7 +164,7 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
     name = _text(a["name"], "The campaign name", 255)
     items: list[ItemChange] = []
 
-    if a["budget_source"] == "NEW":
+    if a.get("budget_source", "NEW") == "NEW":  # types without the question always get a new budget
         budget_key = _rn(cid, "campaignBudgets", ids.next())
         amount = micros(a["budget_amount"], "budget")
         budget = {"name": f"{name} budget", "explicitly_shared": False, "delivery_method": a.get("delivery_method", "STANDARD")}
@@ -208,11 +212,11 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
                 {"asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
                  "asset_automation_status": a.get("final_url_expansion") or "OPTED_OUT"},
             ]} if search else {}),
-        "targeting_setting.target_restrictions": [
+        **({"targeting_setting.target_restrictions": [
             {"targeting_dimension": "AUDIENCE", "bid_only": a["audience_mode"] == "OBSERVATION"}
-        ],
+        ]} if search else {}),
     }
-    write_only += (["asset_automation_settings"] if search else []) + ["targeting_setting.target_restrictions"]
+    write_only += ["asset_automation_settings", "targeting_setting.target_restrictions"] if search else []
     if a["budget_type"] == "TOTAL":
         fields["start_date_time"] = _date(a["total_start_date"], end=False)
         fields["end_date_time"] = _date(a["total_end_date"], end=True)
@@ -263,6 +267,8 @@ def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], na
             add({"location.geo_target_constant": f"geoTargetConstants/{loc}", "negative": False}, f"location {loc}")
     for loc in a.get("excluded_locations") or []:
         add({"location.geo_target_constant": f"geoTargetConstants/{loc}", "negative": True}, f"excluded location {loc}")
+    for lang in a.get("languages") or []:
+        add({"language.language_constant": f"languageConstants/{_area.digits(lang, 'language')}"}, f"language {lang}")
     for radius in a.get("radius_targets") or []:
         proximity = {"proximity.radius": float(radius["radius"]), "proximity.radius_units": radius.get("units", "KILOMETERS")}
         if "address" in radius:
@@ -478,19 +484,30 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, check_cap: bool = True)
     return items
 
 
+def _performance_max(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    from . import performance_max  # it builds on this module
+
+    return performance_max.build(cid, tree, check_cap)
+
+
 #: The builder of each campaign type: (customer id, tree, check_cap) -> the launch's operations.
-BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree}
+BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree, "PERFORMANCE_MAX": _performance_max}
 #: The tree key that holds each type's children (ad groups, or Performance Max's asset groups).
 CHILD_KEY = {"SEARCH": "ad_groups", "PERFORMANCE_MAX": "asset_groups", "SHOPPING": "ad_groups", "DEMAND_GEN": "ad_groups"}
 
 
-def build_tree(campaign_type: str, cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
-    """The operations of a launch of ``campaign_type``, by that type's builder."""
+def check_children(campaign_type: str, tree: dict[str, Any]) -> None:
+    """Refuses a tree that holds another type's children (``ad_groups`` in a Performance Max launch)."""
     if campaign_type not in CHILD_KEY:
         raise ValueError(f"campaign_type must be one of {', '.join(CHILD_KEY)}.")
     wrong = sorted(k for k in CHILD_KEY.values() if k != CHILD_KEY[campaign_type] and k in tree)
     if wrong:
         raise ValueError(f"A {campaign_type} launch holds {CHILD_KEY[campaign_type]!r}, not {wrong[0]!r}.")
+
+
+def build_tree(campaign_type: str, cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    """The operations of a launch of ``campaign_type``, by that type's builder."""
+    check_children(campaign_type, tree)
     if campaign_type not in BUILDERS:
         raise ValueError(f"Launching {campaign_type} campaigns is not available yet.")
     return BUILDERS[campaign_type](cid, tree, check_cap=check_cap)
