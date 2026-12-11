@@ -12,7 +12,8 @@ their ad group); every setting the walkthrough covers is sent explicitly
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from ..tools import _area
@@ -28,6 +29,37 @@ PATH_CHARS, KEYWORD_CHARS, KEYWORD_WORDS, ADS_PER_GROUP = 15, 80, 10, 3
 LINK_TEXT_CHARS, SITELINK_DESCRIPTION_CHARS, CALLOUT_CHARS, SNIPPET_VALUE_CHARS = 25, 35, 25, 25
 SNIPPET_VALUES = (3, 10)
 DEMOGRAPHICS = {"AGE_RANGE": "age_range", "GENDER": "gender", "INCOME_RANGE": "income_range", "PARENTAL_STATUS": "parental_status"}
+
+
+class LaunchRefusal(ValueError):
+    """Parts of a launch tree that break a rule: (ref, reason) for each, ``ref`` being the part's place in the tree
+    (``campaign``, ``asset_groups[1]``, ``ad_groups[0].ads[2]``, ``ad_groups[0].product_groups``)."""
+
+    def __init__(self, refusals: list[tuple[str, str]]) -> None:
+        self.refusals = refusals
+        super().__init__("; ".join(reason for _, reason in refusals))
+
+
+class Refusals:
+    """Collects the refusals of a launch's parts, so one bad part does not hide the next one's."""
+
+    def __init__(self) -> None:
+        self.found: list[tuple[str, str]] = []
+
+    @contextmanager
+    def part(self, ref: str) -> Iterator[None]:
+        """Builds one part; its refusal is kept under ``ref`` (those of its own parts under theirs) and building goes on
+        after the block."""
+        try:
+            yield
+        except LaunchRefusal as exc:
+            self.found += exc.refusals
+        except ValueError as exc:
+            self.found.append((ref, str(exc)))
+
+    def check(self) -> None:
+        if self.found:
+            raise LaunchRefusal(self.found)
 
 
 class _Ids:
@@ -503,14 +535,20 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, check_cap: bool = True)
     else:
         if not isinstance(tree.get("campaign"), dict):
             raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
-        items, campaign_key, _name = campaign_items(
-            cid, ids, tree["campaign"], kind="search_campaign", channel_type="SEARCH", bidding=SEARCH_BIDDING,
-            shared_budget_ok=True)
+        refused = Refusals()
+        with refused.part("campaign"):
+            items, campaign_key, _name = campaign_items(
+                cid, ids, tree["campaign"], kind="search_campaign", channel_type="SEARCH", bidding=SEARCH_BIDDING,
+                shared_budget_ok=True)
+        refused.check()
         group_status = "PAUSED"
         if not groups:
             raise ValueError("A new Search campaign needs at least one ad group with keywords and an ad.")
+    refused = Refusals()
     for index, group in enumerate(groups):
-        items += _ad_group_items(cid, ids, campaign_key, group, group_status, index)
+        with refused.part(f"ad_groups[{index}]"):
+            items += _ad_group_items(cid, ids, campaign_key, group, group_status, index)
+    refused.check()
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items

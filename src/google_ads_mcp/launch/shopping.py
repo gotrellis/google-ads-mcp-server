@@ -19,7 +19,8 @@ from ..tools import _area
 from ..tools._area import micros
 from ..tools._engine import ItemChange
 from . import images, listing_groups
-from .tree import MAX_OPERATIONS, _Ids, _require, _rn, _text, campaign_items, operation_count, refuse_lifecycle
+from .tree import (MAX_OPERATIONS, Refusals, _Ids, _require, _rn, _text, campaign_items, operation_count,
+                   refuse_lifecycle)
 
 BIDDING = frozenset({"MANUAL_CPC", "TARGET_SPEND", "TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"})
 #: Google changes the product-group trees of at most this many Shopping ad groups in one request
@@ -87,10 +88,13 @@ def _ad_group(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], ind
                    fields={"ad_group": key, "status": "PAUSED", "ad.shopping_product_ad": {}},
                    write_only=["ad.shopping_product_ad"], name=f"product ad in {where}", ref=ref),
     ]
-    for item in listing_groups.ad_group_items(cid, ids, key, a.get("product_groups"), manual_cpc=manual_cpc,
-                                              default_bid_micros=default_bid):
-        item.ref = f"{ref}.product_groups"
-        items.append(item)
+    refused = Refusals()
+    with refused.part(f"{ref}.product_groups"):
+        for item in listing_groups.ad_group_items(cid, ids, key, a.get("product_groups"), manual_cpc=manual_cpc,
+                                                  default_bid_micros=default_bid):
+            item.ref = f"{ref}.product_groups"
+            items.append(item)
+    refused.check()
     return items
 
 
@@ -119,9 +123,15 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
             raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
         if not groups:
             raise ValueError("A new Shopping campaign needs at least one ad group.")
-        items, campaign_key, manual_cpc = _campaign(cid, ids, tree["campaign"])
+        refused = Refusals()
+        with refused.part("campaign"):
+            items, campaign_key, manual_cpc = _campaign(cid, ids, tree["campaign"])
+        refused.check()
+    refused = Refusals()
     for index, group in enumerate(groups):
-        items += _ad_group(cid, ids, campaign_key, group, index, manual_cpc)
+        with refused.part(f"ad_groups[{index}]"):
+            items += _ad_group(cid, ids, campaign_key, group, index, manual_cpc)
+    refused.check()
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items

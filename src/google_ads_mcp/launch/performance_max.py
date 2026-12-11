@@ -19,7 +19,8 @@ from ..tools import _area
 from ..tools._engine import ItemChange
 from . import listing_groups, steps
 from .assets import Launch
-from .tree import MAX_OPERATIONS, _require, _rn, _text, _urls, campaign_items, operation_count, refuse_lifecycle
+from .tree import (MAX_OPERATIONS, Refusals, _require, _rn, _text, _urls, campaign_items, operation_count,
+                   refuse_lifecycle)
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"})
 #: answer -> (field type, what one is called, (fewest, most), characters)
@@ -230,13 +231,15 @@ def _asset_group(launch: Launch, campaign_key: str, group: dict[str, Any], index
         fields["final_urls"] = _urls(a.get("final_urls"), where)
     items = [ItemChange(resource="asset_group", key=key, operation="CREATE", fields=fields, temp_id=True, name=where,
                         ref=ref), *links.items, *_signals(launch, key, a, where, ref)]
-    filters = a.get("listing_filters")
-    if retail is False and filters:
-        raise ValueError(f"{where}: product filters need a Merchant Center feed; turn on retail for the campaign.")
-    if retail or filters:  # a retail group serves only with a filter tree: none given is "All products"
-        for item in listing_groups.asset_group_items(launch.cid, launch.ids, key, filters):
-            item.ref = f"{ref}.listing_filters"
-            items.append(item)
+    filters, refused = a.get("listing_filters"), Refusals()
+    with refused.part(f"{ref}.listing_filters"):
+        if retail is False and filters:
+            raise ValueError(f"{where}: product filters need a Merchant Center feed; turn on retail for the campaign.")
+        if retail or filters:  # a retail group serves only with a filter tree: none given is "All products"
+            for item in listing_groups.asset_group_items(launch.cid, launch.ids, key, filters):
+                item.ref = f"{ref}.listing_filters"
+                items.append(item)
+    refused.check()
     return items
 
 
@@ -257,10 +260,16 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
         if len(groups) != 1:
             raise ValueError(f"A new Performance Max campaign takes exactly one asset group ({len(groups)} given); add "
                              "more once it exists.")
-        head, campaign_key, brand_on, retail = _campaign(launch, tree["campaign"], groups[0])
+        refused = Refusals()
+        with refused.part("campaign"):
+            head, campaign_key, brand_on, retail = _campaign(launch, tree["campaign"], groups[0])
+        refused.check()
     children: list[ItemChange] = []
+    refused = Refusals()
     for index, group in enumerate(groups):
-        children += _asset_group(launch, campaign_key, group, index, brand_on=brand_on, retail=retail)
+        with refused.part(f"asset_groups[{index}]"):
+            children += _asset_group(launch, campaign_key, group, index, brand_on=brand_on, retail=retail)
+    refused.check()
     items = [*head[:1], *launch.assets, *head[1:], *children] if head else [*launch.assets, *children]
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")

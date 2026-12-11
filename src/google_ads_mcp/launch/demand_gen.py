@@ -18,7 +18,7 @@ from ..tools import _area
 from ..tools._engine import ItemChange
 from . import listing_groups
 from .assets import Launch
-from .tree import (DEMOGRAPHICS, MAX_OPERATIONS, _criterion, _require, _rn, _text, _urls, campaign_items,
+from .tree import (DEMOGRAPHICS, MAX_OPERATIONS, Refusals, _criterion, _require, _rn, _text, _urls, campaign_items,
                    operation_count, refuse_lifecycle)
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS", "TARGET_SPEND",
@@ -232,15 +232,35 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
         criterion({f"{DEMOGRAPHICS[demo['type']]}.type_": demo["value"], "negative": True},
                   f"excluded {str(demo['value']).lower()}")
     has_product_ad = any(isinstance(ad, dict) and ad.get("kind") == "PRODUCT" for ad in ads)
-    if feed is False and a.get("product_groups"):
-        raise ValueError(f"{where}: product groups need the campaign's product feed.")
-    if feed is not False and (has_product_ad or a.get("product_groups")):  # none given is "All products"
-        for item in listing_groups.ad_group_items(cid, launch.ids, key, a.get("product_groups"), manual_cpc=False):
-            item.ref = f"{ref}.product_groups"
-            items.append(item)
+    refused = Refusals()
+    with refused.part(f"{ref}.product_groups"):
+        if feed is False and a.get("product_groups"):
+            raise ValueError(f"{where}: product groups need the campaign's product feed.")
+        if feed is not False and (has_product_ad or a.get("product_groups")):  # none given is "All products"
+            for item in listing_groups.ad_group_items(cid, launch.ids, key, a.get("product_groups"), manual_cpc=False):
+                item.ref = f"{ref}.product_groups"
+                items.append(item)
     for j, ad in enumerate(ads):
-        items += _ad(launch, key, dict(ad or {}), f"ad {j + 1} in {where}", f"{ref}.ads[{j}]", feed=feed)
+        with refused.part(f"{ref}.ads[{j}]"):
+            items += _ad(launch, key, dict(ad or {}), f"ad {j + 1} in {where}", f"{ref}.ads[{j}]", feed=feed)
+    refused.check()
     return items
+
+
+def _campaign(launch: Launch, answers: dict[str, Any]) -> tuple[list[ItemChange], str, bool, bool]:
+    """The campaign's items, its key, and whether it targets by ad group and has a product feed."""
+    items, campaign_key, _name = campaign_items(launch.cid, launch.ids, answers, kind="demand_gen_campaign",
+                                                channel_type="DEMAND_GEN", bidding=BIDDING, shared_budget_ok=False)
+    a = _require("demand_gen_campaign", answers, "The campaign")
+    refuse_lifecycle(a)
+    fields = next(i for i in items if i.resource == "campaign").fields
+    ad_group_level, feed = bool(a["upgraded_targeting"]), bool(a["product_feed"])
+    fields["demand_gen_campaign_settings.upgraded_targeting"] = ad_group_level
+    if feed:
+        fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
+        if a.get("feed_label"):
+            fields["shopping_setting.feed_label"] = _text(a["feed_label"], "The feed label", 20)
+    return items, campaign_key, ad_group_level, feed
 
 
 def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemChange]:
@@ -259,19 +279,15 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
             raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
         if not groups:
             raise ValueError("A new Demand Gen campaign needs at least one ad group with an ad.")
-        items, campaign_key, _name = campaign_items(cid, launch.ids, tree["campaign"], kind="demand_gen_campaign",
-                                                    channel_type="DEMAND_GEN", bidding=BIDDING, shared_budget_ok=False)
-        a = _require("demand_gen_campaign", tree["campaign"], "The campaign")
-        refuse_lifecycle(a)
-        fields = next(i for i in items if i.resource == "campaign").fields
-        ad_group_level, feed = bool(a["upgraded_targeting"]), bool(a["product_feed"])
-        fields["demand_gen_campaign_settings.upgraded_targeting"] = ad_group_level
-        if feed:
-            fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
-            if a.get("feed_label"):
-                fields["shopping_setting.feed_label"] = _text(a["feed_label"], "The feed label", 20)
+        refused = Refusals()
+        with refused.part("campaign"):
+            items, campaign_key, ad_group_level, feed = _campaign(launch, tree["campaign"])
+        refused.check()
+    refused = Refusals()
     for index, group in enumerate(groups):
-        items += _ad_group(launch, campaign_key, dict(group or {}), index, ad_group_level=ad_group_level, feed=feed)
+        with refused.part(f"ad_groups[{index}]"):
+            items += _ad_group(launch, campaign_key, dict(group or {}), index, ad_group_level=ad_group_level, feed=feed)
+    refused.check()
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items

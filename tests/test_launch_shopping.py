@@ -260,5 +260,16 @@ class AdGroupTests(unittest.TestCase):
             _build({"campaign_id": "555", "ad_groups": []})
 
 
+class PartRefusalTests(unittest.TestCase):
+    def test_each_ad_group_and_product_tree_is_refused_by_its_place(self):
+        no_rest = {"dimension": "brand", "children": [{"value": "Acme", "bid": 1.5}]}
+        tree = _tree(None, _group(product_groups=no_rest), _group(name="Two", default_bid=None))
+        with self.assertRaises(launch_tree.LaunchRefusal) as caught:
+            _build(tree)
+        refs = dict(caught.exception.refusals)
+        self.assertEqual(list(refs), ["ad_groups[0].product_groups", "ad_groups[1]"])
+        self.assertIn("needs a default bid", refs["ad_groups[1]"])
+
+
 if __name__ == "__main__":
     unittest.main()

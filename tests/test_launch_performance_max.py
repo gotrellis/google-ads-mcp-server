@@ -317,5 +317,21 @@ class ExistingCampaignTests(unittest.TestCase):
             _build({"campaign": _campaign(), "asset_groups": [_group(), _group(name="Two")]})
 
 
+class PartRefusalTests(unittest.TestCase):
+    def test_each_asset_group_and_its_filters_are_refused_by_their_place(self):
+        bad_filters = {"dimension": "brand", "children": [{"value": "Acme"}]}
+        tree = {"campaign_id": "555", "asset_groups": [_group(listing_filters=bad_filters), _group(headlines=["One"])]}
+        with self.assertRaises(launch_tree.LaunchRefusal) as caught:
+            _build(tree)
+        refs = dict(caught.exception.refusals)
+        self.assertEqual(list(refs), ["asset_groups[0].listing_filters", "asset_groups[1]"])
+        self.assertIn("headlines: 1 of at least 3", refs["asset_groups[1]"])
+
+    def test_a_campaign_refusal_is_the_campaigns(self):
+        with self.assertRaises(launch_tree.LaunchRefusal) as caught:
+            _build(_tree(_campaign(main_color="#fff")))
+        self.assertEqual([ref for ref, _ in caught.exception.refusals], ["campaign"])
+
+
 if __name__ == "__main__":
     unittest.main()

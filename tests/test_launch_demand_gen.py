@@ -330,5 +330,17 @@ class ExistingCampaignTests(unittest.TestCase):
         self.assertEqual(len(_by(items, "ad_group_ad")), 1)
 
 
+class PartRefusalTests(unittest.TestCase):
+    def test_each_ad_group_ad_and_product_tree_is_refused_by_its_place(self):
+        campaign = _campaign(product_feed=True, merchant_id="123456")
+        bad_groups = {"dimension": "brand", "children": [{"value": "Acme"}]}
+        tree = _tree(campaign, _group(_ad(), _carousel(), product_groups=bad_groups), _group(channels="SOME"))
+        with self.assertRaises(launch_tree.LaunchRefusal) as caught:
+            _build(tree)
+        refs = dict(caught.exception.refusals)
+        self.assertEqual(list(refs), ["ad_groups[0].product_groups", "ad_groups[0].ads[1]", "ad_groups[1]"])
+        self.assertIn("carousel ads aren't available", refs["ad_groups[0].ads[1]"])
+
+
 if __name__ == "__main__":
     unittest.main()

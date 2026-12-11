@@ -388,6 +388,81 @@ class CeilingMessageTests(unittest.TestCase):
             _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros() / 1_000_000 + 1))
 
 
+class PartRefusalTests(unittest.TestCase):
+    """A part of the tree that breaks a rule comes back as a REFUSED item with its place in the tree (the shape of
+    Google's own preview refusals), and the other parts are still checked; nothing is sent to Google."""
+
+    def _refs(self, out):
+        self.assertEqual(out["status"], "REFUSED")
+        return {r["ref"]: r["reason"] for r in out["refusals"]}
+
+    def test_performance_max_asset_group_short_of_a_headline(self):
+        from tests.test_launch_performance_max import _group
+
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "PAUSED"})
+        tree = {"campaign_id": "111", "asset_groups": [_group(), _group(name="Two", headlines=["One", "Two"])]}
+        refs = self._refs(_call(ads, campaign_type="PERFORMANCE_MAX", tree=tree))
+        self.assertEqual(list(refs), ["asset_groups[1]"])
+        self.assertIn("headlines: 2 of at least 3", refs["asset_groups[1]"])
+        self.assertEqual(ads.requests, [])
+
+    def test_every_refused_part_is_named(self):
+        from tests.test_launch_performance_max import _group
+
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "PAUSED"})
+        tree = {"campaign_id": "111", "asset_groups": [_group(headlines=["One"]), _group(), _group(path2="x")]}
+        refs = self._refs(_call(ads, campaign_type="PERFORMANCE_MAX", tree=tree))
+        self.assertEqual(list(refs), ["asset_groups[0]", "asset_groups[2]"])
+        self.assertIn("path 2 needs path 1", refs["asset_groups[2]"])
+
+    def test_demand_gen_ad_short_of_an_image(self):
+        from tests.test_launch_demand_gen import _ad, _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        ads = LaunchAds()
+        tree = demand_gen_tree(None, _group(_ad(), _ad(landscape_images=None)))
+        refs = self._refs(_call(ads, campaign_type="DEMAND_GEN", tree=tree))
+        self.assertEqual(list(refs), ["ad_groups[0].ads[1]"])
+        self.assertIn("an image ad needs a landscape or square image", refs["ad_groups[0].ads[1]"])
+        self.assertEqual(ads.requests, [])
+
+    def test_shopping_product_groups_without_everything_else(self):
+        from tests.test_launch_shopping import _group
+        from tests.test_launch_shopping import _tree as shopping_tree
+
+        groups = {"dimension": "brand", "children": [{"value": "Acme", "bid": 1.5}]}
+        ads = LaunchAds()
+        refs = self._refs(_call(ads, campaign_type="SHOPPING", tree=shopping_tree(None, _group(product_groups=groups))))
+        self.assertEqual(list(refs), ["ad_groups[0].product_groups"])
+        self.assertIn("'Everything else'", refs["ad_groups[0].product_groups"])
+        self.assertEqual(ads.requests, [])
+
+    def test_a_campaign_refusal_refuses_the_launch(self):
+        from tests.test_launch_shopping import _campaign
+        from tests.test_launch_shopping import _tree as shopping_tree
+
+        ads = LaunchAds()
+        refs = self._refs(_call(ads, campaign_type="SHOPPING", tree=shopping_tree(_campaign(campaign_priority="7"))))
+        self.assertEqual(refs, {"campaign": "Campaign priority is 0 (Low), 1 (Medium) or 2 (High)."})
+        self.assertEqual(ads.requests, [])
+
+    def test_search_ad_group_refused_on_its_own(self):
+        tree = _tree()
+        tree["ad_groups"].append({**tree["ad_groups"][0], "name": "Two", "keywords": [{"text": "x", "match_type": "NONE"}]})
+        refs = self._refs(_call(LaunchAds(), tree=tree))
+        self.assertEqual(list(refs), ["ad_groups[1]"])
+
+    def test_the_answer_has_googles_refusal_shape(self):
+        from tests.test_launch_demand_gen import _ad, _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        out = _call(LaunchAds(), campaign_type="DEMAND_GEN", tree=demand_gen_tree(None, _group(_ad(landscape_images=None))))
+        self.assertEqual(set(out), {"status", "customer_id", "refusals", "message"})
+        self.assertEqual(set(out["refusals"][0]), {"index", "item_key", "name", "reason", "policy", "ref"})
+
+
 class ToolSchemaTests(unittest.TestCase):
     def test_tool_schema_describes_the_tree(self):
         self.assertEqual(tool.TOOL.input_schema["properties"]["tree"]["type"], "object")
