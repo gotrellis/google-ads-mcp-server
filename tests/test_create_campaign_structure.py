@@ -460,7 +460,25 @@ class PartRefusalTests(unittest.TestCase):
 
         out = _call(LaunchAds(), campaign_type="DEMAND_GEN", tree=demand_gen_tree(None, _group(_ad(landscape_images=None))))
         self.assertEqual(set(out), {"status", "customer_id", "refusals", "message"})
-        self.assertEqual(set(out["refusals"][0]), {"index", "item_key", "name", "reason", "policy", "ref"})
+        self.assertEqual(set(out["refusals"][0]), {"index", "item_key", "name", "reason", "policy", "ref", "source"})
+        self.assertEqual(out["refusals"][0]["source"], "connector")
+
+    def test_googles_preview_refusals_carry_no_source(self):
+        out = _call(LaunchAds(refuse=_google_refusal(("Too long.", 5, None, None))), tree=_tree())
+        self.assertEqual(out["status"], "REFUSED")
+        self.assertEqual(out["refusals"][0]["reason"], "Too long.")
+        self.assertNotIn("source", out["refusals"][0])
+
+    def test_an_apply_of_a_tree_that_breaks_a_rule_sends_nothing(self):
+        from tests.test_launch_demand_gen import _ad, _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        ads = LaunchAds()
+        tree = demand_gen_tree(None, _group(_ad(landscape_images=None)))
+        out = _call(ads, campaign_type="DEMAND_GEN", tree=tree, validate_only=False, checksum="abc123")
+        self.assertEqual(out["status"], "REFUSED")
+        self.assertEqual([r["ref"] for r in out["refusals"]], ["ad_groups[0].ads[0]"])
+        self.assertEqual(ads.requests, [])
 
 
 class ToolSchemaTests(unittest.TestCase):

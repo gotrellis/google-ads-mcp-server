@@ -243,11 +243,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     try:
         items = launch_tree.build_tree(campaign_type, cid, tree)
     except launch_tree.LaunchRefusal as exc:  # nothing is sent: each part that breaks a rule, as Google's refusals read
+        # "source": "connector" marks this check's refusals; Google's own preview refusals carry no source.
         return [TextContent(type="text", text=json.dumps({
             "status": "REFUSED",
             "customer_id": cid,
-            "refusals": [{"index": None, "item_key": "", "name": "", "reason": reason, "policy": None, "ref": ref}
-                         for ref, reason in exc.refusals],
+            "refusals": [{"index": None, "item_key": "", "name": "", "reason": reason, "policy": None, "ref": ref,
+                          "source": "connector"} for ref, reason in exc.refusals],
             "message": "These parts of the launch break Google's rules; nothing was sent. Fix them and preview again.",
         }))]
     _exemptions(items, arguments.get("exempt_policy_keys") or [])

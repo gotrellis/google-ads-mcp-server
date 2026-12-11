@@ -341,6 +341,12 @@ class PartRefusalTests(unittest.TestCase):
         self.assertEqual(list(refs), ["ad_groups[0].product_groups", "ad_groups[0].ads[1]", "ad_groups[1]"])
         self.assertIn("carousel ads aren't available", refs["ad_groups[0].ads[1]"])
 
+    def test_an_ad_group_that_is_not_an_object_is_refused_in_words(self):
+        with self.assertRaises(launch_tree.LaunchRefusal) as caught:
+            _build({"campaign_id": "555", "ad_groups": [_group(), "Runners"]})
+        self.assertEqual(caught.exception.refusals,
+                         [("ad_groups[1]", "Ad group 2 must be an object holding its answers.")])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -170,6 +170,8 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
     """One ad group, its criteria and product groups, then its ads. ``ad_group_level`` and ``feed`` are None under an
     existing campaign."""
     cid = launch.cid
+    if not isinstance(group, dict):
+        raise ValueError(f"Ad group {index + 1} must be an object holding its answers.")
     a = _require("demand_gen_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", NAME_CHARS)
     where, ref = f"ad group '{name}'", f"ad_groups[{index}]"
@@ -286,7 +288,7 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
     refused = Refusals()
     for index, group in enumerate(groups):
         with refused.part(f"ad_groups[{index}]"):
-            items += _ad_group(launch, campaign_key, dict(group or {}), index, ad_group_level=ad_group_level, feed=feed)
+            items += _ad_group(launch, campaign_key, group or {}, index, ad_group_level=ad_group_level, feed=feed)
     refused.check()
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
