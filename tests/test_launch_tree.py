@@ -177,6 +177,16 @@ class ChannelPrioritizationTests(unittest.TestCase):
     def test_no_channel_prioritization_sends_nothing(self):
         self.assertNotIn("budget_network_settings.settings", self._budget().fields)
 
+    def test_write_only_only_when_sent(self):
+        given = self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"]})
+        self.assertIn("budget_network_settings.settings", given.write_only)
+        self.assertNotIn("budget_network_settings.settings", self._budget().write_only)
+
+    def test_empty_tier2_sends_nothing(self):
+        budget = self._budget(channel_prioritization={"tier2": []})
+        self.assertNotIn("budget_network_settings.settings", budget.fields)
+        self.assertNotIn("budget_network_settings.settings", budget.write_only)
+
     def test_cap_on_a_tier_one_channel_is_refused(self):
         with self.assertRaises(ValueError) as caught:
             self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"GOOGLE_DISPLAY": 20}})

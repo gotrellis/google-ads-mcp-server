@@ -168,14 +168,17 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
             budget.update(period="CUSTOM_PERIOD", total_amount_micros=amount)
         else:
             budget.update(period="DAILY", amount_micros=amount)
-        if a.get("channel_prioritization"):
+        prioritization = a.get("channel_prioritization") or {}
+        sent = bool(prioritization.get("tier2") or prioritization.get("caps"))  # an empty answer is no answer
+        if sent:
             budget.update(_network_settings(a["channel_prioritization"], channel_type))
         # A campaign's own (unshared) budget takes the campaign's name in Google, whatever name is sent: the name is
         # sent but not read back.
         items.append(ItemChange(resource="campaign_budget", key=budget_key, operation="CREATE", fields=budget,
-                                name=f"budget for '{name}'", temp_id=True, write_only=["name"]))
+                                name=f"budget for '{name}'", temp_id=True,
+                                write_only=["name", *(["budget_network_settings.settings"] if sent else [])]))
     else:
-        if a.get("channel_prioritization"):
+        if (a.get("channel_prioritization") or {}).get("tier2") or (a.get("channel_prioritization") or {}).get("caps"):
             raise ValueError("Channel prioritization can't be set from a launch on an existing budget; "
                              "change it in Google Ads, or create a new budget.")
         if not shared_budget_ok:
