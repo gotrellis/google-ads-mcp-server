@@ -1,0 +1,256 @@
+"""Product-group trees: Shopping listing groups, Performance Max listing filters, and the "matches no product" check.
+
+A tree is ``None`` (all products) or ``{"dimension": str, "children": [node]}``; a node is ``{"value": str | None,
+"bid": float | None, "excluded": bool, "dimension"?, "level"?, "index"?, "children"?}``. ``value: None`` is "Everything
+else". A node without a ``dimension`` splits along its parent's. Items come out in tree order (parents before children)
+with temporary ids from ``_Ids``, so the same tree always gives the same request.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from ..tools._area import micros
+from ..tools._engine import ItemChange
+from .tree import _Ids, _rn
+
+MAX_DEPTH = 7  # ponytail: counts splits below "All products"; Google's own count is unconfirmed, it refuses a deeper one itself
+LEVELS = tuple(f"LEVEL{n}" for n in range(1, 6))
+INDEXES = tuple(f"INDEX{n}" for n in range(5))
+CONDITIONS, CHANNELS = ("NEW", "REFURBISHED", "USED"), ("ONLINE", "LOCAL")
+
+# dimension -> (case_value member, field holding the value)
+_MEMBER = {
+    "brand": ("product_brand", "value"), "category": ("product_category", "category_id"),
+    "item_id": ("product_item_id", "value"), "condition": ("product_condition", "condition"),
+    "custom_label": ("product_custom_attribute", "value"), "product_type": ("product_type", "value"),
+    "channel": ("product_channel", "channel"),
+}
+_WORDS = {"item_id": "item ID", "custom_label": "custom label", "product_type": "product type"}
+
+
+@dataclass
+class _Node:
+    path: str
+    dimension: str | None  # None for the root
+    value: str | None
+    level: str | None
+    index: str | None
+    bid: Any
+    excluded: bool
+    parent: int | None  # position in the flat list
+    leaf: bool
+
+
+def _word(dimension: str) -> str:
+    return _WORDS.get(dimension, dimension)
+
+
+def _name(dimension: str, value: str | None) -> str:
+    return f"{_word(dimension)} '{value}'" if value is not None else f"{_word(dimension)} (everything else)"
+
+
+def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
+    """The tree's nodes, parents before children, each checked on its own. Raises in words naming the node."""
+    if tree is None:
+        return [_Node("all products", None, None, None, None, None, False, None, True)]
+    if not tree.get("children"):
+        raise ValueError("The product groups split all products but list no groups.")
+    out = [_Node("all products", None, None, None, None, None, False, None, False)]
+
+    def walk(node: dict[str, Any], me: int, own_dim: str | None, ancestors: tuple[str, ...], depth: int) -> None:
+        children = node.get("children") or []
+        path = out[me].path
+        if depth > MAX_DEPTH:
+            raise ValueError(f"The product groups go {depth} levels deep; the most is {MAX_DEPTH}.")
+        dims = {c.get("dimension") or own_dim for c in children}
+        if len(dims) > 1:
+            raise ValueError(f"{path} is split by both {' and '.join(sorted(_word(str(d)) for d in dims))}; "
+                             "the groups of one split must all use the same dimension.")
+        dim = dims.pop()
+        if dim not in _MEMBER:
+            raise ValueError(f"{path} is split by '{dim}'; use one of {', '.join(_MEMBER)}.")
+        if sum(c.get("value") is None for c in children) != 1:
+            raise ValueError(f"{path} is split but has {'no' if all(c.get('value') is not None for c in children) else 'more than one'}"
+                             " 'Everything else' group; it needs exactly one (value null).")
+        if own_dim == dim and node.get("value") is None and me and dim in ("category", "product_type"):
+            raise ValueError(f"{path} cannot be split further by {_word(dim)}.")
+        same = sum(a == dim for a in ancestors)
+        indexes = [c["index"] for c in children if c.get("index")]
+        for child in children:
+            value = child.get("value")
+            if value is not None:
+                value = str(value).strip()
+                if not value:
+                    raise ValueError(f"{path} has a group with an empty value; use null for 'Everything else'.")
+            here = f"{path} > {_name(dim, value)}" if me else _name(dim, value)
+            value = _check_value(dim, value, here)
+            level = child.get("level") if dim in ("category", "product_type") else None
+            if dim in ("category", "product_type"):
+                expected = LEVELS[same] if same < len(LEVELS) else None
+                if expected is None:
+                    raise ValueError(f"{here}: {_word(dim)} has only {len(LEVELS)} levels.")
+                if (level or expected) != expected:
+                    raise ValueError(f"{here}: {_word(dim)} levels must go in order starting at LEVEL1 "
+                                     f"(this one is {level}, expected {expected}).")
+                level = expected
+            index = child.get("index") or (indexes[0] if indexes else None) if dim == "custom_label" else None
+            if dim == "custom_label" and index not in INDEXES:
+                raise ValueError(f"{here}: a custom label needs its index, one of {', '.join(INDEXES)}.")
+            grand = child.get("children") or []
+            excluded = bool(child.get("excluded"))
+            if grand and excluded:
+                raise ValueError(f"{here} is excluded and split; only a last group can be excluded.")
+            out.append(_Node(here, dim, value, level, index, child.get("bid"), excluded, me, not grand))
+            if grand:
+                walk(child, len(out) - 1, dim, ancestors + (dim,), depth + 1)
+
+    out[0].dimension = None
+    walk({"children": tree["children"]}, 0, tree.get("dimension"), (), 1)
+    return out
+
+
+def _check_value(dimension: str, value: str | None, where: str) -> str | None:
+    if value is None:
+        return None
+    if dimension == "condition":
+        value = value.upper()
+        if value not in CONDITIONS:
+            raise ValueError(f"{where}: a condition is one of {', '.join(CONDITIONS)}.")
+    elif dimension == "channel":
+        value = value.upper()
+        if value not in CHANNELS:
+            raise ValueError(f"{where}: a channel is one of {', '.join(CHANNELS)}.")
+    elif dimension == "category" and not value.isdigit():
+        raise ValueError(f"{where}: a category is its Google product category ID, a number.")
+    return value
+
+
+def validate(tree: dict[str, Any] | None, *, manual_cpc: bool) -> None:
+    """Raise ``ValueError`` in words if the tree could not be sent."""
+    for n in _flatten(tree):
+        if n.bid is None:
+            continue
+        if not n.leaf:
+            raise ValueError(f"{n.path} is split, so it cannot have a bid; bids go only on the last groups of a branch.")
+        if n.excluded:
+            raise ValueError(f"{n.path} is excluded, so it cannot have a bid.")
+        if not manual_cpc:
+            raise ValueError(f"{n.path} has a bid, but bids on product groups apply only with Manual CPC bidding.")
+
+
+def _case_value(n: _Node, prefix: str) -> dict[str, Any]:
+    if n.dimension is None:
+        return {}
+    member, attr = _MEMBER[n.dimension]
+    base = f"{prefix}case_value.{member}"
+    extra = {f"{base}.level": n.level} if n.level else {f"{base}.index": n.index} if n.index else {}
+    if n.value is None:
+        return extra or {base: {}}
+    return {f"{base}.{attr}": int(n.value) if n.dimension == "category" else n.value, **extra}
+
+
+def _items(cid: str, ids: _Ids, owner_key: str, tree: dict[str, Any] | None, *, resource: str, segment: str,
+           make: Any) -> list[ItemChange]:
+    nodes = _flatten(tree)
+    owner = owner_key.rsplit("/", 1)[-1]
+    keys = [_rn(cid, segment, f"{owner}~{ids.next()}") for _ in nodes]
+    return [make(n, keys[i], keys[n.parent] if n.parent is not None else None) for i, n in enumerate(nodes)]
+
+
+def ad_group_items(cid: str, ids: _Ids, ad_group_key: str, tree: dict[str, Any] | None, *, manual_cpc: bool,
+                   default_bid_micros: int | None = None) -> list[ItemChange]:
+    """Shopping: the ad group's ``listing_group`` criteria. A positive last group takes its own bid, else the default."""
+    validate(tree, manual_cpc=manual_cpc)
+
+    def make(n: _Node, key: str, parent: str | None) -> ItemChange:
+        fields: dict[str, Any] = {"ad_group": ad_group_key, "status": "ENABLED",
+                                  "listing_group.type": "UNIT" if n.leaf else "SUBDIVISION"}
+        if parent:
+            fields["listing_group.parent_ad_group_criterion"] = parent
+        fields.update(_case_value(n, "listing_group."))
+        if n.excluded:
+            fields["negative"] = True
+        elif n.leaf and manual_cpc:
+            if n.bid is not None:
+                fields["cpc_bid_micros"] = micros(n.bid, f"the bid for {n.path}")
+            elif default_bid_micros:
+                fields["cpc_bid_micros"] = default_bid_micros
+            else:
+                raise ValueError(f"{n.path} needs a bid (there is no default bid to use).")
+        return ItemChange(resource="ad_group_criterion", key=key, operation="CREATE", fields=fields,
+                          name=f"product group {n.path}", temp_id=not n.leaf)
+
+    return _items(cid, ids, ad_group_key, tree, resource="ad_group_criterion", segment="adGroupCriteria", make=make)
+
+
+def asset_group_items(cid: str, ids: _Ids, asset_group_key: str, tree: dict[str, Any] | None) -> list[ItemChange]:
+    """Performance Max retail: the asset group's listing filters. No bids; an excluded group is an excluded unit."""
+    for n in _flatten(tree):
+        if n.bid is not None:
+            raise ValueError(f"{n.path} has a bid; Performance Max product filters take no bids.")
+
+    def make(n: _Node, key: str, parent: str | None) -> ItemChange:
+        kind = "SUBDIVISION" if not n.leaf else "UNIT_EXCLUDED" if n.excluded else "UNIT_INCLUDED"
+        fields: dict[str, Any] = {"asset_group": asset_group_key, "type": kind, "listing_source": "SHOPPING"}
+        if parent:
+            fields["parent_listing_group_filter"] = parent
+        fields.update(_case_value(n, ""))
+        return ItemChange(resource="asset_group_listing_group_filter", key=key, operation="CREATE", fields=fields,
+                          name=f"product filter {n.path}", temp_id=not n.leaf)
+
+    return _items(cid, ids, asset_group_key, tree, resource="asset_group_listing_group_filter",
+                  segment="assetGroupListingGroupFilters", make=make)
+
+
+def _column(n: _Node) -> str | None:
+    """The ``shopping_product`` column a node's value can be looked up in; None when it can't be (category IDs)."""
+    if n.dimension == "custom_label":
+        return f"custom_attribute{n.index[-1]}"
+    if n.dimension == "product_type":
+        return f"product_type_level{n.level[-1]}"
+    return None if n.dimension == "category" else {"item_id": "item_id"}.get(n.dimension, n.dimension)
+
+
+def _literal(text: str) -> str:
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def unmatched_values(client: Any, cid: str, tree: dict[str, Any] | None, *, merchant_id: str, feed_label: str | None,
+                     cache: dict) -> dict[str, list[str]]:
+    """Dimension -> the tree's values no product in the feed has. One query per column, stopping once all are seen.
+
+    Category groups are skipped: ``shopping_product`` holds category names, not the IDs a group is set by.
+    Text is compared ignoring case. Answers are kept in ``cache``.
+    """
+    if not str(merchant_id).isdigit():
+        raise ValueError("The Merchant Center ID is a number.")
+    wanted: dict[tuple[str, str], list[str]] = {}
+    for n in _flatten(tree):
+        if n.value is not None and (col := _column(n)):
+            wanted.setdefault((n.dimension, col), [])
+            if n.value not in wanted[(n.dimension, col)]:
+                wanted[(n.dimension, col)].append(n.value)
+    service = client.get_service("GoogleAdsService")
+    out: dict[str, list[str]] = {}
+    for (dimension, col), values in wanted.items():
+        key = (cid, str(merchant_id), feed_label, col, tuple(values))
+        if key not in cache:
+            # ponytail: GAQL IN is case-sensitive, so ask for the common spellings; a stranger casing reads as missing
+            asked = sorted({v for value in values for v in (value, value.lower(), value.upper(), value.title())})
+            where = [f"shopping_product.merchant_center_id = {int(merchant_id)}"]
+            if feed_label:
+                where.append(f"shopping_product.feed_label = {_literal(feed_label)}")
+            where.append(f"shopping_product.{col} IN ({', '.join(_literal(v) for v in asked)})")
+            query = f"SELECT shopping_product.{col} FROM shopping_product WHERE {' AND '.join(where)}"
+            left = {v.lower(): v for v in values}
+            for row in service.search(customer_id=cid, query=query):
+                seen = getattr(row.shopping_product, col)
+                left.pop(str(getattr(seen, "name", seen)).lower(), None)
+                if not left:
+                    break
+            cache[key] = list(left.values())
+        if cache[key]:
+            out.setdefault(dimension, []).extend(cache[key])
+    return out
