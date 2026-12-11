@@ -151,12 +151,26 @@ class ValidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "brand.*condition|condition.*brand"):
             lg.validate(tree, manual_cpc=False)
 
-    def test_depth_eight_refused(self):
+    @staticmethod
+    def _splits(n: int) -> dict:
         deep = {"dimension": "brand", "children": [_leaf(None)]}
-        for i in range(7):
+        for i in range(n - 1):
             deep = {"dimension": "brand", "children": [{**_leaf(f"v{i}"), "children": deep["children"]}, _leaf(None)]}
-        with self.assertRaisesRegex(ValueError, "levels deep"):
-            lg.validate(deep, manual_cpc=False)  # 8 split levels
+        return deep
+
+    def test_six_splits_pass_and_seven_are_refused(self):
+        lg.validate(self._splits(6), manual_cpc=False)
+        with self.assertRaisesRegex(ValueError, "8 levels deep"):
+            lg.validate(self._splits(7), manual_cpc=False)
+
+    def test_an_everything_else_node_of_a_leveled_dimension(self):
+        def tree(inner_dim):
+            return {"dimension": "category", "children": [_leaf("1"), {**_leaf(None), "children": [
+                _leaf("x", dimension=inner_dim, **({"level": "LEVEL1"} if inner_dim == "product_type" else {})),
+                _leaf(None, dimension=inner_dim)]}]}
+        with self.assertRaisesRegex(ValueError, "category \\(everything else\\) cannot be split further"):
+            lg.validate(tree("category"), manual_cpc=False)
+        lg.validate(tree("brand"), manual_cpc=False)
 
     def test_bid_under_non_manual_bidding_refused(self):
         with self.assertRaisesRegex(ValueError, "brand 'Acme' > condition 'NEW'.*Manual CPC"):
@@ -198,7 +212,7 @@ class UnmatchedTests(unittest.TestCase):
                                    cache={} if cache is None else cache)
 
     def test_the_one_missing_brand_and_one_query_per_dimension(self):
-        client = FakeClient([{"brand": "ACME"}, {"brand": "Other"}])
+        client = FakeClient([{"brand": "Acme"}, {"brand": "Other"}])
         self.assertEqual(self._call(client), {"brand": ["Ghost"]})
         self.assertEqual(len(client.queries), 1)
         self.assertIn("shopping_product.brand", client.queries[0])
@@ -234,6 +248,21 @@ class UnmatchedTests(unittest.TestCase):
         client = FakeClient([])
         self.assertEqual(lg.unmatched_values(client, CID, tree, merchant_id="1", feed_label=None, cache={}), {})
         self.assertEqual(client.queries, [])
+
+    def test_enum_columns_are_asked_in_capitals_only(self):
+        tree = {"dimension": "condition", "children": [_leaf("new"), _leaf(None)]}
+        client = FakeClient([])
+        lg.unmatched_values(client, CID, tree, merchant_id="1", feed_label=None, cache={})
+        self.assertIn("IN ('NEW')", client.queries[0])
+
+    def test_values_are_chunked_and_compared_exactly(self):
+        tree = {"dimension": "brand", "children": [_leaf(f"b{i}") for i in range(450)] + [_leaf(None)]}
+        client = FakeClient([{"brand": "B7"}, {"brand": "b8"}])
+        out = lg.unmatched_values(client, CID, tree, merchant_id="1", feed_label=None, cache={})
+        self.assertEqual(len(client.queries), 3)
+        self.assertNotIn("'b8'", "".join(out["brand"]))
+        self.assertIn("b7", out["brand"])
+        self.assertEqual(len(out["brand"]), 449)
 
     def test_no_tree_has_nothing_to_check(self):
         self.assertEqual(lg.unmatched_values(FakeClient([]), CID, None, merchant_id="1", feed_label=None, cache={}), {})

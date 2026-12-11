@@ -15,7 +15,8 @@ from ..tools._area import micros
 from ..tools._engine import ItemChange
 from .tree import _Ids, _rn
 
-MAX_DEPTH = 7  # ponytail: counts splits below "All products"; Google's own count is unconfirmed, it refuses a deeper one itself
+MAX_DEPTH = 6  # splits below "All products"; with it as level 1 Google allows 7 levels (LISTING_GROUP_TREE_TOO_DEEP)
+CHUNK = 200  # values per lookup query
 LEVELS = tuple(f"LEVEL{n}" for n in range(1, 6))
 INDEXES = tuple(f"INDEX{n}" for n in range(5))
 CONDITIONS, CHANNELS = ("NEW", "REFURBISHED", "USED"), ("ONLINE", "LOCAL")
@@ -63,7 +64,8 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
         children = node.get("children") or []
         path = out[me].path
         if depth > MAX_DEPTH:
-            raise ValueError(f"The product groups go {depth} levels deep; the most is {MAX_DEPTH}.")
+            raise ValueError(f"The product groups go {depth + 1} levels deep, counting All products as the first; "
+                             f"the most is {MAX_DEPTH + 1}.")
         dims = {c.get("dimension") or own_dim for c in children}
         if len(dims) > 1:
             raise ValueError(f"{path} is split by both {' and '.join(sorted(_word(str(d)) for d in dims))}; "
@@ -74,6 +76,8 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
         if sum(c.get("value") is None for c in children) != 1:
             raise ValueError(f"{path} is split but has {'no' if all(c.get('value') is not None for c in children) else 'more than one'}"
                              " 'Everything else' group; it needs exactly one (value null).")
+        # Google's level rule: an "Everything else" node of category/product type cannot be split by the same dimension
+        # again (another dimension is fine).
         if own_dim == dim and node.get("value") is None and me and dim in ("category", "product_type"):
             raise ValueError(f"{path} cannot be split further by {_word(dim)}.")
         same = sum(a == dim for a in ancestors)
@@ -95,7 +99,7 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
                     raise ValueError(f"{here}: {_word(dim)} levels must go in order starting at LEVEL1 "
                                      f"(this one is {level}, expected {expected}).")
                 level = expected
-            index = child.get("index") or (indexes[0] if indexes else None) if dim == "custom_label" else None
+            index = (child.get("index") or (indexes[0] if indexes else None)) if dim == "custom_label" else None
             if dim == "custom_label" and index not in INDEXES:
                 raise ValueError(f"{here}: a custom label needs its index, one of {', '.join(INDEXES)}.")
             grand = child.get("children") or []
@@ -222,7 +226,7 @@ def unmatched_values(client: Any, cid: str, tree: dict[str, Any] | None, *, merc
     """Dimension -> the tree's values no product in the feed has. One query per column, stopping once all are seen.
 
     Category groups are skipped: ``shopping_product`` holds category names, not the IDs a group is set by.
-    Text is compared ignoring case. Answers are kept in ``cache``.
+    Text is compared exactly (values come from the feed). Answers are kept in ``cache``.
     """
     if not str(merchant_id).isdigit():
         raise ValueError("The Merchant Center ID is a number.")
@@ -237,20 +241,24 @@ def unmatched_values(client: Any, cid: str, tree: dict[str, Any] | None, *, merc
     for (dimension, col), values in wanted.items():
         key = (cid, str(merchant_id), feed_label, col, tuple(values))
         if key not in cache:
-            # ponytail: GAQL IN is case-sensitive, so ask for the common spellings; a stranger casing reads as missing
-            asked = sorted({v for value in values for v in (value, value.lower(), value.upper(), value.title())})
-            where = [f"shopping_product.merchant_center_id = {int(merchant_id)}"]
-            if feed_label:
-                where.append(f"shopping_product.feed_label = {_literal(feed_label)}")
-            where.append(f"shopping_product.{col} IN ({', '.join(_literal(v) for v in asked)})")
-            query = f"SELECT shopping_product.{col} FROM shopping_product WHERE {' AND '.join(where)}"
-            left = {v.lower(): v for v in values}
-            for row in service.search(customer_id=cid, query=query):
-                seen = getattr(row.shopping_product, col)
-                left.pop(str(getattr(seen, "name", seen)).lower(), None)
-                if not left:
-                    break
-            cache[key] = list(left.values())
+            left = dict.fromkeys(values)
+            for start in range(0, len(values), CHUNK):
+                chunk = values[start:start + CHUNK]
+                where = [f"shopping_product.merchant_center_id = {int(merchant_id)}"]
+                if feed_label:
+                    where.append(f"shopping_product.feed_label = {_literal(feed_label)}")
+                where.append(f"shopping_product.{col} IN ({', '.join(_literal(v) for v in chunk)})")
+                query = f"SELECT shopping_product.{col} FROM shopping_product WHERE {' AND '.join(where)}"
+                todo = set(chunk)
+                for row in service.search(customer_id=cid, query=query):
+                    seen = getattr(row.shopping_product, col)
+                    todo.discard(str(getattr(seen, "name", seen)))
+                    if not todo:
+                        break
+                for v in chunk:
+                    if v not in todo:
+                        left.pop(v, None)
+            cache[key] = list(left)
         if cache[key]:
             out.setdefault(dimension, []).extend(cache[key])
     return out
