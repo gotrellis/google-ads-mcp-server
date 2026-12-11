@@ -21,6 +21,7 @@ SHAPES: dict[tuple[str, str], list[tuple[float, str, str, int, int]]] = {
         (1.91, "1.91:1", "MARKETING_IMAGE", 600, 314),
         (1.0, "1:1", "SQUARE_MARKETING_IMAGE", 300, 300),
         (0.8, "4:5", "PORTRAIT_MARKETING_IMAGE", 480, 600),
+        (0.5625, "9:16", "TALL_PORTRAIT_MARKETING_IMAGE", 600, 1067),
     ],
     ("ASSET_GROUP", "LOGO"): [
         (1.0, "1:1", "LOGO", 128, 128),
@@ -37,6 +38,7 @@ SHAPE_WORDS = {
     "MARKETING_IMAGE": "landscape image",
     "SQUARE_MARKETING_IMAGE": "square image",
     "PORTRAIT_MARKETING_IMAGE": "portrait image",
+    "TALL_PORTRAIT_MARKETING_IMAGE": "vertical image",
     "LOGO": "logo",
     "LANDSCAPE_LOGO": "landscape logo",
     "BUSINESS_LOGO": "logo",
@@ -85,7 +87,8 @@ def image_size(data: bytes) -> tuple[int, int] | None:
 
 
 #: An image's shape as people name it, for picking one Google takes (sizes are checked when it is placed).
-NAMED_SHAPES = ((1.0, "square 1:1"), (1.91, "landscape 1.91:1"), (0.8, "portrait 4:5"), (4.0, "wide logo 4:1"))
+NAMED_SHAPES = ((1.0, "square 1:1"), (1.91, "landscape 1.91:1"), (0.8, "portrait 4:5"), (4.0, "wide logo 4:1"),
+                (0.5625, "vertical 9:16"))
 OTHER_SHAPE = "other (not usable in ads)"
 
 
@@ -111,6 +114,22 @@ def field_type_for(kind: str, place: str, width: int, height: int) -> str:
             return field_type
     accepted = ", ".join(f"{shape} (at least {w}×{h})" for _, shape, _, w, h in shapes)
     raise ValueError(f"This {kind.lower()} is {width}×{height}; Google takes {accepted} here.")
+
+
+def check_field_type(field_type: str, width: int, height: int) -> None:
+    """Refuses an image whose shape or size Google does not take for this field type (any place); names what it found."""
+    wanted = {(r, s, w, h) for shapes in SHAPES.values() for r, s, ft, w, h in shapes if ft == field_type}
+    if not wanted:
+        raise ValueError(f"{field_type} is not an image field type.")
+    ratio = width / height if height else 0
+    for target, shape, min_width, min_height in sorted(wanted):
+        if abs(ratio - target) <= target * RATIO_TOLERANCE:
+            if width < min_width or height < min_height:
+                raise ValueError(f"A {shape} {SHAPE_WORDS[field_type]} must be at least {min_width}×{min_height}; this one is "
+                                 f"{width}×{height}.")
+            return
+    accepted = " or ".join(shape for _, shape, _, _ in sorted(wanted))
+    raise ValueError(f"A {SHAPE_WORDS[field_type]} must be {accepted}; this image is {width}×{height} ({shape_name(width, height)}).")
 
 
 def youtube_id(value: str) -> str:
