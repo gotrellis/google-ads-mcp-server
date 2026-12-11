@@ -118,6 +118,10 @@ class StandardLaunchTests(unittest.TestCase):
         again = _build(_tree())
         self.assertEqual([(i.resource, i.key, i.fields) for i in again], [(i.resource, i.key, i.fields) for i in self.items])
 
+    def test_brand_links_keep_their_own_place(self):
+        refs = sorted(i.ref for i in _by(self.items, "campaign_asset"))
+        self.assertEqual(refs, ["campaign.business_name", "campaign.logos[0]"])
+
     def test_every_item_names_its_place(self):
         self.assertTrue(all(i.ref for i in self.items))
         self.assertEqual(_by(self.items, "asset_group")[0].ref, "asset_groups[0]")
@@ -208,10 +212,35 @@ class SettingsTests(unittest.TestCase):
         _build(_tree(campaign=_campaign(text_customization="OPTED_OUT", final_url_expansion="OPTED_OUT")))
 
     def test_new_customers_only_needs_the_accounts_goal(self):
-        with self.assertRaisesRegex(ValueError, "set up first"):
-            _build(_tree(campaign=_campaign(customer_acquisition="TARGET_SPECIFIC")))
-        with self.assertRaisesRegex(ValueError, "set up first"):
-            _build(_tree(campaign=_campaign(retention="TARGET_SPECIFIC")))
+        for key, goal in (("customer_acquisition", "new-customer"), ("retention", "retention")):
+            with self.subTest(key), self.assertRaises(ValueError) as caught:
+                _build(_tree(campaign=_campaign(**{key: "TARGET_SPECIFIC"})))
+            self.assertIn("Google only sets this on a campaign that already exists", str(caught.exception))
+            self.assertIn("bid equally for new and existing customers", str(caught.exception))
+            self.assertIn(f"its {goal} goal", str(caught.exception))
+
+    def test_goal_ids_are_not_launch_questions(self):
+        keys = {q.key for q in steps.load("pmax_campaign")}
+        self.assertNotIn("new_customer_goal_id", keys)
+        self.assertNotIn("retention_goal_id", keys)
+        self.assertEqual(steps.question("pmax_campaign", "customer_acquisition").default, "TARGET_ALL")
+        self.assertEqual(steps.question("pmax_campaign", "retention").default, "TARGET_ALL")
+
+    def test_device_without_modifier_is_opted_out(self):
+        items = _build(_tree(campaign=_campaign(devices=[{"device": "TABLET"}])))
+        device = next(i for i in items if "device.type_" in i.fields)
+        self.assertEqual((device.fields["device.type_"], device.fields["bid_modifier"]), ("TABLET", 0.0))
+
+    def test_device_bid_adjustment_refused(self):
+        with self.assertRaisesRegex(ValueError, "no device bid adjustments"):
+            _build(_tree(campaign=_campaign(devices=[{"device": "TABLET", "bid_modifier": 1.2}])))
+        _build(_tree(campaign=_campaign(devices=[{"device": "TABLET", "bid_modifier": 0}])))
+
+    def test_schedule_bid_adjustment_refused(self):
+        slot = {"day": "MONDAY", "start_hour": 9, "end_hour": 17}
+        _build(_tree(campaign=_campaign(ad_schedule=[slot])))
+        with self.assertRaisesRegex(ValueError, "no ad schedule bid adjustments"):
+            _build(_tree(campaign=_campaign(ad_schedule=[{**slot, "bid_modifier": 1.1}])))
 
     def test_languages_become_criteria(self):
         items = _build(_tree(campaign=_campaign(languages=["1000"])))
@@ -245,6 +274,7 @@ class SignalTests(unittest.TestCase):
                          f"customers/{CID}/userLists/42")
         signal = _by(items, "asset_group_signal")[0]
         self.assertEqual(signal.fields["audience.audience"], audience.key)
+        self.assertLess(items.index(audience), items.index(signal))
 
     def test_a_signal_names_one_segment(self):
         with self.assertRaisesRegex(ValueError, "user_list"):

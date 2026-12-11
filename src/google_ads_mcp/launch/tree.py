@@ -249,14 +249,16 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
                 name=f"conversion goal {goal['category']} ({goal['origin']}) on '{name}'",
             ))
 
-    items += _campaign_criteria(cid, ids, campaign_key, a, name)
+    items += _campaign_criteria(cid, ids, campaign_key, a, name, bid_adjustments=search)
     items += _campaign_assets(cid, ids, campaign_key, a, name)
     for item in items:
         item.ref = "campaign"
     return items, campaign_key, name
 
 
-def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name: str) -> list[ItemChange]:
+def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name: str, *,
+                       bid_adjustments: bool = True) -> list[ItemChange]:
+    """``bid_adjustments`` False (Performance Max): no schedule adjustments, and a device can only be opted out."""
     out: list[ItemChange] = []
 
     def add(fields: dict[str, Any], label: str) -> None:
@@ -296,10 +298,20 @@ def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], na
                   "ad_schedule.start_minute": slot.get("start_minute", "ZERO"), "ad_schedule.end_hour": int(slot["end_hour"]),
                   "ad_schedule.end_minute": slot.get("end_minute", "ZERO")}
         if slot.get("bid_modifier") is not None:
+            if not bid_adjustments:
+                raise ValueError("This campaign type takes no ad schedule bid adjustments; give the days and hours only.")
             fields["bid_modifier"] = float(slot["bid_modifier"])
         add(fields, f"ad schedule {slot['day'].title()} {slot['start_hour']}-{slot['end_hour']}")
     for device in a.get("devices") or []:
-        add({"device.type_": device["device"], "bid_modifier": float(device["bid_modifier"])}, f"device {device['device']}")
+        modifier = device.get("bid_modifier")
+        if not bid_adjustments:  # Performance Max: a device can only be opted out
+            if modifier not in (None, 0):
+                raise ValueError(f"This campaign type takes no device bid adjustments, only opting a device out; "
+                                 f"leave the adjustment out (or 0) to stop showing on {device['device']}.")
+            modifier = 0.0
+        elif modifier is None:
+            raise ValueError(f"Device {device['device']} needs a bid adjustment (0 turns it off).")
+        add({"device.type_": device["device"], "bid_modifier": float(modifier)}, f"device {device['device']}")
     for item in out:
         if "webpage.conditions" in item.fields:
             item.write_only.append("webpage.conditions")

@@ -79,33 +79,20 @@ pmax_campaign:
         limits: {min: 1, max: 100000}
       - key: customer_acquisition
         path: campaign_goal_config.campaign_new_customer_acquisition_settings.target_option
-        text: Bid equally for new and existing customers, or only for new customers? (only new needs the account's
-          new-customer acquisition goal)
+        text: Bid equally for new and existing customers, or only for new customers? (only new is set on the campaign
+          after it is launched, and needs the account's new-customer goal)
         kind: choice
         enum: "customer_lifecycle_optimization_mode:CustomerLifecycleOptimizationModeEnum.CustomerLifecycleOptimizationMode"
         options: [[TARGET_ALL, "Bid equally for new and existing customers"], [TARGET_SPECIFIC, "Only bid for new customers"]]
         default: TARGET_ALL
-      - key: new_customer_goal_id
-        path: campaign_goal_config.goal
-        covers: [campaign_goal_config.campaign]
-        text: The account's new-customer acquisition goal (read from the account)
-        kind: choice
-        options_from: lifecycle_goals
-        when: customer_acquisition == TARGET_SPECIFIC
       - key: retention
         path: campaign_goal_config.campaign_retention_settings.target_option
-        text: Bid equally for all customers, or only to win back existing customers? (only existing needs the account's
-          retention goal; Google allows it for some accounts only)
+        text: Bid equally for all customers, or only to win back existing customers? (only existing is set on the
+          campaign after it is launched, needs the account's retention goal, and Google allows it for some accounts only)
         kind: choice
         enum: "customer_lifecycle_optimization_mode:CustomerLifecycleOptimizationModeEnum.CustomerLifecycleOptimizationMode"
         options: [[TARGET_ALL, "Bid equally for all customers"], [TARGET_SPECIFIC, "Only bid for existing customers"]]
         default: TARGET_ALL
-      - key: retention_goal_id
-        path: campaign_goal_config.goal
-        text: The account's retention goal (read from the account)
-        kind: choice
-        options_from: lifecycle_goals
-        when: retention == TARGET_SPECIFIC
 
   - step: Locations and languages
     questions:

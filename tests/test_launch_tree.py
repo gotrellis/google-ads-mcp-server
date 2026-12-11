@@ -162,6 +162,16 @@ class TreeTests(unittest.TestCase):
         self.assertLess(order.index("ad_group"), order.index("ad_group_criterion"))
 
 
+class DeviceTests(unittest.TestCase):
+    def test_search_device_keeps_its_bid_adjustment(self):
+        items = launch_tree.build_search_tree(CID, _tree(devices=[{"device": "TABLET", "bid_modifier": 1.2}]))
+        self.assertEqual(next(i for i in items if "device.type_" in i.fields).fields["bid_modifier"], 1.2)
+
+    def test_search_device_without_adjustment_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "TABLET needs a bid adjustment"):
+            launch_tree.build_search_tree(CID, _tree(devices=[{"device": "TABLET"}]))
+
+
 class ChannelPrioritizationTests(unittest.TestCase):
     def _budget(self, **overrides):
         return launch_tree.build_search_tree(CID, _tree(**overrides))[0]
