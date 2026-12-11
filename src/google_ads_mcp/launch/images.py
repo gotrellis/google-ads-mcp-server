@@ -8,7 +8,6 @@ from typing import Any
 
 from ..tools import _area, _media
 from ..tools._engine import ItemChange
-from ..tools.manage_assets import _image_bytes
 from .tree import _Ids, _rn
 
 
@@ -22,7 +21,7 @@ def image_ref(cid: str, ids: _Ids, entry: dict[str, Any], field_type: str, what:
     if has_id:
         return None, _rn(cid, "assets", _area.digits(entry["asset_id"], "asset_id"))
     try:
-        data = _image_bytes(entry)
+        data = _media.image_bytes(entry)
     except ValueError as err:
         raise ValueError(f"{what}: {err}") from None
     size = _media.image_size(data)

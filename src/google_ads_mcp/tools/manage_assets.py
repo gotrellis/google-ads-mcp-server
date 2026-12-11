@@ -8,8 +8,6 @@ follows its shape (``_media``), so nobody picks "square" or "landscape".
 
 from __future__ import annotations
 
-import base64
-import binascii
 import hashlib
 from collections import Counter
 from typing import Any
@@ -24,9 +22,7 @@ MEDIA_KINDS = ("IMAGE", "LOGO", "VIDEO")
 #: ASSET: an asset already in the account, linked to an asset group as any Google field type (headline, description...).
 KINDS = (*TEXT_KINDS, *MEDIA_KINDS, "ASSET")
 LEVELS = ("ACCOUNT", "CAMPAIGN", "AD_GROUP", "ASSET_GROUP")
-#: Google's largest image file (5120 KB).
-MAX_IMAGE_BYTES = 5_242_880
-CHAT_ONLY = "A new image is attached in chat (image_upload_id); a skill uses an image already in the account (asset_id)."
+MAX_IMAGE_BYTES, CHAT_ONLY = _media.MAX_IMAGE_BYTES, _media.CHAT_ONLY
 #: An asset group's image and logo field types, and what a person calls the ones it must keep (brand guidelines off).
 GROUP_IMAGES = ("MARKETING_IMAGE", "SQUARE_MARKETING_IMAGE", "PORTRAIT_MARKETING_IMAGE")
 GROUP_LOGOS = ("LOGO", "LANDSCAPE_LOGO")
@@ -198,19 +194,6 @@ class _Reads:
         return self.seen[asset]
 
 
-def _image_bytes(item: dict[str, Any]) -> bytes:
-    raw = item.get("image_base64")
-    try:
-        data = base64.b64decode(str(raw), validate=True) if raw else b""
-    except (binascii.Error, ValueError):
-        data = b""
-    if not data:
-        raise ValueError(CHAT_ONLY)
-    if len(data) > MAX_IMAGE_BYTES:
-        raise ValueError(f"Google takes images up to 5120 KB; this one is {len(data) // 1024} KB.")
-    return data
-
-
 def _shape_word(width: int, height: int) -> str:
     ratio = width / height if height else 1
     return "square" if abs(ratio - 1) <= _media.RATIO_TOLERANCE else "landscape" if ratio > 1 else "portrait"
@@ -244,7 +227,7 @@ def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: s
             fields: dict[str, Any] = {"youtube_video_asset.youtube_video_id": video, **({"name": name} if item.get("name") else {})}
             info = {"youtube_video_asset.youtube_video_id": video}
         else:
-            data = _image_bytes(item)
+            data = _media.image_bytes(item)
             size = _media.image_size(data)
             if size is None:
                 raise ValueError("The image must be a PNG or JPEG.")

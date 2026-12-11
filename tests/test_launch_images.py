@@ -71,6 +71,17 @@ class ImageRefTests(unittest.TestCase):
                    "LOGO", "LANDSCAPE_LOGO", "BUSINESS_LOGO"):
             self.assertIn(ft, _media.SHAPE_WORDS)
 
+    def test_minimal_image_of_the_right_shape_passes_each_field_type(self):
+        minimums = {ft: (w, h) for shapes in _media.SHAPES.values() for _, _, ft, w, h in shapes}
+        for ft in ("MARKETING_IMAGE", "SQUARE_MARKETING_IMAGE", "PORTRAIT_MARKETING_IMAGE", "TALL_PORTRAIT_MARKETING_IMAGE",
+                   "LOGO", "LANDSCAPE_LOGO", "BUSINESS_LOGO"):
+            with self.subTest(ft):
+                _media.check_field_type(ft, *minimums[ft])
+
+    def test_9_16_is_not_taken_by_a_performance_max_asset_group(self):
+        with self.assertRaises(ValueError):
+            _media.field_type_for("IMAGE", "ASSET_GROUP", 1080, 1920)
+
     def test_bytes_never_in_errors(self):
         data = _png(600, 314)
         try:

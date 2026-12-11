@@ -3,6 +3,8 @@ shape takes at a place, and a YouTube id from a link. Not a tool."""
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import struct
 from urllib.parse import parse_qs, urlsplit
@@ -21,8 +23,9 @@ SHAPES: dict[tuple[str, str], list[tuple[float, str, str, int, int]]] = {
         (1.91, "1.91:1", "MARKETING_IMAGE", 600, 314),
         (1.0, "1:1", "SQUARE_MARKETING_IMAGE", 300, 300),
         (0.8, "4:5", "PORTRAIT_MARKETING_IMAGE", 480, 600),
-        (0.5625, "9:16", "TALL_PORTRAIT_MARKETING_IMAGE", 600, 1067),
     ],
+    # Demand Gen only: a Performance Max asset group does not take 9:16, so manage_assets never reaches this place.
+    ("DEMAND_GEN", "IMAGE"): [(0.5625, "9:16", "TALL_PORTRAIT_MARKETING_IMAGE", 600, 1067)],
     ("ASSET_GROUP", "LOGO"): [
         (1.0, "1:1", "LOGO", 128, 128),
         (4.0, "4:1", "LANDSCAPE_LOGO", 512, 128),
@@ -63,6 +66,25 @@ _JPEG_FRAMES = {
     0xCE,
     0xCF,
 }
+
+
+#: Google's largest image file (5120 KB).
+MAX_IMAGE_BYTES = 5_242_880
+CHAT_ONLY = "A new image is attached in chat (image_upload_id); a skill uses an image already in the account (asset_id)."
+
+
+def image_bytes(item: dict) -> bytes:
+    """The decoded ``image_base64`` of an item; refuses a missing, undecodable or over-large file (never quotes it)."""
+    raw = item.get("image_base64")
+    try:
+        data = base64.b64decode(str(raw), validate=True) if raw else b""
+    except (binascii.Error, ValueError):
+        data = b""
+    if not data:
+        raise ValueError(CHAT_ONLY)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError(f"Google takes images up to 5120 KB; this one is {len(data) // 1024} KB.")
+    return data
 
 
 def image_size(data: bytes) -> tuple[int, int] | None:
