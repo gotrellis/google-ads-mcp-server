@@ -143,6 +143,15 @@ class GoogleRefusalsNameTheFixTests(unittest.TestCase):
         self.assertIn("European Union political ads", message)
         self.assertIn("eu_political_ads", message)
 
+    def test_not_allowlisted_message(self):
+        from google.ads.googleads.v26.errors.types.budget_network_setting_error import BudgetNetworkSettingErrorEnum
+        from google.ads.googleads.v26.errors.types.errors import ErrorCode, GoogleAdsError, GoogleAdsFailure
+
+        error = GoogleAdsError(message="Customer not allowlisted.", error_code=ErrorCode(
+            budget_network_setting_error=BudgetNetworkSettingErrorEnum.BudgetNetworkSettingError.CUSTOMER_NOT_ALLOWLISTED))
+        message = _errors.google_ads_error_message(NS(failure=GoogleAdsFailure(errors=[error]), request_id=None))
+        self.assertIn("This account can only change channel prioritization in the Google Ads console.", message)
+
     def test_an_unknown_refusal_is_left_as_google_wrote_it(self):
         message = _errors.google_ads_error_message(NS(failure=NS(errors=[NS(message="Too low.")]), request_id=None))
         self.assertEqual(message, "Google Ads API error: Too low.")

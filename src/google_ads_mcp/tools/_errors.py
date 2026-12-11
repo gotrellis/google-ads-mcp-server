@@ -52,6 +52,7 @@ FIXES = {
     "YOUTUBE_VIDEO_DURATION_NOT_DEFINED": "YouTube hasn't finished processing this video; try again later.",
     "DUPLICATE_ASSET": "This image or video is already in the account's library; find it with list_media and add it by "
     "asset_id.",
+    "CUSTOMER_NOT_ALLOWLISTED": "This account can only change channel prioritization in the Google Ads console.",
     "RECOMMENDATION_ALREADY_APPLIED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_ALREADY_DISMISSED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_INVALIDATED": "Google's recommendation is no longer current; read the recommendations again.",

@@ -34,7 +34,7 @@ class Question:
     path: str
     step: str
     text: str
-    kind: str  # choice | multi_choice | yes_no | text | number | money | date | list
+    kind: str  # choice | multi_choice | yes_no | text | number | money | date | list | object
     options: tuple[tuple[Any, str], ...] = ()
     required: bool = False
     default: Any = None
@@ -148,7 +148,7 @@ def as_dicts(questions: list[Question]) -> list[dict[str, Any]]:
 
 #: The JSON type of each question kind. A multi_choice has none: its default is a word (ACCOUNT_DEFAULTS), not a list.
 _JSON_TYPES = {"choice": "string", "text": "string", "date": "string", "number": "number", "money": "number",
-               "yes_no": "boolean", "list": "array"}
+               "yes_no": "boolean", "list": "array", "object": "object"}
 #: The shape of one item of the lists whose items the launch reads field by field (``launch/tree.py``).
 _ITEMS = {
     "keywords": {"type": "object", "properties": {

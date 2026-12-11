@@ -120,6 +120,31 @@ def _criterion(cid: str, ids: _Ids, parent_key: str, parent: str, fields: dict[s
                       fields={parent: parent_key, **fields}, name=name)
 
 
+NETWORK_CHANNELS = ("OWNED_AND_OPERATED", "SEARCH_PARTNER", "GOOGLE_DISPLAY")
+
+
+def _network_settings(prioritization: dict[str, Any], channel_type: str) -> dict[str, Any]:
+    """The budget's channel prioritization (API v26.1): channels not named in ``tier2`` are tier 1, and only tier 2
+    channels can be capped (as a percent of the budget)."""
+    tier2 = [str(c).strip().upper() for c in prioritization.get("tier2") or []]
+    caps = {str(c).strip().upper(): v for c, v in (prioritization.get("caps") or {}).items()}
+    for channel in [*tier2, *caps]:
+        if channel not in NETWORK_CHANNELS:
+            raise ValueError(f"Channel prioritization knows the channels {', '.join(NETWORK_CHANNELS)}, not {channel!r}.")
+    if (loose := [c for c in caps if c not in tier2]):
+        raise ValueError(f"Only secondary (tier 2) channels can be capped; {', '.join(loose)} is not in tier2. "
+                         "Put it in tier2 to cap it, or drop its cap.")
+    setting: dict[str, Any] = {"advertising_channel_type": channel_type, "channel_priorities": [
+        {"priority_tier": "TIER1", "network_channels": [c for c in NETWORK_CHANNELS if c not in tier2]},
+        {"priority_tier": "TIER2", "network_channels": tier2}]}
+    if caps:
+        for channel, percent in caps.items():
+            if isinstance(percent, bool) or not isinstance(percent, int | float) or not 0 <= percent <= 100:
+                raise ValueError(f"The cap on {channel} must be a percent of the budget from 0 to 100.")
+        setting["budget_caps"] = [{"network_channel": c, "cap_percent_millis": round(v * 1000)} for c, v in caps.items()]
+    return {"budget_network_settings.settings": [setting]}
+
+
 SEARCH_BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE", "TARGET_SPEND",
                             "TARGET_IMPRESSION_SHARE", "MANUAL_CPC"})
 
@@ -143,11 +168,16 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
             budget.update(period="CUSTOM_PERIOD", total_amount_micros=amount)
         else:
             budget.update(period="DAILY", amount_micros=amount)
+        if a.get("channel_prioritization"):
+            budget.update(_network_settings(a["channel_prioritization"], channel_type))
         # A campaign's own (unshared) budget takes the campaign's name in Google, whatever name is sent: the name is
         # sent but not read back.
         items.append(ItemChange(resource="campaign_budget", key=budget_key, operation="CREATE", fields=budget,
                                 name=f"budget for '{name}'", temp_id=True, write_only=["name"]))
     else:
+        if a.get("channel_prioritization"):
+            raise ValueError("Channel prioritization can't be set from a launch on an existing budget; "
+                             "change it in Google Ads, or create a new budget.")
         if not shared_budget_ok:
             raise ValueError(f"{channel_type.replace('_', ' ').title()} campaigns need their own budget; create a new one.")
         budget_key = _rn(cid, "campaignBudgets", str(a["budget_id"]).strip())

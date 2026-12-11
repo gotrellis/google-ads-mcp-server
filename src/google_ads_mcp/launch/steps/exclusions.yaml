@@ -58,7 +58,6 @@ search:
       resource_name: "set by Qore: a temporary id in the launch request"
       type_: "set by Qore: STANDARD (other budget types are for Smart, Hotel and fixed-CPA campaigns)"
       aligned_bidding_strategy_id: "portfolio strategies: rest-of-account row 19 (later)"
-      budget_network_settings: "channel priority (v26.1): rest-of-account row 20 (later); account allowlist in research 01 §2.13"
     CampaignCriterion:
       resource_name: "set by Qore"
       status: "set by Qore"

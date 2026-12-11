@@ -162,6 +162,39 @@ class TreeTests(unittest.TestCase):
         self.assertLess(order.index("ad_group"), order.index("ad_group_criterion"))
 
 
+class ChannelPrioritizationTests(unittest.TestCase):
+    def _budget(self, **overrides):
+        return launch_tree.build_search_tree(CID, _tree(**overrides))[0]
+
+    def test_channel_prioritization_on_budget(self):
+        budget = self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"SEARCH_PARTNER": 50}})
+        (setting,) = budget.fields["budget_network_settings.settings"]
+        self.assertEqual(setting["advertising_channel_type"], "SEARCH")
+        tiers = {p["priority_tier"]: p["network_channels"] for p in setting["channel_priorities"]}
+        self.assertEqual(tiers, {"TIER1": ["OWNED_AND_OPERATED", "GOOGLE_DISPLAY"], "TIER2": ["SEARCH_PARTNER"]})
+        self.assertEqual(setting["budget_caps"], [{"network_channel": "SEARCH_PARTNER", "cap_percent_millis": 50000}])
+
+    def test_no_channel_prioritization_sends_nothing(self):
+        self.assertNotIn("budget_network_settings.settings", self._budget().fields)
+
+    def test_cap_on_a_tier_one_channel_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"GOOGLE_DISPLAY": 20}})
+        self.assertIn("can be capped", str(caught.exception))
+
+    def test_cap_must_be_a_percent(self):
+        with self.assertRaises(ValueError):
+            self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"SEARCH_PARTNER": 150}})
+
+    def test_existing_budget_refuses_it(self):
+        answers = _campaign(budget_source="EXISTING", budget_id="123",
+                            channel_prioritization={"tier2": ["SEARCH_PARTNER"]})
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.campaign_items(CID, launch_tree._Ids(), answers, kind="search_campaign", channel_type="SEARCH",
+                                       bidding=launch_tree.SEARCH_BIDDING, shared_budget_ok=True)
+        self.assertIn("existing budget", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
 

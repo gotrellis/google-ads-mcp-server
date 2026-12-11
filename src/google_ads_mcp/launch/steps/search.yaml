@@ -327,6 +327,13 @@ search_campaign:
         enum: "budget_delivery_method:BudgetDeliveryMethodEnum.BudgetDeliveryMethod"
         options: [[STANDARD, Standard]]
         default: STANDARD
+      - key: channel_prioritization
+        path: campaign_budget.budget_network_settings
+        covers: [campaign_budget.budget_network_settings.settings]
+        text: "Channel prioritization (leave empty to keep the account's setting): {tier2: [channels spent second, from
+          OWNED_AND_OPERATED, SEARCH_PARTNER, GOOGLE_DISPLAY], caps: {channel: percent of the budget 0-100}}. Channels not
+          in tier2 are spent first; only tier 2 channels can be capped. Needs a new budget."
+        kind: object
       - key: tracking_template
         path: campaign.tracking_url_template
         text: Tracking template (must contain {lpurl})
