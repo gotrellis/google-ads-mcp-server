@@ -604,9 +604,10 @@ def run(
     """
     if not items:
         raise ValueError("Give at least one item to change.")
+    sent_alone = sorted({item.resource for item in items if item.resource in OWN_SERVICE})
+    if sent_alone and len({item.resource for item in items}) > 1:
+        raise ValueError(f"{sent_alone[0]} items are sent on their own, not together with other kinds.")
     own = OWN_SERVICE.get(items[0].resource)
-    if own and any(item.resource != items[0].resource for item in items):
-        raise ValueError(f"{items[0].resource} items are sent on their own, not together with other kinds.")
     service = client.get_service(own[0] if own else "GoogleAdsService")
     mutate = getattr(service, own[1] if own else "mutate")
     operations = [_operation(item) for item in items]

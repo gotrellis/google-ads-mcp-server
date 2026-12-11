@@ -169,6 +169,21 @@ class ApplyTests(unittest.TestCase):
         self.assertIn("Name already used", out["results"][0]["reason"])
 
 
+class MixingTests(unittest.TestCase):
+    def test_a_custom_segment_is_never_sent_with_other_kinds_in_either_order(self):
+        from google_ads_mcp.tools import _engine
+        from google_ads_mcp.tools._engine import ItemChange
+
+        label = ItemChange(resource="label", key=f"customers/{CID}/labels/-1", operation="CREATE", fields={"name": "Sale"})
+        segment = ItemChange(resource="custom_audience", key=f"customers/{CID}/customAudiences/-2", operation="CREATE",
+                             fields={"name": "Runners", "members": []}, write_only=["members"])
+        for items in ([label, segment], [segment, label]):
+            ads = FakeAds({})
+            with self.subTest(first=items[0].resource), self.assertRaisesRegex(ValueError, "on their own"):
+                _engine.run(_client(ads), CID, items, validate_only=True, checksum=None, currency="USD")
+            self.assertEqual(ads.requests, [])
+
+
 class RefusalTests(unittest.TestCase):
     def test_bad_items(self):
         member = {"kind": "KEYWORD", "value": "x"}
