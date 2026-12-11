@@ -15,7 +15,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
-from ..launch import steps
+from ..launch import shopping, steps
 from ..launch import tree as launch_tree
 from . import _area, _engine
 from ._errors import google_ads_error_message
@@ -192,6 +192,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     tree = arguments.get("tree")
     if not isinstance(tree, dict):
         raise ValueError("Give tree: the launch's answers.")
+    if campaign_type == "SHOPPING":  # before any question: answers for refused ad groups would be wasted
+        shopping.check_ad_group_count(tree)
     needs = _needs(cid, campaign_type, tree, arguments.get("fill_defaults") is True)
     if needs:
         return [TextContent(type="text", text=json.dumps(needs))]

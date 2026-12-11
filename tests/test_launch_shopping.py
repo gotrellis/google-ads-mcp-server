@@ -103,6 +103,35 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "still needs: target_roas"):
             _build(_tree(_campaign(bidding_strategy="TARGET_ROAS"), _group(default_bid=None)))
 
+    def test_maximize_conversion_value_with_a_target(self):
+        items = _build(_tree(_campaign(bidding_strategy="MAXIMIZE_CONVERSION_VALUE", target_roas=350),
+                             _group(default_bid=None)))
+        self.assertEqual(_by(items, "campaign")[0].fields["maximize_conversion_value.target_roas"], 3.5)
+
+    def test_maximize_conversion_value_target_is_optional(self):
+        items = _build(_tree(_campaign(bidding_strategy="MAXIMIZE_CONVERSION_VALUE"), _group(default_bid=None)))
+        self.assertEqual(_by(items, "campaign")[0].fields["maximize_conversion_value"], {})
+
+    def test_one_target_roas_question_per_strategy(self):
+        answers = {"goal": "SALES", "conversion_goals": "ACCOUNT_DEFAULTS", "merchant_id": "1", "feed_label": None,
+                   "name": "Shoes"}
+        for strategy, count in (("TARGET_ROAS", 1), ("MAXIMIZE_CONVERSION_VALUE", 1), ("MANUAL_CPC", 0),
+                                ("TARGET_SPEND", 0)):
+            with self.subTest(strategy):
+                keys = [q.key for q in steps.next_questions("shopping_campaign", {**answers, "bidding_strategy": strategy})]
+                self.assertEqual(keys.count("target_roas"), count)
+
+    def test_q_never_gets_a_default_for_money_strategy_locations_or_networks(self):
+        keys = {"bidding_strategy", "budget_amount", "locations", "search_partners", "target_roas", "max_cpc_limit"}
+        asked = [q for q in steps.load("shopping_campaign") if q.key in keys]
+        self.assertEqual({q.key for q in asked}, keys)
+        for q in asked:
+            self.assertIsNone(q.default, q.key)
+
+    def test_priority_outside_low_to_high_refused(self):
+        with self.assertRaisesRegex(ValueError, "Campaign priority"):
+            _build(_tree(_campaign(campaign_priority=3)))
+
     def test_strategies_outside_shoppings_list_refused(self):
         with self.assertRaisesRegex(ValueError, "MAXIMIZE_CONVERSION_VALUE"):
             _build(_tree(_campaign(bidding_strategy="MAXIMIZE_CONVERSIONS")))
@@ -203,8 +232,22 @@ class AdGroupTests(unittest.TestCase):
         self.assertEqual(kinds[at:], ["ad_group", "ad_group_ad", "ad_group_criterion"])
 
     def test_at_most_two_ad_groups(self):
-        with self.assertRaisesRegex(ValueError, "2 ad groups"):
+        with self.assertRaises(ValueError) as caught:
             _build(_tree(None, _group(name="A"), _group(name="B"), _group(name="C")))
+        self.assertIn("at most 2 ad groups in one request (3 given)", str(caught.exception))
+        self.assertIn("2 at a time (campaign_id with ad_groups)", str(caught.exception))
+        with self.assertRaisesRegex(ValueError, "3 given"):
+            _build({"campaign_id": "555", "ad_groups": [_group(name="A"), _group(name="B"), _group(name="C")]})
+
+    def test_product_group_bids_mean_manual_cpc_under_an_existing_campaign(self):
+        tree = {"dimension": "brand", "children": [{"value": "Acme", "bid": 1.5}, {"value": None, "excluded": True}]}
+        items = _build({"campaign_id": "555", "ad_groups": [_group(default_bid=None, product_groups=tree)]})
+        self.assertNotIn("cpc_bid_micros", _by(items, "ad_group")[0].fields)
+        self.assertEqual(_product_groups(items)[1].fields["cpc_bid_micros"], 1_500_000)
+
+    def test_no_bids_under_an_existing_campaign_sends_none(self):
+        items = _build({"campaign_id": "555", "ad_groups": [_group(default_bid=None)]})
+        self.assertNotIn("cpc_bid_micros", _product_groups(items)[0].fields)
 
     def test_add_ad_group_to_an_existing_campaign(self):
         items = _build({"campaign_id": "555", "ad_groups": [_group()]})

@@ -125,6 +125,13 @@ class CreateCampaignStructureTests(unittest.TestCase):
         self.assertEqual(out["status"], "PROPOSED")
         self.assertEqual(len(ads.requests), 1)
 
+    def test_shopping_ad_group_cap_comes_before_any_question(self):
+        ads = LaunchAds()
+        with self.assertRaises(ValueError) as caught:
+            _call(ads, campaign_type="SHOPPING", tree={"campaign": {}, "ad_groups": [{}, {}, {}]})
+        self.assertIn("at most 2 ad groups in one request (3 given)", str(caught.exception))
+        self.assertEqual(ads.requests, [])
+
     def test_incomplete_tree_returns_next_questions_without_calling_google(self):
         ads = LaunchAds()
         out = _call(ads, tree={"campaign": {}})

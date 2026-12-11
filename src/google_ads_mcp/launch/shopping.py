@@ -69,15 +69,16 @@ def _ad_group(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], ind
     a = _require("shopping_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", NAME_CHARS)
     where, ref = f"ad group '{name}'", f"ad_groups[{index}]"
-    if manual_cpc is None:
-        manual_cpc = a.get("default_bid") is not None
-    if manual_cpc and a.get("default_bid") is None:
+    if manual_cpc is None:  # an existing campaign: any bid given means Manual CPC; Google's preview decides (D59)
+        bids = any(n.bid is not None for n in listing_groups._flatten(a.get("product_groups")))
+        manual_cpc = a.get("default_bid") is not None or bids
+    elif manual_cpc and a.get("default_bid") is None:
         raise ValueError(f"{where} needs a default bid: the campaign bids Manual CPC.")
     if not manual_cpc and a.get("default_bid") is not None:
         raise ValueError(f"{where}: a default bid applies only with Manual CPC bidding; leave it out.")
     key = _rn(cid, "adGroups", ids.next())
     fields: dict[str, Any] = {"name": name, "campaign": campaign_key, "status": "PAUSED", "type_": "SHOPPING_PRODUCT_ADS"}
-    default_bid = micros(a["default_bid"], f"{where} default bid") if manual_cpc else None
+    default_bid = micros(a["default_bid"], f"{where} default bid") if a.get("default_bid") is not None else None
     if default_bid is not None:
         fields["cpc_bid_micros"] = default_bid
     items = [
@@ -93,13 +94,20 @@ def _ad_group(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], ind
     return items
 
 
+def check_ad_group_count(tree: dict[str, Any]) -> None:
+    """Refuses more ad groups than Google takes product groups for in one request (asked before any question)."""
+    count = len(tree.get("ad_groups") or [])
+    if count > MAX_AD_GROUPS:
+        raise ValueError(f"Google changes the product groups of at most {MAX_AD_GROUPS} ad groups in one request "
+                         f"({count} given): launch with {MAX_AD_GROUPS}, then add the others to the campaign "
+                         f"{MAX_AD_GROUPS} at a time (campaign_id with ad_groups).")
+
+
 def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemChange]:
     """The operations of a Shopping launch (``tree.BUILDERS["SHOPPING"]``)."""
     ids = _Ids()
     groups = list(tree.get("ad_groups") or [])
-    if len(groups) > MAX_AD_GROUPS:
-        raise ValueError(f"Google takes the product groups of at most {MAX_AD_GROUPS} ad groups in one request "
-                         f"({len(groups)} given): launch with up to {MAX_AD_GROUPS} ad groups and add the rest after.")
+    check_ad_group_count(tree)
     if tree.get("campaign_id"):
         campaign_key = _rn(cid, "campaigns", _area.digits(tree["campaign_id"], "campaign_id"))
         items: list[ItemChange] = []
