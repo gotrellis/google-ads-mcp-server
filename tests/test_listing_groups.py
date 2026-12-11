@@ -272,6 +272,33 @@ class UnmatchedTests(unittest.TestCase):
         self.assertIn("b7", out["brand"])
         self.assertEqual(len(out["brand"]), 449)
 
+    def test_same_value_under_two_label_indexes_is_answered_per_index(self):
+        tree = {"dimension": "custom_label", "children": [_leaf("sale", index="INDEX0"), _leaf("sale", index="INDEX2"),
+                                                          _leaf(None, index="INDEX0")]}
+
+        class ByColumn(FakeClient):
+            def search(self, customer_id, query):
+                self.queries.append(query)
+                if "custom_attribute0" in query.split(" FROM")[0]:
+                    yield SimpleNamespace(shopping_product=SimpleNamespace(custom_attribute0="sale"))
+
+        out = lg.unmatched_values(ByColumn([]), CID, tree, merchant_id="1", feed_label=None, cache={})
+        self.assertEqual(out, {"custom_attribute2": ["sale"]})
+
+    def test_same_value_at_two_product_type_levels_is_answered_per_level(self):
+        tree = {"dimension": "product_type", "children": [
+            {**_leaf("Shoes"), "children": [_leaf("Shoes", dimension="product_type"),
+                                            _leaf(None, dimension="product_type")]}, _leaf(None)]}
+
+        class ByColumn(FakeClient):
+            def search(self, customer_id, query):
+                self.queries.append(query)
+                if "product_type_level1" in query.split(" FROM")[0]:
+                    yield SimpleNamespace(shopping_product=SimpleNamespace(product_type_level1="Shoes"))
+
+        out = lg.unmatched_values(ByColumn([]), CID, tree, merchant_id="1", feed_label=None, cache={})
+        self.assertEqual(out, {"product_type_level2": ["Shoes"]})
+
     def test_no_tree_has_nothing_to_check(self):
         self.assertEqual(lg.unmatched_values(FakeClient([]), CID, None, merchant_id="1", feed_label=None, cache={}), {})
 

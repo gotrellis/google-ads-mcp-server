@@ -237,16 +237,12 @@ class CreateCampaignStructureTests(unittest.TestCase):
         self.assertEqual(group_op["ad_group_operation"]["create"]["status"], "PAUSED")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FeedAds(LaunchAds):
-    """A feed that holds brand Acme only; ``fail`` makes reading it raise."""
+    """A feed whose columns hold ``feed`` (column -> values; brand Acme only by default); ``fail`` makes reading it raise."""
 
-    def __init__(self, fail=False, **kw):
+    def __init__(self, fail=False, feed=None, **kw):
         super().__init__(**kw)
-        self.fail = fail
+        self.fail, self.feed = fail, feed or {"brand": ["Acme"]}
 
     def search(self, customer_id, query):
         if "shopping_product" not in query:
@@ -254,7 +250,8 @@ class FeedAds(LaunchAds):
         self.queries.append(query)
         if self.fail:
             raise RuntimeError("feed read refused")
-        return [SimpleNamespace(shopping_product=SimpleNamespace(brand="Acme"))]
+        column = query.split("SELECT shopping_product.")[1].split(" FROM")[0]
+        return [SimpleNamespace(shopping_product=SimpleNamespace(**{column: v})) for v in self.feed.get(column, [])]
 
 
 class NoMatchWarningTests(unittest.TestCase):
@@ -267,7 +264,8 @@ class NoMatchWarningTests(unittest.TestCase):
 
     def _flagged(self, out):
         # a warning rides on every change line of its item: one entry per item
-        return {i["primary_key_readable"]: i["warnings"] for i in out["change_items"] if self.NO_MATCH in " ".join(i["warnings"])}
+        return {i["primary_key_readable"]: i["warnings"] for i in out["change_items"]
+                if self.NO_MATCH in " ".join(i["warnings"])}
 
     def test_an_unknown_brand_is_warned_on_its_own_item_and_the_launch_stays_proposed(self):
         out = self._shopping(FeedAds())
@@ -307,6 +305,31 @@ class NoMatchWarningTests(unittest.TestCase):
                          _group(listing_filters={"dimension": "brand", "children": [{"value": "Acme"}, {"value": "Ghost"}, {"value": None}]}))
         out = _call(FeedAds(), campaign_type="PERFORMANCE_MAX", tree=tree)
         self.assertEqual(list(self._flagged(out)), ["product filter brand 'Ghost'"])
+
+    def test_a_label_value_present_under_one_index_is_warned_only_under_the_other(self):
+        from tests.test_launch_shopping import _group, _tree as shopping_tree
+
+        labels = {"dimension": "custom_label", "children": [
+            {"value": "sale", "index": "INDEX0"}, {"value": "sale", "index": "INDEX2"}, {"value": None, "index": "INDEX0"}]}
+        out = _call(FeedAds(feed={"custom_attribute0": ["sale"]}), campaign_type="SHOPPING",
+                    tree=shopping_tree(None, _group(product_groups=labels)))
+        self.assertEqual(len(self._flagged(out)), 1)
+
+    def test_demand_gen_trees_are_checked_only_with_a_product_feed(self):
+        from tests.test_launch_demand_gen import _campaign, _group, _tree as dg_tree
+
+        groups = {"dimension": "brand", "children": [{"value": "Acme"}, {"value": "Ghost"}, {"value": None}]}
+        with_feed = dg_tree(_campaign(product_feed=True, merchant_id="123456"), _group(product_groups=groups))
+        out = _call(FeedAds(), campaign_type="DEMAND_GEN", tree=with_feed)
+        self.assertEqual(list(self._flagged(out)), ["product group brand 'Ghost'"])
+        ads = FeedAds()
+        out = _call(ads, campaign_type="DEMAND_GEN", tree=dg_tree(_campaign(product_feed=False), _group()))
+        self.assertEqual(self._flagged(out), {})
+        self.assertFalse([q for q in ads.queries if "shopping_product" in q])
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 class CompactTests(unittest.TestCase):

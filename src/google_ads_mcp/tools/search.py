@@ -43,7 +43,9 @@ TOOL = Tool(
         "two dates); data runs about three hours behind, so end comparison windows yesterday; daily data goes back "
         "37 months. `segments.keyword.*` in fields silently drops Performance Max and Shopping rows. Before using fields "
         "not yet used on a resource, call check_fields. Add a date window to any metrics query (a segments.date "
-        "condition), so the numbers cover a known period."
+        "condition), so the numbers cover a known period. Share of voice (fractions 0-1): metrics.search_impression_share, "
+        "metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, "
+        "metrics.search_top_impression_share, metrics.search_absolute_top_impression_share."
     ),
     inputSchema={
         "type": "object",

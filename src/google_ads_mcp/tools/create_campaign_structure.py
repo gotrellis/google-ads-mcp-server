@@ -165,7 +165,7 @@ def _no_match_warnings(client: Any, cid: str, campaign_type: str, tree: dict[str
             mine[0].warnings.append(f"The feed couldn't be checked for products that match these groups: {_error_text(exc)}")
             continue
         for node, item in zip(listing_groups._flatten(product_tree), mine):
-            if node.value is not None and node.value in missing.get(node.dimension, []):
+            if node.value is not None and node.value in missing.get(listing_groups.column(node), []):
                 item.warnings.append(NO_MATCH)
 
 

@@ -16,6 +16,8 @@ MOVED = [
     ("search", "37 months"),
     ("search", "segments.keyword"),
     ("search", "check_fields"),
+    ("search", "metrics.search_absolute_top_impression_share"),
+    ("search", "metrics.search_budget_lost_impression_share"),
     ("check_fields", "names the incompatible field"),
     ("keyword_ideas", "Settle the country and language first"),
     ("keyword_ideas", "settings line"),

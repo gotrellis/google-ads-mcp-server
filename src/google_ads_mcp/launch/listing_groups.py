@@ -425,7 +425,7 @@ def rebuild_items(cid: str, ids: _Ids, owner_key: str, tree: dict[str, Any], cha
     return removes + creates
 
 
-def _column(n: _Node) -> str | None:
+def column(n: _Node) -> str | None:
     """The ``shopping_product`` column a node's value can be looked up in; None when it can't be (category IDs)."""
     if n.dimension == "custom_label":
         return f"custom_attribute{n.index[-1]}"
@@ -440,7 +440,8 @@ def _literal(text: str) -> str:
 
 def unmatched_values(client: Any, cid: str, tree: dict[str, Any] | None, *, merchant_id: str, feed_label: str | None,
                      cache: dict) -> dict[str, list[str]]:
-    """Dimension -> the tree's values no product in the feed has. One query per column, stopping once all are seen.
+    """``shopping_product`` column -> the tree's values no product in the feed has (custom label indexes and product type
+    levels are columns of their own). One query per column, stopping once all are seen.
 
     Category groups are skipped: ``shopping_product`` holds category names, not the IDs a group is set by.
     Text is compared exactly (values come from the feed). Answers are kept in ``cache``.
@@ -449,7 +450,7 @@ def unmatched_values(client: Any, cid: str, tree: dict[str, Any] | None, *, merc
         raise ValueError("The Merchant Center ID is a number.")
     wanted: dict[tuple[str, str], list[str]] = {}
     for n in _flatten(tree):
-        if n.value is not None and (col := _column(n)):
+        if n.value is not None and (col := column(n)):
             wanted.setdefault((n.dimension, col), [])
             if n.value not in wanted[(n.dimension, col)]:
                 wanted[(n.dimension, col)].append(n.value)
@@ -477,5 +478,5 @@ def unmatched_values(client: Any, cid: str, tree: dict[str, Any] | None, *, merc
                         left.pop(v, None)
             cache[key] = list(left)
         if cache[key]:
-            out.setdefault(dimension, []).extend(cache[key])
+            out.setdefault(col, []).extend(cache[key])
     return out
