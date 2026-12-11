@@ -41,11 +41,10 @@ class KindsTests(unittest.TestCase):
     def test_performance_max_kinds_have_files(self):
         self._load_all("PERFORMANCE_MAX")
 
-    # Each of these loses its marker in the task that adds the type's steps file.
-    @unittest.expectedFailure
     def test_shopping_kinds_have_files(self):
         self._load_all("SHOPPING")
 
+    # Loses its marker in the task that adds the type's steps file.
     @unittest.expectedFailure
     def test_demand_gen_kinds_have_files(self):
         self._load_all("DEMAND_GEN")
@@ -91,7 +90,7 @@ class StepsTests(unittest.TestCase):
             self.assertIsNone(steps.question(CAMPAIGN, key).default, key)
 
     def test_every_option_is_a_v26_enum_value(self):
-        for kind in (CAMPAIGN, AD_GROUP, *steps.KINDS["PERFORMANCE_MAX"]):
+        for kind in (CAMPAIGN, AD_GROUP, *steps.KINDS["PERFORMANCE_MAX"], *steps.KINDS["SHOPPING"]):
             for q in steps.load(kind):
                 if not q.enum:
                     continue

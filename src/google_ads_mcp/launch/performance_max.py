@@ -18,7 +18,7 @@ from typing import Any
 from ..tools import _area, _media
 from ..tools._engine import ItemChange
 from . import images, listing_groups, steps
-from .tree import MAX_OPERATIONS, _Ids, _require, _rn, _text, _urls, campaign_items, operation_count
+from .tree import MAX_OPERATIONS, _Ids, _require, _rn, _text, _urls, campaign_items, operation_count, refuse_lifecycle
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"})
 #: answer -> (field type, what one is called, (fewest, most), characters)
@@ -48,8 +48,6 @@ AUTOMATION = {
     "landing_page_images": "GENERATE_IMAGE_EXTRACTION",
     "sourced_videos": "AUTOMATED_VIDEO_CRAWL",
 }
-#: answer -> the account goal it needs
-LIFECYCLE = {"customer_acquisition": "new-customer", "retention": "retention"}
 #: An audience signal's segment -> (its field in Google's AudienceSegment, resource-name segment)
 SEGMENTS = {"user_list": ("user_list", "userLists"), "user_interest": ("user_interest_category", "userInterests"),
             "custom_audience": ("custom_audience", "customAudiences")}
@@ -145,12 +143,7 @@ def _campaign(launch: _Launch, answers: dict[str, Any], group: dict[str, Any]) -
     head, campaign_key, _name = campaign_items(launch.cid, launch.ids, answers, kind="pmax_campaign",
                                                channel_type="PERFORMANCE_MAX", bidding=BIDDING, shared_budget_ok=False)
     a = _require("pmax_campaign", answers, "The campaign")
-    for key, goal in LIFECYCLE.items():
-        # CampaignGoalConfig has no operation in GoogleAdsService.Mutate, so it can't ride the atomic launch (F9).
-        if a.get(key, "TARGET_ALL") != "TARGET_ALL":
-            raise ValueError("Google only sets this on a campaign that already exists: launch with Google's default (bid "
-                             "equally for new and existing customers), then change it on the campaign. The account "
-                             f"needs its {goal} goal for that.")
+    refuse_lifecycle(a)
     if a["text_customization"] == "OPTED_OUT" and a["final_url_expansion"] == "OPTED_IN":
         raise ValueError("Google can't turn text customization off while final URL expansion is on: turn final URL "
                          "expansion off too, or keep text customization on.")

@@ -39,5 +39,8 @@ class CoverageTests(unittest.TestCase):
     def test_performance_max(self):
         self._check("performance_max", ("pmax_campaign", "pmax_asset_group"))
 
+    def test_shopping(self):
+        self._check("shopping", ("shopping_campaign", "shopping_ad_group"))
+
 if __name__ == "__main__":
     unittest.main()

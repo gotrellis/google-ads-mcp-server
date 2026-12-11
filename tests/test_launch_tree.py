@@ -274,7 +274,7 @@ class TestBuildTree(unittest.TestCase):
 
     def test_type_without_builder_refused(self):
         with self.assertRaises(ValueError) as caught:
-            launch_tree.build_tree("SHOPPING", CID, {"campaign": {}, "ad_groups": [{}]})
+            launch_tree.build_tree("DEMAND_GEN", CID, {"campaign": {}, "ad_groups": [{}]})
         self.assertIn("not available yet", str(caught.exception))
 
     def test_bidding_outside_the_types_list_refused(self):

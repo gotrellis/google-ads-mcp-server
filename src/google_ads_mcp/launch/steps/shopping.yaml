@@ -1,0 +1,293 @@
+# Standard Shopping campaigns and ad groups: every step and question of Google's interface flow, in its order, with
+# Google's options and the interface's defaults (Qore research 15-launch-flows/03-shopping.md §2, §2B; v26 field paths).
+# Paths are resource-qualified; qore.* are Qore-only answers never sent to Google.
+# Q never picks money, bid strategy, targets, dates, locations or networks: those questions have no default.
+
+shopping_campaign:
+  - step: Goal
+    questions:
+      - key: goal
+        path: qore.goal
+        text: What is this campaign's goal?
+        kind: choice
+        options: [[SALES, Sales], [LEADS, Leads], [WEBSITE_TRAFFIC, Website traffic], [NONE, "No goal (show every setting)"]]
+        required: true
+
+  - step: Conversion goals
+    questions:
+      - key: conversion_goals
+        path: campaign_conversion_goal.biddable
+        covers: [campaign_conversion_goal.category, campaign_conversion_goal.origin]
+        text: Which conversion goals should this campaign optimize for?
+        kind: multi_choice
+        options_from: conversion_goals
+        default: ACCOUNT_DEFAULTS
+        required: true
+
+  - step: Merchant Center
+    questions:
+      - key: merchant_id
+        path: campaign.shopping_setting.merchant_id
+        text: Which Merchant Center account? It can't be changed after the campaign is created.
+        kind: choice
+        options_from: merchant_center_accounts
+        required: true
+      - key: feed_label
+        path: campaign.shopping_setting.feed_label
+        text: Which feed label? (leave empty for every feed in the account; a country code here does not target that country)
+        kind: text
+        limits: {max_chars: 20}
+
+  - step: Campaign name
+    questions:
+      - key: name
+        path: campaign.name
+        text: What should the campaign be called?
+        kind: text
+        required: true
+        limits: {max_chars: 255, unique_in_account: true}
+
+  - step: Bidding
+    questions:
+      - key: bidding_strategy
+        path: campaign.bidding_strategy_type
+        covers: [campaign.manual_cpc, campaign.target_spend, campaign.target_roas, campaign.maximize_conversion_value]
+        text: How should Google bid?
+        kind: choice
+        enum: "bidding_strategy_type:BiddingStrategyTypeEnum.BiddingStrategyType"
+        options:
+          - [MANUAL_CPC, "Manual CPC (set bids yourself)"]
+          - [TARGET_SPEND, "Clicks: maximize clicks"]
+          - [TARGET_ROAS, "Target ROAS (return on ad spend)"]
+          - [MAXIMIZE_CONVERSION_VALUE, "Conversion value: maximize conversion value"]
+        required: true
+      - key: max_cpc_limit
+        path: campaign.target_spend.cpc_bid_ceiling_micros
+        text: Set a maximum cost-per-click bid limit? (optional)
+        kind: money
+        when: bidding_strategy == TARGET_SPEND
+      # One answer, target_roas, in percent; where it goes depends on the strategy (the two conditions never overlap).
+      - key: target_roas
+        path: campaign.target_roas.target_roas
+        text: What target return on ad spend, in percent? (350 = 350%; needs about 15 conversions in the last 30 days)
+        kind: number
+        when: bidding_strategy == TARGET_ROAS
+        required: true
+        limits: {min: 1, max: 100000}
+      - key: target_roas
+        path: campaign.maximize_conversion_value.target_roas
+        text: Set a target return on ad spend, in percent? (optional; 350 = 350%)
+        kind: number
+        when: bidding_strategy == MAXIMIZE_CONVERSION_VALUE
+        limits: {min: 1, max: 100000}
+      - key: customer_acquisition
+        path: campaign_goal_config.campaign_new_customer_acquisition_settings.target_option
+        text: Bid equally for new and existing customers, or only for new customers? (only new is set on the campaign
+          after it is launched, and needs the account's new-customer goal)
+        kind: choice
+        enum: "customer_lifecycle_optimization_mode:CustomerLifecycleOptimizationModeEnum.CustomerLifecycleOptimizationMode"
+        options: [[TARGET_ALL, "Bid equally for new and existing customers"], [TARGET_SPECIFIC, "Only bid for new customers"]]
+        default: TARGET_ALL
+      - key: retention
+        path: campaign_goal_config.campaign_retention_settings.target_option
+        text: Bid equally for all customers, or only to win back existing customers? (only existing is set on the
+          campaign after it is launched, needs the account's retention goal, and Google allows it for some accounts only)
+        kind: choice
+        enum: "customer_lifecycle_optimization_mode:CustomerLifecycleOptimizationModeEnum.CustomerLifecycleOptimizationMode"
+        options: [[TARGET_ALL, "Bid equally for all customers"], [TARGET_SPECIFIC, "Only bid for existing customers"]]
+        default: TARGET_ALL
+      - key: campaign_priority
+        path: campaign.shopping_setting.campaign_priority
+        text: Campaign priority (which Shopping campaign bids when several advertise the same product)
+        kind: choice
+        options: [[0, Low], [1, Medium], [2, High]]
+        default: 0
+
+  - step: Budget
+    questions:
+      - key: budget_type
+        path: campaign_budget.period
+        text: Average daily budget, or a total budget for the whole campaign (3 to 90 days)?
+        kind: choice
+        options: [[DAILY, Average daily budget], [TOTAL, Campaign total budget]]
+        default: DAILY
+        required: true
+      - key: budget_source
+        path: qore.budget_source
+        text: A new budget for this campaign, or an existing shared budget?
+        kind: choice
+        options: [[NEW, New budget], [EXISTING, Existing shared budget]]
+        default: NEW
+        required: true
+      - key: budget_amount
+        path: campaign_budget.amount_micros
+        covers: [campaign_budget.total_amount_micros, campaign_budget.name, campaign_budget.explicitly_shared]
+        text: How much (in the account's currency)?
+        kind: money
+        when: budget_source == NEW
+        required: true
+      - key: budget_id
+        path: campaign.campaign_budget
+        text: Which shared budget?
+        kind: choice
+        options_from: shared_budgets
+        when: budget_source == EXISTING
+        required: true
+      - key: total_start_date
+        path: campaign.start_date_time
+        text: Start date (YYYY-MM-DD)?
+        kind: date
+        when: budget_type == TOTAL
+        required: true
+      - key: total_end_date
+        path: campaign.end_date_time
+        text: End date (YYYY-MM-DD)? A total budget runs 3 to 90 days.
+        kind: date
+        when: budget_type == TOTAL
+        required: true
+
+  - step: Locations
+    questions:
+      - key: locations
+        path: campaign_criterion.location.geo_target_constant
+        covers: [campaign_criterion.campaign]
+        text: Which locations should the ads show in? (location ids from find_locations, or ALL for every country)
+        kind: list
+        required: true
+        limits: {max_items: 10000}
+      - key: excluded_locations
+        path: campaign_criterion.negative
+        text: Any locations to exclude?
+        kind: list
+      - key: location_target_type
+        path: campaign.geo_target_type_setting.positive_geo_target_type
+        text: Who should see the ads in those locations?
+        kind: choice
+        enum: "positive_geo_target_type:PositiveGeoTargetTypeEnum.PositiveGeoTargetType"
+        options:
+          - [PRESENCE_OR_INTEREST, "People in, regularly in, or who've shown interest in your locations (recommended)"]
+          - [PRESENCE, "People in or regularly in your locations"]
+        default: PRESENCE_OR_INTEREST
+      - key: location_exclude_type
+        path: campaign.geo_target_type_setting.negative_geo_target_type
+        text: Who should be excluded in excluded locations?
+        kind: choice
+        enum: "negative_geo_target_type:NegativeGeoTargetTypeEnum.NegativeGeoTargetType"
+        options: [[PRESENCE, "People in or regularly in your excluded locations"]]
+        default: PRESENCE
+
+  - step: Networks
+    questions:
+      - key: search_partners
+        path: campaign.network_settings.target_search_network
+        text: Include Google search partners? (Shopping always shows on Google Search, never on the Display Network)
+        kind: yes_no
+        required: true
+
+  - step: Local products
+    questions:
+      - key: local_products
+        path: campaign.shopping_setting.enable_local
+        text: Include products sold in your local stores (local inventory ads, when the account has a local feed)?
+        kind: yes_no
+        default: true
+
+  - step: EU political ads
+    questions:
+      - key: eu_political_ads
+        path: campaign.contains_eu_political_advertising
+        text: Does this campaign have European Union political ads?
+        kind: choice
+        enum: "eu_political_advertising_status:EuPoliticalAdvertisingStatusEnum.EuPoliticalAdvertisingStatus"
+        options:
+          - [DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING, "No"]
+          - [CONTAINS_EU_POLITICAL_ADVERTISING, "Yes (the campaign will not show in the EU)"]
+        default: DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING
+        required: true
+
+  - step: More settings
+    more_settings: true
+    questions:
+      - key: start_date
+        path: campaign.start_date_time
+        text: Start date
+        kind: date
+        when: budget_type == DAILY
+        default: TODAY
+      - key: end_date
+        path: campaign.end_date_time
+        text: End date
+        kind: date
+        when: budget_type == DAILY
+        default: NONE
+      - key: ad_schedule
+        path: campaign_criterion.ad_schedule
+        covers: [campaign_criterion.ad_schedule.day_of_week, campaign_criterion.ad_schedule.start_hour,
+                 campaign_criterion.ad_schedule.start_minute, campaign_criterion.ad_schedule.end_hour,
+                 campaign_criterion.ad_schedule.end_minute, campaign_criterion.bid_modifier]
+        text: Ad schedule (days and hours; up to 6 per day; a bid adjustment per slot is optional)
+        kind: list
+        default: ALL_DAY
+      - key: devices
+        path: campaign_criterion.device
+        covers: [campaign_criterion.device.type]
+        text: Device bid adjustments (0 turns a device off)
+        kind: list
+      - key: delivery_method
+        path: campaign_budget.delivery_method
+        text: Budget delivery
+        kind: choice
+        enum: "budget_delivery_method:BudgetDeliveryMethodEnum.BudgetDeliveryMethod"
+        options: [[STANDARD, Standard]]
+        default: STANDARD
+      - key: channel_prioritization
+        path: campaign_budget.budget_network_settings
+        covers: [campaign_budget.budget_network_settings.settings]
+        text: "Channel prioritization (leave empty to keep the account's setting): {tier2: [channels spent second, from
+          OWNED_AND_OPERATED, SEARCH_PARTNER, GOOGLE_DISPLAY], caps: {channel: percent of the budget 0-100}}. Channels not
+          in tier2 are spent first; only tier 2 channels can be capped. Needs a new daily budget."
+        kind: object
+      - key: tracking_template
+        path: campaign.tracking_url_template
+        text: Tracking template (must contain {lpurl})
+        kind: text
+      - key: final_url_suffix
+        path: campaign.final_url_suffix
+        text: Final URL suffix
+        kind: text
+      - key: custom_parameters
+        path: campaign.url_custom_parameters
+        text: Custom parameters (up to 8; key up to 16 letters or digits, value up to 250 characters)
+        kind: list
+        limits: {max_items: 8}
+      - key: business_logo
+        path: campaign_asset.asset
+        covers: [campaign_asset.campaign, campaign_asset.field_type, asset.image_asset.data, asset.name]
+        text: Business logo for this campaign (1:1, at least 128x128; an image already in the account as {asset_id}, or
+          a new one as {image_base64, filename}). Leave empty to use the account's.
+        kind: object
+
+shopping_ad_group:
+  - step: Ad group
+    questions:
+      - key: name
+        path: ad_group.name
+        covers: [ad_group.campaign]
+        text: What should the ad group be called?
+        kind: text
+        required: true
+        limits: {max_chars: 255, unique_in_campaign: true}
+      - key: default_bid
+        path: ad_group.cpc_bid_micros
+        text: Default maximum CPC bid (needed with Manual CPC bidding, and only then; product groups without their own
+          bid use it)
+        kind: money
+
+  - step: Product groups
+    questions:
+      - key: product_groups
+        path: ad_group_criterion.listing_group
+        covers: [ad_group_criterion.ad_group, ad_group_criterion.negative, ad_group_criterion.cpc_bid_micros]
+        text: "Which products, split into groups (leave empty for one group of all products): {dimension, children:
+          [{value (null = everything else), bid (Manual CPC only), excluded, dimension, children}]}"
+        kind: object

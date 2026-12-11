@@ -101,7 +101,7 @@ class CreateCampaignStructureTests(unittest.TestCase):
 
     def test_type_without_builder_refused_plainly(self):
         with self.assertRaises(ValueError) as caught:
-            _call(LaunchAds(), campaign_type="SHOPPING", tree={"campaign": {}})
+            _call(LaunchAds(), campaign_type="DEMAND_GEN", tree={"campaign": {}})
         self.assertIn("not available yet", str(caught.exception))
 
     def test_wrong_child_key_is_named_before_any_question(self):
@@ -114,6 +114,14 @@ class CreateCampaignStructureTests(unittest.TestCase):
 
         ads = LaunchAds()
         out = _call(ads, campaign_type="PERFORMANCE_MAX", tree=pmax_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+
+    def test_shopping_previews(self):
+        from tests.test_launch_shopping import _tree as shopping_tree
+
+        ads = LaunchAds()
+        out = _call(ads, campaign_type="SHOPPING", tree=shopping_tree())
         self.assertEqual(out["status"], "PROPOSED")
         self.assertEqual(len(ads.requests), 1)
 

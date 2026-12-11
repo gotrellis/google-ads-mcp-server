@@ -92,6 +92,8 @@ def _bidding(a: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any]
         if a.get("target_roas") is not None:
             return {"maximize_conversion_value.target_roas": float(a["target_roas"]) / 100}, []
         return {"maximize_conversion_value": {}}, ["maximize_conversion_value"]
+    if strategy == "TARGET_ROAS":  # the campaign's own Target ROAS (Shopping), not a portfolio strategy
+        return {"target_roas.target_roas": float(a["target_roas"]) / 100}, []
     if strategy == "TARGET_SPEND":
         if a.get("max_cpc_limit") is not None:
             return {"target_spend.cpc_bid_ceiling_micros": micros(a["max_cpc_limit"], "maximum CPC bid limit")}, []
@@ -105,6 +107,20 @@ def _bidding(a: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any]
     if strategy == "MANUAL_CPC":
         return {"manual_cpc": {}}, ["manual_cpc"]
     raise ValueError(f"Bid strategy {strategy!r} is not offered.")
+
+
+#: A lifecycle answer -> the account goal it needs (Performance Max and Shopping ask both).
+LIFECYCLE = {"customer_acquisition": "new-customer", "retention": "retention"}
+
+
+def refuse_lifecycle(a: dict[str, Any]) -> None:
+    """CampaignGoalConfig has no operation in GoogleAdsService.Mutate, so customer acquisition or retention can't ride
+    the atomic launch (F9): any answer but Google's default is refused in words."""
+    for key, goal in LIFECYCLE.items():
+        if a.get(key, "TARGET_ALL") != "TARGET_ALL":
+            raise ValueError("Google only sets this on a campaign that already exists: launch with Google's default (bid "
+                             "equally for new and existing customers), then change it on the campaign. The account "
+                             f"needs its {goal} goal for that.")
 
 
 def _require(kind: str, answers: dict[str, Any], what: str) -> dict[str, Any]:
@@ -249,7 +265,7 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
                 name=f"conversion goal {goal['category']} ({goal['origin']}) on '{name}'",
             ))
 
-    items += _campaign_criteria(cid, ids, campaign_key, a, name, bid_adjustments=search)
+    items += _campaign_criteria(cid, ids, campaign_key, a, name, bid_adjustments=channel_type in ("SEARCH", "SHOPPING"))
     items += _campaign_assets(cid, ids, campaign_key, a, name)
     for item in items:
         item.ref = "campaign"
@@ -502,8 +518,15 @@ def _performance_max(cid: str, tree: dict[str, Any], *, check_cap: bool = True) 
     return performance_max.build(cid, tree, check_cap)
 
 
+def _shopping(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    from . import shopping  # it builds on this module
+
+    return shopping.build(cid, tree, check_cap)
+
+
 #: The builder of each campaign type: (customer id, tree, check_cap) -> the launch's operations.
-BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree, "PERFORMANCE_MAX": _performance_max}
+BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree, "PERFORMANCE_MAX": _performance_max,
+                                                        "SHOPPING": _shopping}
 #: The tree key that holds each type's children (ad groups, or Performance Max's asset groups).
 CHILD_KEY = {"SEARCH": "ad_groups", "PERFORMANCE_MAX": "asset_groups", "SHOPPING": "ad_groups", "DEMAND_GEN": "ad_groups"}
 
