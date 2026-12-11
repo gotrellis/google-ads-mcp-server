@@ -40,6 +40,9 @@ JUMP_FACTOR = 5
 SERVING = {"campaigns": "campaign", "adGroups": "ad_group", "adGroupCriteria": "ad_group_criterion",
            "adGroupAds": "ad_group_ad", "assetGroups": "asset_group"}
 STATE = ["status", "primary_status", "primary_status_reasons"]
+#: Resources Google does not take in GoogleAdsService.mutate: resource -> (service, method). Their request carries
+#: ``operations`` (each the body of the ``<resource>_operation``) and has no partial_failure or response_content_type.
+OWN_SERVICE = {"custom_audience": ("CustomAudienceService", "mutate_custom_audiences")}
 NOT_RUNNING = {"PAUSED", "REMOVED", "ENDED", "PENDING", "NOT_ELIGIBLE", "MISCONFIGURED"}
 
 
@@ -601,8 +604,14 @@ def run(
     """
     if not items:
         raise ValueError("Give at least one item to change.")
-    service = client.get_service("GoogleAdsService")
+    own = OWN_SERVICE.get(items[0].resource)
+    if own and any(item.resource != items[0].resource for item in items):
+        raise ValueError(f"{items[0].resource} items are sent on their own, not together with other kinds.")
+    service = client.get_service(own[0] if own else "GoogleAdsService")
+    mutate = getattr(service, own[1] if own else "mutate")
     operations = [_operation(item) for item in items]
+    sent = [next(iter(op.values())) for op in operations] if own else operations  # what the request carries
+    key = "operations" if own else "mutate_operations"
     current = read_current(client, customer_id, items)
     _prepare(items, current, currency, allow_large_change)
     expected = globals()["checksum"](customer_id, operations, current)
@@ -616,9 +625,7 @@ def run(
         if send is None:
             try:
                 _planning.with_retry(
-                    lambda: service.mutate(
-                        request={"customer_id": customer_id, "mutate_operations": operations, "validate_only": True}
-                    )
+                    lambda: mutate(request={"customer_id": customer_id, key: sent, "validate_only": True})
                 )
             except RuntimeError as exc:
                 refused = _google_refusal(exc)
@@ -659,17 +666,19 @@ def run(
         if send is not None:
             failed, results = send()
         else:
-            response = service.mutate(
+            response = mutate(
                 request={
                     "customer_id": customer_id,
-                    "mutate_operations": operations,
-                    # Linked creates (temporary ids) must succeed or fail together (Google's partial-failure guide).
-                    "partial_failure": not atomic,
-                    "response_content_type": "MUTABLE_RESOURCE",
+                    key: sent,
+                    **({} if own else {
+                        # Linked creates (temporary ids) must succeed or fail together (Google's partial-failure guide).
+                        "partial_failure": not atomic,
+                        "response_content_type": "MUTABLE_RESOURCE",
+                    }),
                 }
             )
             failed = _failed_indexes(response)
-            results = list(response.mutate_operation_responses)
+            results = list(response.results if own else response.mutate_operation_responses)
     except GoogleAdsException as exc:
         if _transient(exc):  # Google's own internal or transient error: the change may still have been made
             lost = google_ads_error_message(exc)[:200]

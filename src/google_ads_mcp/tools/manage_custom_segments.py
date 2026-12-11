@@ -1,21 +1,20 @@
 """Tool: manage_custom_segments — create a custom segment (audience of search terms, sites, apps or place types).
 
 A custom segment can't ride a launch's all-or-nothing request (``custom_audience_operation`` is not a MutateOperation),
-so this tool makes it through ``CustomAudienceService``, with ``validate_only`` for the preview. A launch then names the
-segment by id (``{"custom_audience": "<id>"}``). Not on the shared engine: it carries Google's ``GoogleAdsService``
-mutate only.
+so this tool makes it through the shared engine, which sends ``custom_audience`` items to ``CustomAudienceService``
+(``_engine.OWN_SERVICE``): same preview, checksum, outcomes and read-back as every manage tool. A launch then names the
+segment by id (``{"custom_audience": "<id>"}``).
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from . import _area, _engine
-from ._errors import google_ads_error_message
+from . import _area
+from ._engine import ItemChange
+from ._planning import with_retry
 
 TOOL = Tool(
     name="manage_custom_segments",
@@ -79,57 +78,26 @@ def _existing(client: Any, cid: str, names: list[str]) -> dict[str, str]:
     quoted = ", ".join("'" + n.replace("\\", "\\\\").replace("'", "\\'") + "'" for n in names)
     query = ("SELECT custom_audience.id, custom_audience.name FROM custom_audience "
              f"WHERE custom_audience.status = 'ENABLED' AND custom_audience.name IN ({quoted})")
-    rows = client.get_service("GoogleAdsService").search(customer_id=cid, query=query)
+    service = client.get_service("GoogleAdsService")
+    rows = with_retry(lambda: list(service.search(customer_id=cid, query=query)))
     return {r.custom_audience.name: str(r.custom_audience.id) for r in rows if r.custom_audience.name in names}
-
-
-def _id_of(result: Any) -> str:
-    return str(result.resource_name).rsplit("/", 1)[-1]
-
-
-def _text(body: dict[str, Any]) -> list[TextContent]:
-    return [TextContent(type="text", text=json.dumps(body))]
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     parsed = [_parse(item, i) for i, item in enumerate(_area.items_of(arguments))]
-    found = _existing(client, cid, [p["name"] for p in parsed])
-    reused = [{"name": p["name"], "id": found[p["name"]], "reused": True} for p in parsed if p["name"] in found]
-    new = [p for p in parsed if p["name"] not in found]
-    if not new:
-        return _text({"status": "NOTHING_TO_DO", "customer_id": cid, "results": reused,
-                      "message": "Every segment already exists; use these ids."})
-    operations = [{"create": p} for p in new]
-    expected = hashlib.sha256(json.dumps([cid, operations], sort_keys=True).encode()).hexdigest()[:16]
-    service = client.get_service("CustomAudienceService")
-    validate_only = arguments.get("validate_only", True) is not False
-    if not validate_only:
-        if not arguments.get("checksum"):
-            raise ValueError("A checksum from a validate_only=true call is required to apply.")
-        if str(arguments["checksum"]).strip().lower() != expected:
-            return _text({"status": "STALE", "customer_id": cid, "results": [],
-                          "message": "The segments changed in Google Ads since the preview (or the parameters differ). "
-                                     "Nothing was written; preview again."})
-    try:
-        response = service.mutate_custom_audiences(
-            request={"customer_id": cid, "operations": operations, "validate_only": validate_only})
-    except Exception as exc:
-        refused = _engine._google_refusal(exc)
-        if refused is not None:
-            raise ValueError("Google refused this change: " + google_ads_error_message(refused)[:300]) from exc
-        if validate_only:
-            raise
-        return _text({"status": "UNKNOWN", "customer_id": cid, "reused": reused,
-                      "message": f"Could not confirm whether Google created the segments ({type(exc).__name__}). "
-                                 "Preview again before retrying: a segment that exists is then reused."})
-    if validate_only:
-        return _text({
-            "status": "PROPOSED", "validate_only": True, "customer_id": cid, "checksum": expected, "reused": reused,
-            "change_items": [{"item": p["name"], "operation": "CREATE", "type": p["type_"],
-                              "members": [{k: v for k, v in m.items() if k != "member_type"} | {"kind": m["member_type"]}
-                                          for m in p["members"]]} for p in new],
-            "message": "Nothing has changed. Show change_items to the user and wait for approval, then call again with "
-                       "validate_only=false, the same parameters and this checksum."})
-    made = [{"name": p["name"], "id": _id_of(r), "reused": False} for p, r in zip(new, response.results, strict=True)]
-    return _text({"status": "APPLIED", "customer_id": cid, "results": [*reused, *made]})
+    names = [p["name"] for p in parsed]
+    for name in dict.fromkeys(names):
+        if names.count(name) > 1:
+            raise ValueError(f"The name '{name}' is asked for twice in this call; a custom segment's name must be unique.")
+    found = _existing(client, cid, names)
+    reused = [{"item_key": f"customers/{cid}/customAudiences/{found[p['name']]}", "name": p["name"], "id": found[p["name"]],
+               "reused": True} for p in parsed if p["name"] in found]
+    changes = [
+        ItemChange(resource="custom_audience", key=f"customers/{cid}/customAudiences/-{i + 1}", operation="CREATE",
+                   fields={"name": p["name"], "type_": p["type_"], "members": p["members"]}, entity="Custom segment",
+                   name=p["name"], write_only=["members"], labels={"type_": "type"})
+        for i, p in enumerate(p for p in parsed if p["name"] not in found)
+    ]
+    extra = {"reused": reused, **({"results": reused} if not changes else {})}
+    return _area.respond(client, arguments, cid, changes, extra)
