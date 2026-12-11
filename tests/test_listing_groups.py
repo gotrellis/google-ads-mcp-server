@@ -224,6 +224,14 @@ class UnmatchedTests(unittest.TestCase):
         self._call(client, feed_label="US")
         self.assertIn("shopping_product.feed_label = 'US'", client.queries[0])
 
+    def test_query_carries_the_in_merchant_and_feed_label_filters(self):
+        client = FakeClient([])
+        self._call(client, feed_label="US")
+        query = client.queries[0]
+        self.assertIn("shopping_product.brand IN ('Acme', 'Ghost')", query)
+        self.assertIn("shopping_product.merchant_center_id = 123", query)
+        self.assertIn("shopping_product.feed_label = 'US'", query)
+
     def test_stops_paging_once_every_value_is_seen(self):
         client = FakeClient([{"brand": "Acme"}, {"brand": "Ghost"}] + [{"brand": "x"}] * 50)
         self.assertEqual(self._call(client), {})
@@ -260,7 +268,7 @@ class UnmatchedTests(unittest.TestCase):
         client = FakeClient([{"brand": "B7"}, {"brand": "b8"}])
         out = lg.unmatched_values(client, CID, tree, merchant_id="1", feed_label=None, cache={})
         self.assertEqual(len(client.queries), 3)
-        self.assertNotIn("'b8'", "".join(out["brand"]))
+        self.assertNotIn("b8", out["brand"])
         self.assertIn("b7", out["brand"])
         self.assertEqual(len(out["brand"]), 449)
 

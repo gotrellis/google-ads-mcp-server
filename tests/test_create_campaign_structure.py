@@ -241,6 +241,74 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class FeedAds(LaunchAds):
+    """A feed that holds brand Acme only; ``fail`` makes reading it raise."""
+
+    def __init__(self, fail=False, **kw):
+        super().__init__(**kw)
+        self.fail = fail
+
+    def search(self, customer_id, query):
+        if "shopping_product" not in query:
+            return super().search(customer_id, query)
+        self.queries.append(query)
+        if self.fail:
+            raise RuntimeError("feed read refused")
+        return [SimpleNamespace(shopping_product=SimpleNamespace(brand="Acme"))]
+
+
+class NoMatchWarningTests(unittest.TestCase):
+    NO_MATCH = "matches no product in the feed (check its spelling and capitals)"
+
+    def _shopping(self, ads, **kw):
+        from tests.test_launch_shopping import BRANDS, _group, _tree as shopping_tree
+
+        return _call(ads, campaign_type="SHOPPING", tree=shopping_tree(None, _group(product_groups=BRANDS)), **kw)
+
+    def _flagged(self, out):
+        # a warning rides on every change line of its item: one entry per item
+        return {i["primary_key_readable"]: i["warnings"] for i in out["change_items"] if self.NO_MATCH in " ".join(i["warnings"])}
+
+    def test_an_unknown_brand_is_warned_on_its_own_item_and_the_launch_stays_proposed(self):
+        out = self._shopping(FeedAds())
+        self.assertEqual(out["status"], "PROPOSED")
+        flagged = self._flagged(out)
+        self.assertEqual(list(flagged), ["product group brand 'Zeta'"])
+
+    def test_a_feed_with_every_value_is_not_warned(self):
+        from tests.test_launch_shopping import _group, _tree as shopping_tree
+
+        tree = shopping_tree(None, _group(product_groups={"dimension": "brand", "children": [{"value": "Acme", "bid": 1.5},
+                                                                                           {"value": None}]}))
+        out = _call(FeedAds(), campaign_type="SHOPPING", tree=tree)
+        self.assertEqual(self._flagged(out), {})
+
+    def test_the_check_runs_once_per_preview_and_not_on_apply(self):
+        ads = FeedAds()
+        preview = self._shopping(ads)
+        def feed_reads():
+            return len([q for q in ads.queries if "shopping_product" in q])
+
+        self.assertEqual(feed_reads(), 1)
+        applied = self._shopping(ads, validate_only=False, checksum=preview["checksum"])
+        self.assertEqual(feed_reads(), 1)
+        self.assertNotEqual(applied["status"], "STALE")
+
+    def test_an_unreadable_feed_is_one_warning_on_the_tree_never_a_refusal(self):
+        out = self._shopping(FeedAds(fail=True))
+        self.assertEqual(out["status"], "PROPOSED")
+        flagged = {i["item_key"] for i in out["change_items"] if any("couldn't be checked" in w for w in i["warnings"])}
+        self.assertEqual(len(flagged), 1)
+
+    def test_performance_max_retail_filters_are_checked(self):
+        from tests.test_launch_performance_max import _campaign, _group, _tree as pmax_tree
+
+        tree = pmax_tree(_campaign(retail=True, merchant_id="123456"),
+                         _group(listing_filters={"dimension": "brand", "children": [{"value": "Acme"}, {"value": "Ghost"}, {"value": None}]}))
+        out = _call(FeedAds(), campaign_type="PERFORMANCE_MAX", tree=tree)
+        self.assertEqual(list(self._flagged(out)), ["product filter brand 'Ghost'"])
+
+
 class CompactTests(unittest.TestCase):
     def test_compact_answers_leave_out_the_per_field_lines(self):
         ads = LaunchAds()

@@ -15,7 +15,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
-from ..launch import shopping, steps
+from ..launch import listing_groups, shopping, steps
 from ..launch import tree as launch_tree
 from . import _area, _engine
 from ._errors import google_ads_error_message
@@ -138,6 +138,37 @@ def _budget_sanity(client: Any, cid: str, items: list[_engine.ItemChange], allow
             )
 
 
+#: Where each type's product tree sits on a child of the launch tree.
+_PRODUCT_TREE_KEY = {"SHOPPING": "product_groups", "DEMAND_GEN": "product_groups", "PERFORMANCE_MAX": "listing_filters"}
+NO_MATCH = "matches no product in the feed (check its spelling and capitals)"
+
+
+def _no_match_warnings(client: Any, cid: str, campaign_type: str, tree: dict[str, Any],
+                       items: list[_engine.ItemChange]) -> None:
+    """Preview only: a product group or filter whose value no product in the named feed has is warned on its own item
+    (never a refusal). A feed that cannot be read leaves one warning on the tree. Adding to an existing campaign names
+    no feed here, so nothing is checked."""
+    campaign = tree.get("campaign") or {}
+    if not campaign.get("merchant_id") or (campaign_type == "DEMAND_GEN" and not campaign.get("product_feed")):
+        return
+    cache: dict = {}
+    child_key, tree_key = launch_tree.CHILD_KEY[campaign_type], _PRODUCT_TREE_KEY[campaign_type]
+    for index, group in enumerate(tree.get(child_key) or []):
+        product_tree = (group or {}).get(tree_key)
+        mine = [i for i in items if i.ref == f"{child_key}[{index}].{tree_key}"]
+        if not product_tree or not mine:
+            continue
+        try:
+            missing = listing_groups.unmatched_values(client, cid, product_tree, merchant_id=str(campaign["merchant_id"]),
+                                                      feed_label=campaign.get("feed_label"), cache=cache)
+        except Exception as exc:
+            mine[0].warnings.append(f"The feed couldn't be checked for products that match these groups: {_error_text(exc)}")
+            continue
+        for node, item in zip(listing_groups._flatten(product_tree), mine):
+            if node.value is not None and node.value in missing.get(node.dimension, []):
+                item.warnings.append(NO_MATCH)
+
+
 #: A campaign Google created (a real id), never a temporary one left on a refused launch's results.
 _REAL_CAMPAIGN = re.compile(r"^customers/\d+/campaigns/\d+$")
 
@@ -215,6 +246,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                    str(arguments.get("_account_currency") or ""))
 
     validate_only = arguments.get("validate_only", True) is not False
+    if validate_only:
+        _no_match_warnings(client, cid, campaign_type, tree, items)
     answer = _engine.run(
         client, cid, items, validate_only=validate_only, checksum=arguments.get("checksum"),
         currency=str(arguments.get("_account_currency") or ""), allow_large_change=bool(arguments.get("allow_large_change")),
