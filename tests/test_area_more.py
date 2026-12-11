@@ -34,11 +34,13 @@ class AssetGroupTests(unittest.TestCase):
     def test_status_and_assets(self):
         ag = f"customers/{CID}/assetGroups/5"
         ads = FakeAds({ag: ("asset_group", {"name": "Rugs", "status": "ENABLED"})})
-        _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "status": "PAUSED"},
-                                               {"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
+        _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "status": "PAUSED"}])
         self.assertEqual(_ops(ads)[0]["asset_group_operation"]["update"], {"resource_name": ag, "status": "PAUSED"})
-        self.assertEqual(_ops(ads)[1]["asset_group_asset_operation"]["create"],
-                         {"asset_group": ag, "asset": f"customers/{CID}/assets/77", "field_type": "HEADLINE"})
+
+    def test_placing_assets_points_to_manage_assets(self):
+        for key in ("add_asset_id", "remove_asset_id"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "manage_assets \\(level ASSET_GROUP\\)"):
+                _call(manage_asset_groups, FakeAds({}), items=[{"asset_group_id": "5", key: "77", "field_type": "HEADLINE"}])
 
 
 class ProductGroupTests(unittest.TestCase):
@@ -133,12 +135,6 @@ class NamedByNameTests(unittest.TestCase):
                                                 "asset_id": "77"}])
         self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Callout "Free shipping" on campaign "Brand"')
 
-    def test_an_asset_added_to_an_asset_group(self):
-        ads = FakeAds({f"customers/{CID}/assets/77": ("asset", {"text_asset.text": "Soft wool rugs"}),
-                       f"customers/{CID}/assetGroups/5": ("asset_group", {"name": "Rugs"})})
-        out = _call(manage_asset_groups, ads, items=[{"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
-        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Asset "Soft wool rugs" as headline in asset group "Rugs"')
-
     def test_a_new_ad_names_its_ad_group(self):
         ads = FakeAds({f"customers/{CID}/adGroups/7": ("ad_group", {"name": "Wool rugs"})})
         out = _call(manage_ads, ads, operation="CREATE", items=[{"ad_group_id": "7", "headlines": ["A", "B", "C"],
@@ -199,6 +195,259 @@ class PinnedCopyTests(unittest.TestCase):
         line = out["change_items"][0]
         self.assertIn("pinned to headline 1", line["original_value_readable"])
         self.assertNotIn("pinned", line["value_readable"])
+
+
+def _b64(data: bytes) -> str:
+    import base64
+
+    return base64.b64encode(data).decode()
+
+
+SEARCH = f"customers/{CID}/campaigns/11"
+GROUP = f"customers/{CID}/assetGroups/5"
+
+
+def _media_state(**extra):
+    return {SEARCH: ("campaign", {"name": "Summer Sale", "advertising_channel_type": "SEARCH"}),
+            GROUP: ("asset_group", {"name": "Spring PMax"}), **extra}
+
+
+class MediaAssetTests(unittest.TestCase):
+    def test_a_new_image_on_a_search_campaign_is_one_atomic_create_and_link(self):
+        from tests.test_media import png
+
+        data = png(1200, 1200)
+        preview = FakeAds(_media_state())
+        out = _call(manage_assets, preview, items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(data), "image_filename": "summer-hero.png"}])
+        ops = _ops(preview)
+        self.assertEqual(ops[0]["asset_operation"]["create"]["image_asset"], {"data": data})
+        self.assertEqual(ops[1]["campaign_asset_operation"]["create"]["field_type"], "AD_IMAGE")
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Image "summer-hero.png" (square) on campaign "Summer Sale"')
+
+    def test_image_bytes_never_appear_in_change_items_or_the_answer(self):
+        from tests.test_media import png
+
+        data = png(1200, 1200)
+        out = _call(manage_assets, FakeAds(_media_state()), items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(data), "image_filename": "summer-hero.png"}])
+        text = json.dumps(out)
+        self.assertNotIn(_b64(data)[:24], text)
+        self.assertNotIn("IHDR", text)
+
+    def test_the_field_type_follows_the_image_shape_in_an_asset_group(self):
+        from tests.test_media import png
+
+        ads = FakeAds(_media_state())
+        _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5", "image_base64": _b64(png(1200, 628)), "image_filename": "a.png"},
+            {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5", "image_base64": _b64(png(1200, 1200)), "image_filename": "b.png"}])
+        links = [op["asset_group_asset_operation"]["create"]["field_type"] for op in _ops(ads) if "asset_group_asset_operation" in op]
+        self.assertEqual(links, ["MARKETING_IMAGE", "SQUARE_MARKETING_IMAGE"])
+
+    def test_asset_creates_come_before_asset_group_links_and_removes(self):
+        from tests.test_media import png
+
+        old = f"customers/{CID}/assets/70"
+        ads = FakeAds(_media_state(**{
+            old: ("asset", {"name": "old", "image_asset.full_size.width_pixels": 1200, "image_asset.full_size.height_pixels": 1200}),
+            f"customers/{CID}/assetGroupAssets/5~70~SQUARE_MARKETING_IMAGE": ("asset_group_asset", {"status": "ENABLED"})}))
+        _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP", "asset_group_id": "5", "asset_id": "70"},
+            {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5", "image_base64": _b64(png(1200, 1200)), "image_filename": "new.png"}])
+        kinds = [next(iter(op)) for op in _ops(ads)]
+        self.assertEqual(kinds, ["asset_operation", "asset_group_asset_operation", "asset_group_asset_operation"])
+
+    def test_a_video_from_a_youtube_link(self):
+        ads = FakeAds(_media_state())
+        _call(manage_assets, ads, items=[{"kind": "VIDEO", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                                          "youtube_video_id": "https://youtu.be/dQw4w9WgXcQ"}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["create"]["youtube_video_asset"], {"youtube_video_id": "dQw4w9WgXcQ"})
+        self.assertEqual(_ops(ads)[1]["asset_group_asset_operation"]["create"]["field_type"], "YOUTUBE_VIDEO")
+
+    def test_a_video_on_a_search_campaign_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "Search campaigns can't use videos"):
+            _call(manage_assets, FakeAds(_media_state()), items=[{"kind": "VIDEO", "action": "ADD", "level": "CAMPAIGN",
+                                                                  "campaign_id": "11", "youtube_video_id": "dQw4w9WgXcQ"}])
+
+    def test_an_existing_headline_links_to_an_asset_group(self):
+        ads = FakeAds(_media_state(**{f"customers/{CID}/assets/77": ("asset", {"text_asset.text": "Soft wool rugs"})}))
+        out = _call(manage_assets, ads, items=[{"kind": "ASSET", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                                                "asset_id": "77", "field_type": "HEADLINE"}])
+        self.assertEqual(_ops(ads)[0]["asset_group_asset_operation"]["create"],
+                         {"asset_group": GROUP, "asset": f"customers/{CID}/assets/77", "field_type": "HEADLINE"})
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Asset "Soft wool rugs" as headline in asset group "Spring PMax"')
+
+    def test_image_base64_without_bytes_points_to_chat(self):
+        for item in ({"image_upload_id": "abc"}, {"image_base64": "not base64!!"}):
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, "attached in chat"):
+                _call(manage_assets, FakeAds(_media_state()), items=[
+                    {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", **item}])
+
+    def test_preview_lists_media_by_item_index(self):
+        img = f"customers/{CID}/assets/71"
+        ads = FakeAds(_media_state(**{img: ("asset", {"name": "hero", "image_asset.full_size.url": "https://tpc.googlesyndication.com/simgad/1",
+                                                      "image_asset.full_size.width_pixels": 1200, "image_asset.full_size.height_pixels": 628})}))
+        out = _call(manage_assets, ads, items=[
+            {"kind": "SITELINK", "action": "ADD", "level": "ACCOUNT", "link_text": "Shop", "final_url": "https://a.com"},
+            {"kind": "VIDEO", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5", "youtube_video_id": "dQw4w9WgXcQ"},
+            {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5", "asset_id": "71"}])
+        self.assertEqual(out["media"], [
+            {"item_index": 1, "kind": "VIDEO", "name": "YouTube dQw4w9WgXcQ", "image_url": None, "youtube_video_id": "dQw4w9WgXcQ"},
+            {"item_index": 2, "kind": "IMAGE", "name": "hero", "image_url": "https://tpc.googlesyndication.com/simgad/1", "youtube_video_id": None}])
+
+    def test_a_refused_video_reads_plainly(self):
+        from google_ads_mcp.tools import _errors
+
+        for code in ("YOUTUBE_VIDEO_REMOVED", "YOUTUBE_VIDEO_TOO_SHORT", "DUPLICATE_ASSET"):
+            self.assertIn(code, _errors.FIXES)
+        self.assertIn("private", _errors.FIXES["YOUTUBE_VIDEO_REMOVED"])
+        self.assertIn("list_media", _errors.FIXES["DUPLICATE_ASSET"])
+
+
+PMAX = f"customers/{CID}/campaigns/12"
+
+
+class _MediaAds(FakeAds):
+    """FakeAds that also answers the rule reads: an asset group's links, a campaign's images, its recent spend."""
+
+    def __init__(self, state, group_links=(), campaign_images=0, spend=1_000_000):
+        super().__init__(state)
+        self.group_links, self.campaign_images, self.spend = list(group_links), campaign_images, spend
+
+    def search(self, customer_id, query):
+        if "asset_group_asset.asset_group =" in query:
+            return [NS(asset_group_asset=NS(field_type=NS(name=ft), asset=f"customers/{CID}/assets/{a}"))
+                    for ft, a in self.group_links]
+        if "campaign_asset.campaign =" in query:
+            return [NS(campaign_asset=NS(asset=f"customers/{CID}/assets/{i}")) for i in range(self.campaign_images)]
+        if "metrics.cost_micros" in query:
+            return [NS(metrics=NS(cost_micros=self.spend))]
+        return super().search(customer_id, query)
+
+
+FULL_GROUP = [("MARKETING_IMAGE", "71"), ("SQUARE_MARKETING_IMAGE", "70"), ("LOGO", "72")]
+
+
+def _square(asset_id):
+    return {f"customers/{CID}/assets/{asset_id}": ("asset", {"name": "old", "image_asset.full_size.width_pixels": 1200,
+                                                           "image_asset.full_size.height_pixels": 1200})}
+
+
+class MediaRuleTests(unittest.TestCase):
+    def _new_square(self):
+        from tests.test_media import png
+
+        return {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                "image_base64": _b64(png(1200, 1200)), "image_filename": "new.png"}
+
+    def test_removing_the_only_square_image_is_refused_with_the_way_around(self):
+        ads = _MediaAds(_media_state(**_square("70")), group_links=FULL_GROUP)
+        with self.assertRaisesRegex(ValueError, "no square image.*same call"):
+            _call(manage_assets, ads, items=[{"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP",
+                                              "asset_group_id": "5", "asset_id": "70"}])
+
+    def test_replacing_the_only_square_image_in_one_call_is_allowed_and_kept_together(self):
+        ads = _MediaAds(_media_state(**_square("70"), **{
+            f"customers/{CID}/assetGroupAssets/5~70~SQUARE_MARKETING_IMAGE": ("asset_group_asset", {"status": "ENABLED"})}),
+            group_links=FULL_GROUP)
+        out = _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP", "asset_group_id": "5", "asset_id": "70"},
+            self._new_square()])
+        self.assertIs(out["keep_together"], True)
+
+    def test_an_independent_add_is_not_kept_together(self):
+        out = _call(manage_assets, _MediaAds(_media_state(), group_links=FULL_GROUP), items=[self._new_square()])
+        self.assertNotIn("keep_together", out)
+
+    def test_a_21st_image_or_6th_logo_is_refused(self):
+        images = [("MARKETING_IMAGE", str(100 + i)) for i in range(10)] + [("SQUARE_MARKETING_IMAGE", str(200 + i)) for i in range(10)]
+        with self.assertRaisesRegex(ValueError, "20 images"):
+            _call(manage_assets, _MediaAds(_media_state(), group_links=[*images, ("LOGO", "72")]), items=[self._new_square()])
+        from tests.test_media import png
+
+        logos = [("LOGO", str(300 + i)) for i in range(5)]
+        with self.assertRaisesRegex(ValueError, "5 logos"):
+            _call(manage_assets, _MediaAds(_media_state(), group_links=[*FULL_GROUP[:2], *logos]), items=[
+                {"kind": "LOGO", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                 "image_base64": _b64(png(800, 800)), "image_filename": "logo.png"}])
+
+    def test_with_brand_guidelines_a_logo_goes_on_the_campaign(self):
+        from tests.test_media import png
+
+        state = _media_state(**{GROUP: ("asset_group", {"name": "Spring PMax", "campaign": PMAX}),
+                                PMAX: ("campaign", {"name": "Spring", "advertising_channel_type": "PERFORMANCE_MAX",
+                                                    "brand_guidelines_enabled": True})})
+        ads = _MediaAds(state, group_links=FULL_GROUP[:2])
+        out = _call(manage_assets, ads, items=[{"kind": "LOGO", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                                                "image_base64": _b64(png(800, 800)), "image_filename": "logo.png"}])
+        link = _ops(ads)[1]["campaign_asset_operation"]["create"]
+        self.assertEqual((link["campaign"], link["field_type"]), (PMAX, "LOGO"))
+        self.assertTrue(any("brand guidelines" in w for line in out["change_items"] for w in line["warnings"]))
+
+    def test_a_21st_search_image_is_refused(self):
+        from tests.test_media import png
+
+        with self.assertRaisesRegex(ValueError, "at most 20 images"):
+            _call(manage_assets, _MediaAds(_media_state(), campaign_images=20), items=[
+                {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+                 "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
+
+    def test_swapping_an_image_on_a_full_search_campaign_is_kept_together(self):
+        from tests.test_media import png
+
+        state = _media_state(**_square("70"), **{f"customers/{CID}/campaignAssets/11~70~AD_IMAGE": ("campaign_asset", {"status": "ENABLED"})})
+        out = _call(manage_assets, _MediaAds(state, campaign_images=20), items=[
+            {"kind": "IMAGE", "action": "REMOVE", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "70"},
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
+        self.assertIs(out["keep_together"], True)
+
+    def test_an_asset_google_made_automatically_is_refused_before_google(self):
+        made = f"customers/{CID}/assets/80"
+        ads = FakeAds(_media_state(**{
+            made: ("asset", {"callout_asset.callout_text": "14-Day Free Trial", "source": "AUTOMATICALLY_CREATED"}),
+            f"customers/{CID}/assets/81": ("asset", {"callout_asset.callout_text": "Free returns", "source": "ADVERTISER"})}))
+        with self.assertRaisesRegex(ValueError, '"14-Day Free Trial".*made automatically by Google'):
+            _call(manage_assets, ads, items=[
+                {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "81"},
+                {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "80"}])
+        self.assertEqual(ads.requests, [])  # Google was never asked
+
+    def test_the_same_image_twice_in_one_call_is_one_new_asset(self):
+        from tests.test_media import png
+
+        data = _b64(png(1200, 1200))
+        ads = FakeAds(_media_state(**{f"customers/{CID}/campaigns/12": ("campaign", {"name": "Other", "advertising_channel_type": "SEARCH"})}))
+        _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": cid, "image_base64": data, "image_filename": "a.png"}
+            for cid in ("11", "12")])
+        kinds = [next(iter(op)) for op in _ops(ads)]
+        self.assertEqual(kinds, ["asset_operation", "campaign_asset_operation", "campaign_asset_operation"])
+        links = [op["campaign_asset_operation"]["create"]["asset"] for op in _ops(ads)[1:]]
+        self.assertEqual(links[0], links[1])
+
+    def test_a_failed_source_read_never_blocks_a_relink(self):
+        class _ReadFails(FakeAds):
+            def search(self, customer_id, query):
+                if "asset.source" in query:
+                    raise RuntimeError("Google Ads API error: internal error")
+                return super().search(customer_id, query)
+
+        ads = _ReadFails(_media_state())
+        out = _call(manage_assets, ads, items=[
+            {"kind": "CALLOUT", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "81"}])
+        self.assertEqual(out["status"], "PROPOSED")
+
+    def test_no_recent_spend_warns_on_search_images(self):
+        from tests.test_media import png
+
+        out = _call(manage_assets, _MediaAds(_media_state(), spend=0), items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(png(1200, 1200)), "image_filename": "a.png"}])
+        self.assertTrue(any("no spend" in w for line in out["change_items"] for w in line["warnings"]))
 
 
 if __name__ == "__main__":

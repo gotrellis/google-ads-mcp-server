@@ -45,6 +45,13 @@ FIXES = {
     "DUPLICATE_CAMPAIGN_NAME": "Another active or paused campaign has this name. If this launch was just sent and its "
     "outcome was unknown, that campaign may be it: find it with search (campaign.name) before renaming; otherwise "
     "pick another name.",
+    "YOUTUBE_VIDEO_REMOVED": "The YouTube video is private, removed or can't be found; it must be Public or Unlisted "
+    "on YouTube.",
+    "YOUTUBE_VIDEO_TOO_SHORT": "Google needs a longer video here (Performance Max: at least 10 seconds).",
+    "YOUTUBE_VIDEO_TOO_LONG": "This video is too long for this place.",
+    "YOUTUBE_VIDEO_DURATION_NOT_DEFINED": "YouTube hasn't finished processing this video; try again later.",
+    "DUPLICATE_ASSET": "This image or video is already in the account's library; find it with list_media and add it by "
+    "asset_id.",
     "RECOMMENDATION_ALREADY_APPLIED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_ALREADY_DISMISSED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_INVALIDATED": "Google's recommendation is no longer current; read the recommendations again.",

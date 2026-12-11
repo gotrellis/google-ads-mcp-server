@@ -38,6 +38,7 @@ from .tools import (
     keyword_ideas,
     keyword_volumes,
     list_customers,
+    list_media,
     manage_ad_groups,
     manage_ads,
     manage_asset_groups,
@@ -63,6 +64,8 @@ logging.basicConfig(
     format="[%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("google_ads_mcp")
+# At INFO the google-ads library logs a refused request whole, which for an image is its bytes: WARNING logs one line.
+logging.getLogger("google.ads.googleads.client").setLevel(logging.WARNING)
 
 
 SERVER_NAME = "google-ads-mcp"
@@ -77,6 +80,7 @@ TOOL_MODULES = [
     keyword_ideas,
     keyword_volumes,
     find_locations,
+    list_media,
     # Writes — area tools on the shared engine (preview, confirm, verify)
     manage_campaigns,
     manage_budgets,

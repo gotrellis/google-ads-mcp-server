@@ -264,8 +264,16 @@ def _not_running(item: ItemChange, state: dict[str, dict]) -> str | None:
     return None
 
 
+def _digest_bytes(value: Any) -> str:
+    """How a value with no JSON form enters the checksum: an image's bytes as their digest (their repr is several times
+    their size), anything else as its text."""
+    if isinstance(value, bytes | bytearray):
+        return "sha256:" + hashlib.sha256(value).hexdigest()
+    return str(value)
+
+
 def checksum(customer_id: str, operations: list[dict], current: dict[str, dict]) -> str:
-    payload = json.dumps([customer_id, operations, current], sort_keys=True, default=str, separators=(",", ":"))
+    payload = json.dumps([customer_id, operations, current], sort_keys=True, default=_digest_bytes, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

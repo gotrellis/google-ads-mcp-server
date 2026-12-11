@@ -20,6 +20,7 @@ reason the query does not set ``omit_unselected_resource_names``.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import proto
@@ -77,6 +78,24 @@ TOOL = Tool(
 )
 
 
+_QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+_FIELD = re.compile(r"\b[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\b")
+
+
+def _filter_fields(fields: list[str], conditions: list[str] | None) -> list[str]:
+    """Fields a filter names that the query does not select. Google refuses such a filter ("must be present in SELECT
+    clause"), so they are selected too; rows still carry only the fields asked for. Never ``segments.*``: selecting a
+    segment splits every row by it."""
+    seen = set(fields)
+    extra = []
+    for condition in conditions or []:
+        for name in _FIELD.findall(_QUOTED.sub("''", condition)):
+            if name not in seen and not name.startswith("segments."):
+                seen.add(name)
+                extra.append(name)
+    return extra
+
+
 def _build_query(
     fields: list[str],
     resource: str,
@@ -92,7 +111,7 @@ def _build_query(
     those columns. Rows are formatted by the requested ``fields`` (see ``call``), so
     the extra auto-returned resource_names are simply ignored.
     """
-    parts = [f"SELECT {','.join(fields)} FROM {resource}"]
+    parts = [f"SELECT {','.join([*fields, *_filter_fields(fields, conditions)])} FROM {resource}"]
     if conditions:
         parts.append(f" WHERE {' AND '.join(conditions)}")
     if orderings:

@@ -60,9 +60,18 @@ class ToolRegistryTests(unittest.TestCase):
             "keyword_ideas",
             "keyword_volumes",
             "find_locations",
+            "list_media",
             "create_campaign_structure",
         }
         self.assertEqual(expected - names, set(), "tool missing from TOOL_MODULES")
+
+
+class LoggingTests(unittest.TestCase):
+    def test_googles_client_never_logs_whole_requests(self):
+        """At INFO the google-ads library logs a refused request whole, image bytes included: keep it at WARNING."""
+        import logging
+
+        self.assertFalse(logging.getLogger("google.ads.googleads.client").isEnabledFor(logging.INFO))
 
 
 if __name__ == "__main__":

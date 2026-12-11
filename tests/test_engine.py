@@ -227,6 +227,20 @@ class FailedIndexesTests(unittest.TestCase):
         self.assertEqual(_engine._failed_indexes(SimpleNamespace(partial_failure_error=None)), {})
 
 
+class ChecksumTests(unittest.TestCase):
+    def test_image_bytes_are_hashed_not_spelled_out(self):
+        big = b"\x89PNG" + bytes(range(256)) * 4000
+        ops = [{"asset_operation": {"create": {"image_asset": {"data": big}}}}]
+        same = _engine.checksum(CID, ops, {})
+        self.assertEqual(same, _engine.checksum(CID, [{"asset_operation": {"create": {"image_asset": {"data": bytes(big)}}}}], {}))
+        other = [{"asset_operation": {"create": {"image_asset": {"data": big + b"x"}}}}]
+        self.assertNotEqual(same, _engine.checksum(CID, other, {}))
+        with mock.patch.object(_engine.hashlib, "sha256", wraps=_engine.hashlib.sha256) as sha:
+            _engine.checksum(CID, ops, {})
+        payload = sha.call_args_list[-1].args[0]
+        self.assertLess(len(payload), 1000)  # the image is a digest in the payload, not 1 MB of repr
+
+
 if __name__ == "__main__":
     unittest.main()
 

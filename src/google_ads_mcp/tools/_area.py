@@ -62,7 +62,7 @@ NAMED = {
     "labels": ("label", ("name",)),
     "sharedSets": ("shared_set", ("name",)),
     "assetGroups": ("asset_group", ("name",)),
-    "assets": ("asset", ("name", "text_asset.text", "sitelink_asset.link_text", "callout_asset.callout_text",
+    "assets": ("asset", ("youtube_video_asset.youtube_video_title", "name", "text_asset.text", "sitelink_asset.link_text", "callout_asset.callout_text",
                          "structured_snippet_asset.header")),
 }
 

@@ -1,0 +1,120 @@
+"""Tool: list_media — the account's images and YouTube videos, or the ones placed on a campaign or asset group.
+
+Read-only. The answer is what Qore draws as tiles, so it carries each image's link and size and each video's YouTube id.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from mcp.types import TextContent, Tool
+
+from . import _area, _engine, _planning
+from ._media import SHAPE_WORDS, shape_name
+
+MAX_LIMIT = 50
+DEFAULT_LIMIT = 24
+TYPES = {"IMAGE": ("IMAGE",), "VIDEO": ("YOUTUBE_VIDEO",), "": ("IMAGE", "YOUTUBE_VIDEO")}
+_FIELDS = ("asset.id, asset.name, asset.type, asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, "
+           "asset.image_asset.full_size.height_pixels, asset.youtube_video_asset.youtube_video_id, "
+           "asset.youtube_video_asset.youtube_video_title")
+
+TOOL = Tool(
+    name="list_media",
+    description=(
+        "The account's images and YouTube videos (its asset library), or with campaign_id / asset_group_id the ones "
+        "placed there (placed_as says square image, logo, video...; status says whether Google lets it serve: eligible, "
+        "pending (asset under review), not eligible (asset disapproved)... Google reviews an asset after it is linked, so "
+        "check status before saying it is live). Each image says its shape (square 1:1, landscape "
+        "1.91:1, portrait 4:5, wide logo 4:1, or other: Google takes no ad image of that shape, so never pick one). counts "
+        "totals every image by shape and every video, so one call answers \"what do we have\". kind IMAGE or VIDEO "
+        "narrows it. Up to 50 per call (limit, default 24); has_more says there are more: narrow by kind or place. "
+        "Read-only. Use an asset_id from here to place an existing image or video with manage_assets."
+    ),
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "customer_id": {"type": "string", "description": "Account id, digits, from list_accessible_customers."},
+            "kind": {"type": "string", "enum": ["IMAGE", "VIDEO"]},
+            "campaign_id": {"type": "string"},
+            "asset_group_id": {"type": "string"},
+            "limit": {"type": "integer", "description": "At most 50; default 24."},
+        },
+        "required": ["customer_id"],
+    },
+)
+
+
+def _tile(row: Any, placed: str | None) -> dict[str, Any]:
+    asset = row.asset
+    video = _engine._get(asset, "youtube_video_asset.youtube_video_id") or None
+    title = _engine._get(asset, "youtube_video_asset.youtube_video_title") or None
+    tile = {
+        "asset_id": str(asset.id),
+        "kind": "VIDEO" if video else "IMAGE",
+        "name": title or _engine._get(asset, "name") or "",
+        "image_url": None if video else _engine._get(asset, "image_asset.full_size.url") or None,
+        "width": None if video else _engine._get(asset, "image_asset.full_size.width_pixels") or None,
+        "height": None if video else _engine._get(asset, "image_asset.full_size.height_pixels") or None,
+        "youtube_video_id": video,
+        "youtube_title": title,
+    }
+    if not video:
+        tile["shape"] = shape_name(tile["width"], tile["height"]) if tile["width"] and tile["height"] else None
+    if placed:
+        link = getattr(row, placed, None)
+        field_type = _engine._get(link, "field_type") if link is not None else None
+        status = _engine._get(link, "primary_status") if link is not None else None
+        reasons = (_engine._get(link, "primary_status_reasons") or []) if link is not None else []
+        if status:
+            # Google approves or disapproves a placed asset after it is linked: "eligible", "pending (asset under
+            # review)", "not eligible (asset disapproved)".
+            words = ", ".join(str(r).lower().replace("_", " ") for r in reasons)
+            tile["status"] = str(status).lower().replace("_", " ") + (f" ({words})" if words else "")
+        tile["placed_as"] = SHAPE_WORDS.get(str(field_type), str(field_type or "").lower().replace("_", " "))
+    return tile
+
+
+def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
+    cid = _area.customer_id(arguments)
+    kind = str(arguments.get("kind") or "").upper()
+    if kind not in TYPES:
+        raise ValueError("kind must be IMAGE or VIDEO.")
+    try:
+        limit = max(1, min(int(arguments.get("limit") or DEFAULT_LIMIT), MAX_LIMIT))
+    except (TypeError, ValueError):
+        limit = DEFAULT_LIMIT
+    types = ", ".join(f"'{t}'" for t in TYPES[kind])
+    where, source, placed = [f"asset.type IN ({types})"], "asset", None
+    if arguments.get("asset_group_id"):
+        group = f"customers/{cid}/assetGroups/{_area.digits(arguments['asset_group_id'], 'asset_group_id')}"
+        source, placed = "asset_group_asset", "asset_group_asset"
+        where += [f"asset_group_asset.asset_group = '{group}'", "asset_group_asset.status != 'REMOVED'"]
+    elif arguments.get("campaign_id"):
+        campaign = f"customers/{cid}/campaigns/{_area.digits(arguments['campaign_id'], 'campaign_id')}"
+        source, placed = "campaign_asset", "campaign_asset"
+        where += [f"campaign_asset.campaign = '{campaign}'", "campaign_asset.status != 'REMOVED'"]
+    select = _FIELDS + (f", {placed}.field_type, {placed}.primary_status, {placed}.primary_status_reasons" if placed else "")
+    # ponytail: no paging token (search pages are fixed by Google); LIMIT + has_more, narrow by kind or place instead
+    query = f"SELECT {select} FROM {source} WHERE {' AND '.join(where)} ORDER BY asset.id DESC LIMIT {limit + 1}"
+    service = client.get_service("GoogleAdsService")
+    rows = list(_planning.with_retry(lambda: service.search(customer_id=cid, query=query)))
+    tiles = [_tile(row, placed) for row in rows[:limit]]
+    # Every match, a few small fields each, so the answer can count what the page does not show.
+    # ponytail: one unpaged read; cap it if an account ever holds tens of thousands of images
+    count_query = (f"SELECT asset.type, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels "
+                   f"FROM {source} WHERE {' AND '.join(where)}")
+    counted = list(_planning.with_retry(lambda: service.search(customer_id=cid, query=count_query)))
+    images: dict[str, int] = {}
+    videos = 0
+    for row in counted:
+        if _engine._get(row.asset, "type_") == "YOUTUBE_VIDEO":
+            videos += 1
+            continue
+        shape = shape_name(_engine._get(row.asset, "image_asset.full_size.width_pixels") or 0,
+                           _engine._get(row.asset, "image_asset.full_size.height_pixels") or 0)
+        images[shape] = images.get(shape, 0) + 1
+    answer = {"customer_id": cid, "assets": tiles, "has_more": len(rows) > limit,
+              "counts": {"images": images, "videos": videos}}
+    return [TextContent(type="text", text=json.dumps(answer))]

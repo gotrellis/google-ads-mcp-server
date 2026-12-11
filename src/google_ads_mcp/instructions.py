@@ -2,7 +2,7 @@
 (MCP ``instructions``). A fact about one tool lives in that tool's description instead."""
 
 INSTRUCTIONS = """\
-Tools: `list_accessible_customers` (the accounts this connection may use; the others need a `customer_id` from it), `search` and `check_fields` (reads), `keyword_ideas`, `keyword_volumes` and `find_locations` (Keyword Planner), \
+Tools: `list_accessible_customers` (the accounts this connection may use; the others need a `customer_id` from it), `search`, `check_fields` and `list_media` (reads), `keyword_ideas`, `keyword_volumes` and `find_locations` (Keyword Planner), \
 `manage_*` (changes, one tool per kind of item) and `create_campaign_structure` (launches).
 
 Accounts and money
