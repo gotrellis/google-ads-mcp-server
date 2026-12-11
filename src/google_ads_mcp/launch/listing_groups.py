@@ -13,11 +13,11 @@ immutable (research/03 §2.11, research/02 §3.4).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..tools import _engine, _planning
-from ..tools._area import micros
+from ..tools._area import micros, status
 from ..tools._engine import ItemChange
 from .tree import _Ids, _rn
 
@@ -49,6 +49,7 @@ class _Node:
     parent: int | None  # position in the flat list
     leaf: bool
     id: str | None = None  # the resource name of a node read from Google
+    keep: dict[str, Any] = field(default_factory=dict)  # a Shopping group's status and URL options, carried over
 
 
 def _word(dimension: str) -> str:
@@ -62,10 +63,11 @@ def _name(dimension: str, value: str | None) -> str:
 def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
     """The tree's nodes, parents before children, each checked on its own. Raises in words naming the node."""
     if tree is None or (tree.get("id") and not tree.get("children")):  # a read tree's root with no children
-        return [_Node("all products", None, None, None, None, None, False, None, True, (tree or {}).get("id"))]
+        return [_Node("all products", None, None, None, None, None, False, None, True, (tree or {}).get("id"),
+                      (tree or {}).get("keep") or {})]
     if not tree.get("children"):
         raise ValueError("The product groups split all products but list no groups.")
-    out = [_Node("all products", None, None, None, None, None, False, None, False, tree.get("id"))]
+    out = [_Node("all products", None, None, None, None, None, False, None, False, tree.get("id"), tree.get("keep") or {})]
 
     def walk(node: dict[str, Any], me: int, own_dim: str | None, ancestors: tuple[str, ...], depth: int) -> None:
         children = node.get("children") or []
@@ -113,7 +115,8 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
             excluded = bool(child.get("excluded"))
             if grand and excluded:
                 raise ValueError(f"{here} is excluded and split; only a last group can be excluded.")
-            out.append(_Node(here, dim, value, level, index, child.get("bid"), excluded, me, not grand, child.get("id")))
+            out.append(_Node(here, dim, value, level, index, child.get("bid"), excluded, me, not grand, child.get("id"),
+                             child.get("keep") or {}))
             if grand:
                 walk(child, len(out) - 1, dim, ancestors + (dim,), depth + 1)
 
@@ -186,8 +189,12 @@ def _criterion(n: _Node, key: str, parent: str | None, ad_group_key: str, manual
             fields["cpc_bid_micros"] = default_bid_micros
         else:
             raise ValueError(f"{n.path} needs a bid (there is no default bid to use).")
+    # A split or excluded group keeps only its status: URL options serve on positive last groups.
+    keep = n.keep if n.leaf and not n.excluded else {k: v for k, v in n.keep.items() if k == "status"}
+    fields.update(keep)
     return ItemChange(resource="ad_group_criterion", key=key, operation="CREATE", fields=fields,
-                      name=f"product group {n.path}", temp_id=not n.leaf)
+                      name=f"product group {n.path}", temp_id=not n.leaf,
+                      write_only=["url_custom_parameters"] if "url_custom_parameters" in keep else [])
 
 
 def _filter(n: _Node, key: str, parent: str | None, asset_group_key: str) -> ItemChange:
@@ -227,6 +234,8 @@ _TREES = {
     "assetGroups": ("asset_group_listing_group_filter", "", "parent_listing_group_filter", "assetGroupListingGroupFilters"),
 }
 _DIMENSION = {member: dim for dim, (member, _) in _MEMBER.items()}
+#: What a recreated Shopping group carries over from the one it replaces (D59: nothing Google allows is dropped).
+KEPT = ("status", "final_url_suffix", "tracking_url_template", "url_custom_parameters")
 _UNSET = (None, "", 0, "UNSPECIFIED", "UNKNOWN")
 
 
@@ -251,6 +260,12 @@ def _read_node(obj: Any, prefix: str, parent_field: str) -> tuple[dict[str, Any]
     kind = _engine._plain(group.type_)
     node["excluded"] = bool(obj.negative) if prefix else kind == "UNIT_EXCLUDED"
     node["bid_micros"] = int(getattr(obj, "cpc_bid_micros", 0) or 0)
+    if prefix:
+        state = _engine._plain(obj.status)
+        node["keep"] = _kept({"status": state if state in ("ENABLED", "PAUSED") else None, "final_url_suffix": obj.final_url_suffix,
+                              "tracking_url_template": obj.tracking_url_template,
+                              "url_custom_parameters": [{"key": p.key, "value": p.value} for p in obj.url_custom_parameters]},
+                             "A product group")
     return node, _engine._get(obj, parent_field) or ""
 
 
@@ -263,7 +278,7 @@ def read_tree(client: Any, cid: str, owner_key: str) -> dict[str, Any] | None:
     values += ["case_value.product_category.level", "case_value.product_type.level", "case_value.product_custom_attribute.index"]
     fields = [f"{prefix}type", parent_field, *(prefix + v for v in values)]
     if prefix:
-        fields += ["negative", "cpc_bid_micros"]
+        fields += ["negative", "cpc_bid_micros", *KEPT]
         where = f"{resource}.ad_group = '{owner_key}' AND {resource}.type = 'LISTING_GROUP' AND {resource}.status != 'REMOVED'"
     else:
         where = f"{resource}.asset_group = '{owner_key}'"
@@ -304,10 +319,33 @@ def find(tree: dict[str, Any] | None, node_id: str) -> dict[str, Any] | None:
 
 def _new(node: dict[str, Any]) -> dict[str, Any]:
     """A group the caller gives, without what marks a node read from Google (an id would make it look existing)."""
-    out = {k: v for k, v in node.items() if k not in ("id", "bid_micros")}
+    out = {k: v for k, v in node.items() if k not in ("id", "bid_micros", "keep")}
     if isinstance(node.get("children"), list):
         out["children"] = [_new(c) if isinstance(c, dict) else c for c in node["children"]]
     return out
+
+
+def _kept(given: dict[str, Any], where: str) -> dict[str, Any]:
+    """The status and URL options set in ``given``, in Google's shape."""
+    out: dict[str, Any] = {}
+    if given.get("status"):
+        out["status"] = status(given["status"])
+    for key in ("final_url_suffix", "tracking_url_template"):
+        if given.get(key):
+            out[key] = str(given[key])
+    params = given.get("url_custom_parameters")
+    if params:
+        if not isinstance(params, list) or not all(isinstance(p, dict) and p.get("key") for p in params):
+            raise ValueError(f"{where}: url_custom_parameters is a list of {{key, value}}.")
+        out["url_custom_parameters"] = [{"key": str(p["key"]), "value": str(p.get("value") or "")} for p in params]
+    return out
+
+
+def _inherit(node: dict[str, Any], keep: dict[str, Any], where: str) -> None:
+    """A new group takes its split parent's status and URL options, except what the person set on it."""
+    node["keep"] = {**keep, **_kept(node, where)}
+    for child in node.get("children") or []:
+        _inherit(child, node["keep"], where)
 
 
 def change(tree: dict[str, Any], node_id: str, action: str, *, split: Any = None, bid: float | None = None,
@@ -331,6 +369,10 @@ def change(tree: dict[str, Any], node_id: str, action: str, *, split: Any = None
         children = [{**_new(c), "dimension": c.get("dimension") or dimension} for c in split["children"]]
         if all(c.get("value") is not None for c in children):
             children.append({"value": None, "dimension": dimension})
+        if not manual_cpc and bid is not None:
+            raise ValueError(f"{where}: bids on product groups apply only with Manual CPC bidding; leave cpc_bid out.")
+        for child in children:
+            _inherit(child, source.get("keep") or {}, where)
         default = bid if bid is not None else (source.get("bid_micros") or 0) / 1_000_000 or None
         for child in children:
             if manual_cpc and child.get("bid") is None and not child.get("excluded") and not child.get("children"):
@@ -343,6 +385,8 @@ def change(tree: dict[str, Any], node_id: str, action: str, *, split: Any = None
             raise ValueError("All products can't be excluded; pause the ad group or asset group instead.")
         if n.excluded:
             raise ValueError(f"{where} is already excluded.")
+        if bid is not None:
+            raise ValueError(f"{where}: an excluded product group takes no bid; leave cpc_bid out.")
         source["excluded"] = True
     elif action == "INCLUDE":
         if not n.excluded:

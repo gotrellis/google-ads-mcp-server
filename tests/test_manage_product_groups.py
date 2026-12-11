@@ -29,8 +29,8 @@ def _filter(n: int) -> str:
     return f"customers/{CID}/assetGroupListingGroupFilters/5~{n}"
 
 
-def _shopping_node(n, kind, parent=None, case=None, bid=0, negative=False):
-    return AdGroupCriterion(resource_name=_crit(n), criterion_id=n, negative=negative, cpc_bid_micros=bid,
+def _shopping_node(n, kind, parent=None, case=None, bid=0, negative=False, **extra):
+    return AdGroupCriterion(resource_name=_crit(n), criterion_id=n, negative=negative, cpc_bid_micros=bid, **extra,
                             listing_group={"type_": kind, "parent_ad_group_criterion": _crit(parent) if parent else "",
                                            **({"case_value": case} if case is not None else {})})
 
@@ -221,6 +221,91 @@ class ShoppingStructureTests(unittest.TestCase):
         items = [{"ad_group_id": str(g), "criterion_id": "3", "action": "EXCLUDE"} for g in (7, 8, 9)]
         with self.assertRaisesRegex(ValueError, "at most 2 ad groups"):
             _call(_TreeAds(_brand_tree()), items=items)
+
+
+URL_OPTIONS = {"final_url_suffix": "src=shop", "tracking_url_template": "{lpurl}?t=1",
+               "url_custom_parameters": [{"key": "team", "value": "rugs"}]}
+
+
+class CarryOverTests(unittest.TestCase):
+    """A recreated group keeps what Google allows it: its status, and on a positive last group its URL options."""
+
+    def _paused(self):
+        nodes = _brand_tree()
+        nodes[1] = _shopping_node(2, "UNIT", 1, {"product_brand": {"value": "Acme"}}, bid=500_000, status="PAUSED",
+                                  **URL_OPTIONS)
+        return nodes
+
+    def test_split_of_a_paused_unit_with_url_options(self):
+        ads = _TreeAds(self._paused())
+        out = _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
+                                 "split": {"dimension": "condition", "children": [{"value": "NEW"}]}}])
+        sub, new, others = (op["ad_group_criterion_operation"]["create"] for op in _ops(ads)[1:])
+        self.assertEqual(sub["status"], "PAUSED")
+        self.assertNotIn("final_url_suffix", sub)  # URL options serve on last groups
+        for child in (new, others):
+            self.assertEqual(child["status"], "PAUSED")
+            self.assertEqual({k: child[k] for k in URL_OPTIONS}, URL_OPTIONS)
+        lines = {(c["primary_key_readable"], c["field_readable"]): c["value_readable"] for c in out["change_items"]}
+        self.assertEqual(lines[("product group brand 'Acme' > condition 'NEW'", "status")], "Paused")
+        self.assertEqual(lines[("product group brand 'Acme' > condition 'NEW'", "final url suffix")], "src=shop")
+
+    def test_a_child_keeps_what_the_person_set_on_it(self):
+        ads = _TreeAds(self._paused())
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT", "split": {
+            "dimension": "condition", "children": [{"value": "NEW", "status": "ENABLED", "final_url_suffix": "src=new"}]}}])
+        new = _ops(ads)[2]["ad_group_criterion_operation"]["create"]
+        self.assertEqual((new["status"], new["final_url_suffix"], new["tracking_url_template"]),
+                         ("ENABLED", "src=new", "{lpurl}?t=1"))
+
+    def test_exclude_keeps_the_status_only(self):
+        ads = _TreeAds(self._paused())
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "EXCLUDE"}])
+        created = _ops(ads)[1]["ad_group_criterion_operation"]["create"]
+        self.assertEqual(created["status"], "PAUSED")
+        self.assertNotIn("final_url_suffix", created)
+
+
+class StaleTests(unittest.TestCase):
+    def test_a_tree_changed_between_preview_and_confirm_is_stale(self):
+        args = {"items": [{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
+                           "split": {"dimension": "condition", "children": [{"value": "NEW"}]}}]}
+        for changed in (
+            [_shopping_node(1, "SUBDIVISION"), _shopping_node(3, "UNIT", 1, {"product_brand": {}}, bid=300_000)],  # removed
+            [*_brand_tree(), _shopping_node(4, "UNIT", 2, {"product_condition": {"condition": "NEW"}}),  # split since
+             _shopping_node(5, "UNIT", 2, {"product_condition": {}})],
+        ):
+            with self.subTest(nodes=len(changed)):
+                ads = _TreeAds(_brand_tree())
+                proposal = _call(ads, **args)
+                ads.nodes = changed
+                if len(changed) > 3:
+                    ads.nodes[1] = _shopping_node(2, "SUBDIVISION", 1, {"product_brand": {"value": "Acme"}})
+                out = _call(ads, **args, validate_only=False, checksum=proposal["checksum"])
+                self.assertEqual(out["status"], "STALE")
+                self.assertEqual(len(ads.requests), 1)  # only the preview reached Google
+
+    def test_a_bad_preview_still_raises(self):
+        with self.assertRaisesRegex(ValueError, "was not found"):
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "criterion_id": "99", "action": "EXCLUDE"}])
+
+
+class RefusalTests(unittest.TestCase):
+    def test_a_bid_google_would_ignore_is_refused(self):
+        cases = [
+            (_TreeAds(_brand_tree()), {"criterion_id": "3", "action": "EXCLUDE", "cpc_bid": 0.4}, "takes no bid"),
+            (_TreeAds(_brand_tree(), strategy="MAXIMIZE_CONVERSION_VALUE"),
+             {"criterion_id": "2", "action": "SPLIT", "cpc_bid": 0.4,
+              "split": {"dimension": "condition", "children": [{"value": "NEW"}]}}, "Manual CPC"),
+        ]
+        for ads, extra, message in cases:
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, message):
+                _call(ads, items=[{"ad_group_id": "7", **extra}])
+
+    def test_both_an_ad_group_and_an_asset_group_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "not both"):
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "asset_group_id": "5", "criterion_id": "3",
+                                                   "action": "EXCLUDE"}])
 
 
 class PerformanceMaxTests(unittest.TestCase):

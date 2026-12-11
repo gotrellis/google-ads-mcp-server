@@ -584,6 +584,17 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
     return {**base, "outcome": "not_applied", "now": nows, "reason": f"Google kept {shown}."}
 
 
+def stale(customer_id: str) -> dict[str, Any]:
+    """The confirm answer when the items changed since the preview: nothing is written."""
+    return {
+        "status": "STALE",
+        "customer_id": customer_id,
+        "results": [],
+        "message": "The items changed in Google Ads since the preview (or the parameters differ). Nothing was "
+        "written; preview again.",
+    }
+
+
 def run(
     client: Any,
     customer_id: str,
@@ -654,13 +665,7 @@ def run(
     if not checksum:
         raise ValueError("A checksum from a validate_only=true call is required to apply.")
     if checksum.strip().lower() != expected:
-        return {
-            "status": "STALE",
-            "customer_id": customer_id,
-            "results": [],
-            "message": "The items changed in Google Ads since the preview (or the parameters differ). Nothing was "
-            "written; preview again.",
-        }
+        return stale(customer_id)
 
     lost, failed, results = "", {}, []
     try:

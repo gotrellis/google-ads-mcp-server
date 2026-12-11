@@ -8,6 +8,7 @@ request. The tree is checked as at launch (``launch.listing_groups``).
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from mcp.types import TextContent, Tool
@@ -29,7 +30,9 @@ TOOL = Tool(
         "CPC (account currency); Performance Max filters take no bids. SPLIT turns a last group into groups by one "
         "dimension: split {dimension brand/category/item_id/condition/custom_label/product_type/channel, children "
         "[{value, bid?, excluded?, level?, index?}]}; an 'Everything else' group is added when none is given (value "
-        "null), and under Manual CPC new groups take cpc_bid or the split group's bid. EXCLUDE stops a last group "
+        "null), and under Manual CPC new groups take cpc_bid or the split group's bid. New groups keep the split group's status "
+        "and URL options (final_url_suffix, tracking_url_template, url_custom_parameters) unless a child sets its own. "
+        "EXCLUDE stops a last group "
         "serving; INCLUDE brings an excluded one back (with cpc_bid under Manual CPC). Find them with search on "
         "ad_group_criterion where type = LISTING_GROUP, or on asset_group_listing_group_filter." + _area.PREVIEW_NOTE
     ),
@@ -47,7 +50,8 @@ TOOL = Tool(
                         "filter_id": {"type": "string"},
                         "action": {"type": "string", "enum": list(ACTIONS)},
                         "cpc_bid": {"type": "number"},
-                        "split": {"type": "object", "description": "SPLIT only: {dimension, children: [{value, bid?, excluded?}]}."},
+                        "split": {"type": "object", "description": "SPLIT only: {dimension, children: [{value, bid?, excluded?, status?, "
+                                  "final_url_suffix?, tracking_url_template?, url_custom_parameters?}]}."},
                     },
                 },
             },
@@ -80,6 +84,9 @@ def _bid(client: Any, cid: str, item: dict[str, Any], seen: dict[str, tuple[str,
 
 def _node(cid: str, item: dict[str, Any]) -> tuple[str, str, str]:
     """(owner key, node key, the refusal when the node isn't in its owner's tree) of one item."""
+    if item.get("asset_group_id") is not None and item.get("ad_group_id") is not None:
+        raise ValueError("Give ad_group_id (a Shopping product group) or asset_group_id (a Performance Max product "
+                         "filter), not both.")
     if item.get("asset_group_id") is not None:
         group = _area.digits(item.get("asset_group_id"), "asset_group_id")
         node = _area.digits(item.get("filter_id"), "filter_id")
@@ -115,7 +122,19 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     if restructured > MAX_AD_GROUPS:
         raise ValueError(f"Google changes the product groups of at most {MAX_AD_GROUPS} ad groups in one request "
                          f"({restructured} given); send the others in another call.")
-    ids = _Ids()
+    try:
+        changes += _rebuilt(client, cid, trees, seen)
+    except ValueError:
+        if arguments.get("validate_only", True) is not False:
+            raise
+        # The same items passed their preview, so the tree changed since (the group was removed, split or excluded).
+        return [TextContent(type="text", text=json.dumps(_engine.stale(cid)))]
+    return _area.respond(client, arguments, cid, changes, atomic=bool(trees))
+
+
+def _rebuilt(client: Any, cid: str, trees: dict[str, list[dict[str, Any]]], seen: dict[str, tuple[str, int]]) -> list[ItemChange]:
+    """Each tree read, changed and checked; its removes and recreates."""
+    ids, out = _Ids(), []
     for owner, items in trees.items():
         tree = listing_groups.read_tree(client, cid, owner)
         manual = "/adGroups/" in owner and _area.bidding_of(client, cid, ad_group=owner, seen=seen)[0] in _area.USES_BIDS
@@ -127,5 +146,5 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             listing_groups.change(tree, node, item["action"], split=item.get("split"), bid=item.get("cpc_bid"),
                                   manual_cpc=manual)
             changed.add(node)
-        changes += listing_groups.rebuild_items(cid, ids, owner, tree, changed, manual_cpc=manual)
-    return _area.respond(client, arguments, cid, changes, atomic=bool(trees))
+        out += listing_groups.rebuild_items(cid, ids, owner, tree, changed, manual_cpc=manual)
+    return out

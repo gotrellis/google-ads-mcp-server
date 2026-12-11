@@ -30,12 +30,16 @@ def _link(field_type, asset_id):
 class _GroupAds(FakeAds):
     """FakeAds that also answers an asset group's text links and its signals."""
 
-    def __init__(self, texts=FULL_TEXT, themes=0, brand_guidelines=False):
+    def __init__(self, texts=FULL_TEXT, themes=0, brand_guidelines=False, audiences=0):
         state = {
             GROUP: ("asset_group", {"name": "Spring PMax", "status": "ENABLED", "campaign": CAMPAIGN}),
             CAMPAIGN: ("campaign", {"name": "PMax", "brand_guidelines_enabled": brand_guidelines}),
             **{_link(ft, a): ("asset_group_asset", {"status": "ENABLED"}) for ft, a, _ in texts},
-            **{f"customers/{CID}/assetGroupSignals/5~{900 + i}": ("asset_group_signal", {}) for i in range(themes)},
+            **{f"customers/{CID}/assetGroupSignals/5~{900 + i}": ("asset_group_signal", {"search_theme.text": f"theme {i}"})
+               for i in range(themes)},
+            **{f"customers/{CID}/assetGroupSignals/5~{800 + i}": ("asset_group_signal",
+                                                                {"audience.audience": f"customers/{CID}/audiences/{i}"})
+               for i in range(audiences)},
         }
         super().__init__(state)
         self.texts, self.themes = list(texts), themes
@@ -125,6 +129,23 @@ class TextTests(unittest.TestCase):
         _call(ads, items=[_item("BUSINESS_NAME", "REMOVE", asset_id="67"), _item("BUSINESS_NAME", "ADD", text="Rug Company")])
         self.assertEqual(_ops(ads)[2]["asset_group_asset_operation"]["create"]["field_type"], "BUSINESS_NAME")
 
+    def test_one_asset_linked_as_two_kinds_is_counted_per_link(self):
+        # Asset 65 is both a headline and the only short description: unlinking the headline keeps the description.
+        texts = [*FULL_TEXT, ("HEADLINE", "65", "Free shipping on all rugs.")]
+        longer = "Our rugs are woven by hand from undyed wool and every one ships free in a week."
+        out = _call(_GroupAds(texts=texts), items=[_item("HEADLINE", "REMOVE", asset_id="65"),
+                                                   _item("DESCRIPTION", "ADD", text=longer)])
+        self.assertEqual(out["status"], "PROPOSED")
+
+    def test_the_description_states_the_launch_numbers(self):
+        from google_ads_mcp.launch import performance_max as pmax
+
+        description = manage_asset_groups.TOOL.description
+        for field_type, _label, (fewest, most), chars in pmax.TEXTS.values():
+            self.assertIn(f"{field_type} ({fewest}-{most}, <= {chars}", description)
+        self.assertIn(f"BUSINESS_NAME (exactly 1, <= {pmax.BUSINESS_NAME_CHARS})", description)
+        self.assertIn(f"<= {pmax.SEARCH_THEME_WORDS} words, <= {pmax.MAX_SEARCH_THEMES} per group", description)
+
     def test_business_name_under_brand_guidelines_is_on_the_campaign(self):
         with self.assertRaisesRegex(ValueError, "brand guidelines.*campaign"):
             _call(_GroupAds(brand_guidelines=True), items=[_item("BUSINESS_NAME", "ADD", text="Rug Company")])
@@ -155,6 +176,14 @@ class SignalTests(unittest.TestCase):
                          {"user_list": {"user_list": f"customers/{CID}/userLists/321"}})
         signal = _ops(ads)[1]["asset_group_signal_operation"]["create"]
         self.assertEqual(signal, {"asset_group": GROUP, "audience": {"audience": audience["resource_name"]}})
+
+    def test_a_signal_remove_must_match_its_kind_and_exist(self):
+        cases = [(_item("SEARCH_THEME", "REMOVE", signal_id="800"), "an audience signal, not a search theme"),
+                 (_item("AUDIENCE", "REMOVE", signal_id="900"), "a search theme, not an audience signal"),
+                 (_item("SEARCH_THEME", "REMOVE", signal_id="777"), "Signal 777 was not found")]
+        for item, message in cases:
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, message):
+                _call(_GroupAds(themes=1, audiences=1), items=[item])
 
     def test_remove_a_signal(self):
         ads = _GroupAds(themes=1)

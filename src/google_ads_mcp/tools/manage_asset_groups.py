@@ -25,20 +25,26 @@ from .manage_assets import _Reads
 TEXTS = {field_type: (label, bounds, chars) for field_type, label, bounds, chars in pmax.TEXTS.values()}
 TEXTS["BUSINESS_NAME"] = ("business name", (1, 1), pmax.BUSINESS_NAME_CHARS)
 SIGNALS = ("SEARCH_THEME", "AUDIENCE")
+SIGNAL_READS = ("search_theme.text", "audience.audience")
 KINDS = (*TEXTS, *SIGNALS)
 AUDIENCE_KEYS = (*pmax.SEGMENTS, "audience")
+#: The text kinds in words for the tool's description, from the launch's numbers.
+_TEXT_RULES = ", ".join(
+    f"{ft} ({'exactly 1' if lo == hi else f'{lo}-{hi}'}, <= {chars}"
+    + (f", one <= {pmax.SHORT_DESCRIPTION_CHARS}" if ft == "DESCRIPTION" else "") + ")"
+    for ft, (_, (lo, hi), chars) in TEXTS.items())
 
 TOOL = Tool(
     name="manage_asset_groups",
     description=(
         "Performance Max asset groups. items: [{asset_group_id, status ENABLED/PAUSED}] to pause or enable; or "
-        "[{asset_group_id, kind, action ADD/REMOVE, ...}] for its text and signals. kind HEADLINE (3-15, <= 30 "
-        "characters), LONG_HEADLINE (1-5, <= 90), DESCRIPTION (2-5, <= 90, one <= 60), BUSINESS_NAME (exactly 1, <= 25; "
-        "on the campaign when it uses brand guidelines): ADD with text, REMOVE with asset_id; text can't be edited, so "
-        "replace it with a REMOVE and an ADD in the same call (needed at a minimum). kind SEARCH_THEME: ADD with text "
-        "(<= 10 words, <= 50 per group); kind AUDIENCE: ADD with one of user_list, user_interest, custom_audience or "
-        "audience (its id); REMOVE either with signal_id (asset_group_signal). Images, logos and videos: use "
-        "manage_assets (level ASSET_GROUP)." + _area.PREVIEW_NOTE
+        f"[{{asset_group_id, kind, action ADD/REMOVE, ...}}] for its text and signals. Text kinds (how many, characters): "
+        f"{_TEXT_RULES}; the business name goes on the campaign when it uses brand guidelines. ADD with text, REMOVE "
+        "with asset_id; text can't be edited, so replace it with a REMOVE and an ADD in the same call (needed at a "
+        f"minimum). kind SEARCH_THEME: ADD with text (<= {pmax.SEARCH_THEME_WORDS} words, <= {pmax.MAX_SEARCH_THEMES} "
+        "per group); kind AUDIENCE: ADD with one of user_list, user_interest, custom_audience or audience (its id); "
+        "REMOVE either with signal_id (asset_group_signal). Images, logos and videos: use manage_assets (level "
+        "ASSET_GROUP)." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",
@@ -86,9 +92,9 @@ def _check_texts(reads: _Reads, group: str, where: str, asked: list[tuple[str, s
                        "asset_group_asset.status != 'REMOVED'")
     now = [(r.asset_group_asset.field_type.name, r.asset_group_asset.asset, r.asset.text_asset.text) for r in rows
            if getattr(r, "asset_group_asset", None)]
-    removed = {value for action, _, value in asked if action == "REMOVE"}
+    removed = {(ft, value) for action, ft, value in asked if action == "REMOVE"}  # one asset may be linked as two kinds
     before = Counter(ft for ft, _, _ in now)
-    after = Counter(ft for ft, asset, _ in now if asset not in removed)
+    after = Counter(ft for ft, asset, _ in now if (ft, asset) not in removed)
     after.update(ft for action, ft, _ in asked if action == "ADD")
     for field_type in sorted({ft for _, ft, _ in asked}):
         label, (fewest, most), _ = TEXTS[field_type]
@@ -99,7 +105,7 @@ def _check_texts(reads: _Reads, group: str, where: str, asked: list[tuple[str, s
             raise ValueError(f"{_capital(where)}: Google takes at most {_plural(most, label)} in an asset group; this "
                              f"would make {after[field_type]}.")
     if any(ft == "DESCRIPTION" for _, ft, _ in asked):
-        left = [text for ft, asset, text in now if ft == "DESCRIPTION" and asset not in removed]
+        left = [text for ft, asset, text in now if ft == "DESCRIPTION" and (ft, asset) not in removed]
         left += [text for action, ft, text in asked if action == "ADD" and ft == "DESCRIPTION"]
         if left and not any(len(text) <= pmax.SHORT_DESCRIPTION_CHARS for text in left):
             raise ValueError(f"{_capital(where)}: at least one description must be {pmax.SHORT_DESCRIPTION_CHARS} "
@@ -167,9 +173,17 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         count = themes.setdefault(group, [0, 0])
         if action == "REMOVE":
             signal_id = _area.digits(item.get("signal_id"), "signal_id")
-            signals.append(ItemChange(resource="asset_group_signal", operation="REMOVE", ref=ref,
-                                      key=f"customers/{cid}/assetGroupSignals/{group_id}~{signal_id}",
-                                      entity="Asset group signal", name=f"{kind.lower().replace('_', ' ')} {signal_id} in {where}"))
+            key = f"customers/{cid}/assetGroupSignals/{group_id}~{signal_id}"
+            now = _area.current(client, cid, "asset_group_signal", key, list(SIGNAL_READS))
+            if not now:
+                raise ValueError(f"Signal {signal_id} was not found in {where}.")
+            theme = now.get("search_theme.text")
+            if (kind == "SEARCH_THEME") != bool(theme):
+                raise ValueError(f"Signal {signal_id} in {where} is {'a search theme' if theme else 'an audience signal'}, "
+                                 f"not {'a search theme' if kind == 'SEARCH_THEME' else 'an audience signal'}.")
+            name = f"search theme '{theme}'" if theme else f"audience signal {signal_id}"
+            signals.append(ItemChange(resource="asset_group_signal", operation="REMOVE", ref=ref, key=key,
+                                      reads=list(SIGNAL_READS), entity="Asset group signal", name=f"{name} in {where}"))
             count[1] += kind == "SEARCH_THEME"
             continue
         answers = ({"search_themes": [item.get("text")]} if kind == "SEARCH_THEME"
