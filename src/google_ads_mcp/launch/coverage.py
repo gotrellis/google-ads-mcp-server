@@ -54,6 +54,16 @@ RESOURCES: dict[str, dict[str, tuple[str, int]]] = {
         "AdGroupCriterion": ("ad_group_criterion", 2),
         "AdGroupAd": ("ad_group_ad", 3),
     },
+    "demand_gen": {
+        "Campaign": ("campaign", 2),
+        "CampaignBudget": ("campaign_budget", 2),
+        "CampaignCriterion": ("campaign_criterion", 2),
+        "CampaignConversionGoal": ("campaign_conversion_goal", 1),
+        "Asset": ("asset", 2),
+        "AdGroup": ("ad_group", 2),
+        "AdGroupCriterion": ("ad_group_criterion", 2),
+        "AdGroupAd": ("ad_group_ad", 3),
+    },
 }
 
 #: A field's entry under "Attributes:", once the docstring's own indentation is removed (``inspect.cleandoc``): Python

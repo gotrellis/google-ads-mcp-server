@@ -92,8 +92,12 @@ def _bidding(a: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any]
         if a.get("target_roas") is not None:
             return {"maximize_conversion_value.target_roas": float(a["target_roas"]) / 100}, []
         return {"maximize_conversion_value": {}}, ["maximize_conversion_value"]
-    if strategy == "TARGET_ROAS":  # the campaign's own Target ROAS (Shopping), not a portfolio strategy
+    if strategy == "TARGET_ROAS":  # the campaign's own Target ROAS (Shopping, Demand Gen), not a portfolio strategy
         return {"target_roas.target_roas": float(a["target_roas"]) / 100}, []
+    if strategy == "TARGET_CPA":  # Demand Gen's own Target CPA scheme, never maximize_conversions.target_cpa_micros
+        return {"target_cpa.target_cpa_micros": micros(a["target_cpa"], "target CPA")}, []
+    if strategy == "TARGET_CPC":  # Demand Gen only
+        return {"target_cpc.target_cpc_micros": micros(a["target_cpc"], "target CPC")}, []
     if strategy == "TARGET_SPEND":
         if a.get("max_cpc_limit") is not None:
             return {"target_spend.cpc_bid_ceiling_micros": micros(a["max_cpc_limit"], "maximum CPC bid limit")}, []
@@ -280,7 +284,7 @@ def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], na
     def add(fields: dict[str, Any], label: str) -> None:
         out.append(_criterion(cid, ids, campaign, "campaign", fields, f"{label} on '{name}'", "campaign_criterion"))
 
-    for loc in a["locations"]:
+    for loc in a.get("locations") or []:  # Demand Gen sets them per ad group by default
         if str(loc).upper() != "ALL":
             add({"location.geo_target_constant": f"geoTargetConstants/{loc}", "negative": False}, f"location {loc}")
     for loc in a.get("excluded_locations") or []:
@@ -524,9 +528,15 @@ def _shopping(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list
     return shopping.build(cid, tree, check_cap)
 
 
+def _demand_gen(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    from . import demand_gen  # it builds on this module
+
+    return demand_gen.build(cid, tree, check_cap)
+
+
 #: The builder of each campaign type: (customer id, tree, check_cap) -> the launch's operations.
 BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree, "PERFORMANCE_MAX": _performance_max,
-                                                        "SHOPPING": _shopping}
+                                                        "SHOPPING": _shopping, "DEMAND_GEN": _demand_gen}
 #: The tree key that holds each type's children (ad groups, or Performance Max's asset groups).
 CHILD_KEY = {"SEARCH": "ad_groups", "PERFORMANCE_MAX": "asset_groups", "SHOPPING": "ad_groups", "DEMAND_GEN": "ad_groups"}
 

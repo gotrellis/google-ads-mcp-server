@@ -99,10 +99,24 @@ class CreateCampaignStructureTests(unittest.TestCase):
             tool.call(_client(ads), args)
         self.assertEqual(ads.requests, [])
 
-    def test_type_without_builder_refused_plainly(self):
-        with self.assertRaises(ValueError) as caught:
-            _call(LaunchAds(), campaign_type="DEMAND_GEN", tree={"campaign": {}})
-        self.assertIn("not available yet", str(caught.exception))
+    def test_demand_gen_previews(self):
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        ads = LaunchAds()
+        out = _call(ads, campaign_type="DEMAND_GEN", tree=demand_gen_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+
+    def test_demand_gen_asks_each_ad_after_its_ad_group(self):
+        from tests.test_launch_demand_gen import _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        group = _group()
+        group["ads"] = [{}]
+        out = _call(LaunchAds(), campaign_type="DEMAND_GEN", tree=demand_gen_tree(None, group))
+        self.assertEqual(out["status"], "NEEDS_ANSWERS")
+        self.assertEqual((out["for"], out["kind"]), ("ad_groups[0].ads[0]", "demand_gen_ad"))
+        self.assertEqual(out["next_questions"][0]["key"], "kind")
 
     def test_wrong_child_key_is_named_before_any_question(self):
         with self.assertRaises(ValueError) as caught:

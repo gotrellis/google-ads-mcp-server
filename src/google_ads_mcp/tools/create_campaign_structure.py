@@ -81,7 +81,12 @@ def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bo
     groups = list(tree.get(child_key) or [])
     if not groups:
         groups = [{}]
-    parts += [(f"{child_key}[{i}]", steps.KINDS[campaign_type][1], dict(g or {})) for i, g in enumerate(groups)]
+    kinds = steps.KINDS[campaign_type]
+    for i, group in enumerate(groups):
+        parts.append((f"{child_key}[{i}]", kinds[1], dict(group or {})))
+        if len(kinds) > 2:  # Demand Gen: each ad group's ads, a launch level of their own
+            ads = list((group or {}).get("ads") or []) or [{}]
+            parts += [(f"{child_key}[{i}].ads[{j}]", kinds[2], dict(ad or {})) for j, ad in enumerate(ads)]
     for where, kind, answers in parts:
         questions = steps.missing_required(kind, answers) if fill_defaults else steps.next_questions(kind, answers)
         if questions:

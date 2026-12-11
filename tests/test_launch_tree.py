@@ -272,11 +272,6 @@ class TestBuildTree(unittest.TestCase):
         self.assertIn("ad_groups", str(caught.exception))
         self.assertIn("asset_groups", str(caught.exception))
 
-    def test_type_without_builder_refused(self):
-        with self.assertRaises(ValueError) as caught:
-            launch_tree.build_tree("DEMAND_GEN", CID, {"campaign": {}, "ad_groups": [{}]})
-        self.assertIn("not available yet", str(caught.exception))
-
     def test_bidding_outside_the_types_list_refused(self):
         with self.assertRaises(ValueError) as caught:
             launch_tree.campaign_items(CID, launch_tree._Ids(), _campaign(), kind="search_campaign", channel_type="SEARCH",

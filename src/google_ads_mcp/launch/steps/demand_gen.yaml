@@ -1,0 +1,484 @@
+# Demand Gen campaigns, ad groups and ads: every step and question of Google's interface flow, in its order, with
+# Google's options and the interface's defaults (Qore research 15-launch-flows/04-demand-gen-display.md §2A-§2C; v26
+# field paths). Paths are resource-qualified; qore.* are Qore-only answers never sent to Google.
+# Q never picks money, bid strategy, targets, dates, locations or channels: those questions have no default.
+
+demand_gen_campaign:
+  - step: Goal
+    questions:
+      - key: goal
+        path: qore.goal
+        text: What is this campaign's goal?
+        kind: choice
+        options: [[SALES, Sales], [LEADS, Leads], [WEBSITE_TRAFFIC, Website traffic],
+                  [YOUTUBE_ENGAGEMENT, "YouTube reach, views and engagements"], [NONE, "No goal (show every setting)"]]
+        required: true
+
+  - step: Conversion goals
+    questions:
+      - key: conversion_goals
+        path: campaign_conversion_goal.biddable
+        covers: [campaign_conversion_goal.category, campaign_conversion_goal.origin]
+        text: Which conversion goals should this campaign optimize for?
+        kind: multi_choice
+        options_from: conversion_goals
+        default: ACCOUNT_DEFAULTS
+        required: true
+
+  - step: Campaign name
+    questions:
+      - key: name
+        path: campaign.name
+        text: What should the campaign be called?
+        kind: text
+        required: true
+        limits: {max_chars: 255, unique_in_account: true}
+
+  - step: Product feed
+    questions:
+      - key: product_feed
+        path: qore.product_feed
+        text: Show products from a Google Merchant Center feed (needed for product ads; carousel ads can't be used with
+          a feed)?
+        kind: yes_no
+        default: false
+      - key: merchant_id
+        path: campaign.shopping_setting.merchant_id
+        text: Which Merchant Center account?
+        kind: choice
+        options_from: merchant_center_accounts
+        when: product_feed == true
+        required: true
+      - key: feed_label
+        path: campaign.shopping_setting.feed_label
+        text: Which feed label? (leave empty for every feed in the account)
+        kind: text
+        when: product_feed == true
+        limits: {max_chars: 20}
+
+  - step: Locations and languages
+    questions:
+      - key: upgraded_targeting
+        path: campaign.demand_gen_campaign_settings.upgraded_targeting
+        text: Set locations and languages per ad group (Google's default)? No sets them once for the whole campaign,
+          and is needed for radius targeting. It can't be changed after the campaign is created.
+        kind: yes_no
+        default: true
+      - key: locations
+        path: campaign_criterion.location.geo_target_constant
+        covers: [campaign_criterion.campaign]
+        text: Which locations should the ads show in? (location ids from find_locations, or ALL for every country)
+        kind: list
+        when: upgraded_targeting == false
+        required: true
+        limits: {max_items: 10000}
+      - key: excluded_locations
+        path: campaign_criterion.negative
+        text: Any locations to exclude?
+        kind: list
+        when: upgraded_targeting == false
+      - key: radius_targets
+        path: campaign_criterion.proximity
+        covers: [campaign_criterion.proximity.address, campaign_criterion.proximity.geo_point,
+                 campaign_criterion.proximity.radius, campaign_criterion.proximity.radius_units]
+        text: Any radius around an address to target? (address or coordinates, radius, MILES or KILOMETERS)
+        kind: list
+        when: upgraded_targeting == false
+        limits: {max_items: 500}
+      - key: languages
+        path: campaign_criterion.language
+        covers: [campaign_criterion.language.language_constant]
+        text: Which languages do your customers speak? (language ids; leave empty for all)
+        kind: list
+        when: upgraded_targeting == false
+      - key: location_target_type
+        path: campaign.geo_target_type_setting.positive_geo_target_type
+        text: Who should see the ads in those locations?
+        kind: choice
+        enum: "positive_geo_target_type:PositiveGeoTargetTypeEnum.PositiveGeoTargetType"
+        options:
+          - [PRESENCE_OR_INTEREST, "People in, regularly in, or who've shown interest in your locations (recommended)"]
+          - [PRESENCE, "People in or regularly in your locations"]
+        default: PRESENCE_OR_INTEREST
+      - key: location_exclude_type
+        path: campaign.geo_target_type_setting.negative_geo_target_type
+        text: Who should be excluded in excluded locations?
+        kind: choice
+        enum: "negative_geo_target_type:NegativeGeoTargetTypeEnum.NegativeGeoTargetType"
+        options: [[PRESENCE, "People in or regularly in your excluded locations"]]
+        default: PRESENCE
+
+  - step: EU political ads
+    questions:
+      - key: eu_political_ads
+        path: campaign.contains_eu_political_advertising
+        text: Does this campaign have European Union political ads?
+        kind: choice
+        enum: "eu_political_advertising_status:EuPoliticalAdvertisingStatusEnum.EuPoliticalAdvertisingStatus"
+        options:
+          - [DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING, "No"]
+          - [CONTAINS_EU_POLITICAL_ADVERTISING, "Yes (the campaign will not show in the EU)"]
+        default: DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING
+        required: true
+
+  - step: Bidding
+    questions:
+      - key: bidding_strategy
+        path: campaign.bidding_strategy_type
+        covers: [campaign.maximize_conversions, campaign.target_cpa, campaign.maximize_conversion_value,
+                 campaign.target_roas, campaign.target_spend, campaign.target_cpc]
+        text: How should Google bid?
+        kind: choice
+        enum: "bidding_strategy_type:BiddingStrategyTypeEnum.BiddingStrategyType"
+        options:
+          - [MAXIMIZE_CONVERSIONS, "Conversions: maximize conversions"]
+          - [TARGET_CPA, "Conversions: target cost per action"]
+          - [MAXIMIZE_CONVERSION_VALUE, "Conversion value: maximize conversion value"]
+          - [TARGET_ROAS, "Conversion value: target return on ad spend"]
+          - [TARGET_SPEND, "Clicks: maximize clicks"]
+          - [TARGET_CPC, "Clicks: target cost per click"]
+        required: true
+      - key: target_cpa
+        path: campaign.target_cpa.target_cpa_micros
+        text: What target cost per action?
+        kind: money
+        when: bidding_strategy == TARGET_CPA
+        required: true
+      - key: target_roas
+        path: campaign.target_roas.target_roas
+        text: What target return on ad spend, in percent? (350 = 350%)
+        kind: number
+        when: bidding_strategy == TARGET_ROAS
+        required: true
+        limits: {min: 1, max: 100000}
+      - key: target_cpc
+        path: campaign.target_cpc.target_cpc_micros
+        text: What target cost per click?
+        kind: money
+        when: bidding_strategy == TARGET_CPC
+        required: true
+      - key: customer_acquisition
+        path: campaign_goal_config.campaign_new_customer_acquisition_settings.target_option
+        text: Bid equally for new and existing customers, or only for new customers? (only new is set on the campaign
+          after it is launched, and needs the account's new-customer goal)
+        kind: choice
+        enum: "customer_lifecycle_optimization_mode:CustomerLifecycleOptimizationModeEnum.CustomerLifecycleOptimizationMode"
+        options: [[TARGET_ALL, "Bid equally for new and existing customers"], [TARGET_SPECIFIC, "Only bid for new customers"]]
+        default: TARGET_ALL
+
+  - step: Budget
+    questions:
+      - key: budget_type
+        path: campaign_budget.period
+        text: Average daily budget, or a total budget for the whole campaign? (Demand Gen always gets its own budget, at
+          or above Google's minimum for the account's currency)
+        kind: choice
+        options: [[DAILY, Average daily budget], [TOTAL, Campaign total budget]]
+        default: DAILY
+        required: true
+      - key: budget_amount
+        path: campaign_budget.amount_micros
+        covers: [campaign_budget.total_amount_micros, campaign_budget.name, campaign_budget.explicitly_shared,
+                 campaign.campaign_budget]
+        text: How much (in the account's currency)?
+        kind: money
+        required: true
+      - key: total_start_date
+        path: campaign.start_date_time
+        text: Start date (YYYY-MM-DD)?
+        kind: date
+        when: budget_type == TOTAL
+        required: true
+      - key: total_end_date
+        path: campaign.end_date_time
+        text: End date (YYYY-MM-DD)?
+        kind: date
+        when: budget_type == TOTAL
+        required: true
+
+  - step: More settings
+    more_settings: true
+    questions:
+      - key: start_date
+        path: campaign.start_date_time
+        text: Start date
+        kind: date
+        when: budget_type == DAILY
+        default: TODAY
+      - key: end_date
+        path: campaign.end_date_time
+        text: End date
+        kind: date
+        when: budget_type == DAILY
+        default: NONE
+      - key: ad_schedule
+        path: campaign_criterion.ad_schedule
+        covers: [campaign_criterion.ad_schedule.day_of_week, campaign_criterion.ad_schedule.start_hour,
+                 campaign_criterion.ad_schedule.start_minute, campaign_criterion.ad_schedule.end_hour,
+                 campaign_criterion.ad_schedule.end_minute]
+        text: Ad schedule (days and hours; up to 6 per day; no bid adjustments in Demand Gen)
+        kind: list
+        default: ALL_DAY
+      - key: devices
+        path: campaign_criterion.device
+        covers: [campaign_criterion.device.type, campaign_criterion.bid_modifier]
+        text: Devices to leave out (Demand Gen takes no device bid adjustments)
+        kind: list
+      - key: ip_exclusions
+        path: campaign_criterion.ip_block
+        covers: [campaign_criterion.ip_block.ip_address]
+        text: IP addresses to exclude (up to 500)
+        kind: list
+        limits: {max_items: 500}
+      - key: delivery_method
+        path: campaign_budget.delivery_method
+        text: Budget delivery
+        kind: choice
+        enum: "budget_delivery_method:BudgetDeliveryMethodEnum.BudgetDeliveryMethod"
+        options: [[STANDARD, Standard]]
+        default: STANDARD
+      - key: channel_prioritization
+        path: campaign_budget.budget_network_settings
+        covers: [campaign_budget.budget_network_settings.settings]
+        text: "Channel prioritization (leave empty to keep the account's setting): {tier2: [channels spent second, from
+          OWNED_AND_OPERATED, SEARCH_PARTNER, GOOGLE_DISPLAY], caps: {channel: percent of the budget 0-100}}. Channels not
+          in tier2 are spent first; only tier 2 channels can be capped."
+        kind: object
+      - key: tracking_template
+        path: campaign.tracking_url_template
+        text: Tracking template (must contain {lpurl})
+        kind: text
+      - key: final_url_suffix
+        path: campaign.final_url_suffix
+        text: Final URL suffix
+        kind: text
+      - key: custom_parameters
+        path: campaign.url_custom_parameters
+        text: Custom parameters (up to 8; key up to 16 letters or digits, value up to 250 characters)
+        kind: list
+        limits: {max_items: 8}
+
+demand_gen_ad_group:
+  - step: Ad group
+    questions:
+      - key: name
+        path: ad_group.name
+        covers: [ad_group.campaign]
+        text: What should the ad group be called?
+        kind: text
+        required: true
+        limits: {max_chars: 255, unique_in_campaign: true}
+
+  - step: Channels
+    questions:
+      - key: channels
+        path: ad_group.demand_gen_ad_group_settings.channel_controls.channel_strategy
+        covers: [ad_group.demand_gen_ad_group_settings.channel_controls]
+        text: Where should this ad group's ads show?
+        kind: choice
+        options:
+          - [ALL_CHANNELS, "All Google channels (YouTube, Discover, Gmail, Display Network, Maps)"]
+          - [ALL_OWNED_AND_OPERATED_CHANNELS, "All Google channels except the Display Network"]
+          - [SELECTED, "Let me choose"]
+        required: true
+      - key: selected_channels
+        path: ad_group.demand_gen_ad_group_settings.channel_controls.selected_channels
+        text: Which channels? (Maps serves only with a location asset on the account)
+        kind: multi_choice
+        options: [[YOUTUBE_IN_STREAM, YouTube in-stream], [YOUTUBE_IN_FEED, YouTube in-feed], [YOUTUBE_SHORTS, YouTube Shorts],
+                  [DISCOVER, Discover], [GMAIL, Gmail], [DISPLAY, Display Network], [MAPS, Maps]]
+        when: channels == SELECTED
+        required: true
+
+  - step: Locations and languages
+    questions:
+      - key: locations
+        path: ad_group_criterion.location
+        covers: [ad_group_criterion.location.geo_target_constant]
+        text: Which locations? (location ids from find_locations; leave empty for all.) Only when the campaign sets
+          locations per ad group; radius targeting is campaign level only.
+        kind: list
+      - key: languages
+        path: ad_group_criterion.language
+        covers: [ad_group_criterion.language.language_constant]
+        text: Which languages? (language ids; leave empty for all.) Only when the campaign sets languages per ad group.
+        kind: list
+
+  - step: Audiences
+    questions:
+      - key: audiences
+        path: ad_group_criterion.user_list
+        covers: [ad_group_criterion.user_interest, ad_group_criterion.custom_audience, ad_group_criterion.ad_group,
+                 ad_group_criterion.status]
+        text: Audience segments to reach - existing ones, each {user_list, user_interest or custom_audience} with its id
+        kind: list
+        options_from: audiences
+      - key: demographics
+        path: ad_group_criterion.age_range
+        covers: [ad_group_criterion.gender, ad_group_criterion.income_range, ad_group_criterion.parental_status,
+                 ad_group_criterion.negative]
+        text: Demographics to exclude (age, gender, household income, parental status)
+        kind: list
+      - key: optimized_targeting
+        path: ad_group.optimized_targeting_enabled
+        text: Let Google reach people beyond these audiences who are likely to convert (optimized targeting)?
+        kind: yes_no
+        default: true
+      - key: exclude_demographic_expansion
+        path: ad_group.exclude_demographic_expansion
+        text: Keep optimized targeting within the age and gender you chose?
+        kind: yes_no
+        when: optimized_targeting == true
+        default: false
+
+  - step: Product groups
+    questions:
+      - key: product_groups
+        path: ad_group_criterion.listing_group
+        text: "Which products product ads show (with the campaign's feed; leave empty for all products): {dimension,
+          children: [{value (null = everything else), excluded, dimension, children}]}"
+        kind: object
+
+demand_gen_ad:
+  - step: Ad
+    questions:
+      - key: kind
+        path: qore.ad_kind
+        covers: [ad_group_ad.ad_group]
+        text: Which kind of ad?
+        kind: choice
+        options:
+          - [IMAGE, "Image ad"]
+          - [VIDEO, "Video ad (YouTube videos)"]
+          - [CAROUSEL, "Carousel ad (2 to 10 cards; not with a product feed)"]
+          - [PRODUCT, "Product ad (from the campaign's product feed)"]
+        required: true
+      - key: name
+        path: ad_group_ad.ad.name
+        text: Ad name (only to tell ads apart; not shown)
+        kind: text
+      # One answer, final_urls: required except on a product ad, whose links come from the feed.
+      - key: final_urls
+        path: ad_group_ad.ad.final_urls
+        text: Final URL (where people land)
+        kind: list
+        when: kind in [IMAGE, VIDEO, CAROUSEL]
+        required: true
+        limits: {max_items: 1}
+      - key: final_urls
+        path: ad_group_ad.ad.final_urls
+        text: Final URL (optional; product ads link to each product's page)
+        kind: list
+        when: kind == PRODUCT
+        limits: {max_items: 1}
+
+  - step: Text
+    questions:
+      - key: headlines
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.headlines
+        covers: [ad_group_ad.ad.demand_gen_video_responsive_ad.headlines]
+        text: Headlines (1 to 5, up to 40 characters; on an image ad at least one of 30 or fewer)
+        kind: list
+        when: kind in [IMAGE, VIDEO]
+        required: true
+        limits: {min_items: 1, max_items: 5, max_chars: 40, one_at_most_chars: 30}
+      - key: long_headlines
+        path: ad_group_ad.ad.demand_gen_video_responsive_ad.long_headlines
+        text: Long headlines (1 to 5, up to 90 characters)
+        kind: list
+        when: kind == VIDEO
+        required: true
+        limits: {min_items: 1, max_items: 5, max_chars: 90}
+      - key: descriptions
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.descriptions
+        covers: [ad_group_ad.ad.demand_gen_video_responsive_ad.descriptions]
+        text: Descriptions (1 to 5, up to 90 characters)
+        kind: list
+        when: kind in [IMAGE, VIDEO]
+        required: true
+        limits: {min_items: 1, max_items: 5, max_chars: 90}
+      - key: headline
+        path: ad_group_ad.ad.demand_gen_carousel_ad.headline
+        covers: [ad_group_ad.ad.demand_gen_product_ad.headline]
+        text: Headline (up to 40 characters)
+        kind: text
+        when: kind in [CAROUSEL, PRODUCT]
+        required: true
+        limits: {max_chars: 40}
+      - key: description
+        path: ad_group_ad.ad.demand_gen_carousel_ad.description
+        covers: [ad_group_ad.ad.demand_gen_product_ad.description]
+        text: Description (up to 40 characters on a carousel ad, 90 on a product ad)
+        kind: text
+        when: kind in [CAROUSEL, PRODUCT]
+        required: true
+        limits: {max_chars: 90}
+      - key: business_name
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.business_name
+        covers: [ad_group_ad.ad.demand_gen_video_responsive_ad.business_name,
+                 ad_group_ad.ad.demand_gen_carousel_ad.business_name, ad_group_ad.ad.demand_gen_product_ad.business_name]
+        text: Business name (up to 25 characters; must match your site or verified name)
+        kind: text
+        required: true
+        limits: {max_chars: 25}
+      - key: call_to_action
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.call_to_action_text
+        covers: [ad_group_ad.ad.demand_gen_carousel_ad.call_to_action_text]
+        text: Call to action text (leave empty for Google's automated one)
+        kind: text
+        when: kind in [IMAGE, CAROUSEL]
+
+  - step: Images and videos
+    questions:
+      - key: landscape_images
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.marketing_images
+        covers: [asset.image_asset.data, asset.name]
+        text: Landscape images (1.91:1, at least 600x314; an image already in the account or a new one). A landscape or
+          a square image is needed; 20 images at most, all shapes together.
+        kind: list
+        when: kind == IMAGE
+        limits: {max_items: 20}
+      - key: square_images
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.square_marketing_images
+        text: Square images (1:1, at least 300x300)
+        kind: list
+        when: kind == IMAGE
+        limits: {max_items: 20}
+      - key: portrait_images
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.portrait_marketing_images
+        text: Portrait images (4:5, at least 480x600), optional
+        kind: list
+        when: kind == IMAGE
+        limits: {max_items: 20}
+      - key: tall_portrait_images
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.tall_portrait_marketing_images
+        text: Vertical images (9:16, at least 600x1067), optional
+        kind: list
+        when: kind == IMAGE
+        limits: {max_items: 20}
+      - key: logos
+        path: ad_group_ad.ad.demand_gen_multi_asset_ad.logo_images
+        covers: [ad_group_ad.ad.demand_gen_video_responsive_ad.logo_images, ad_group_ad.ad.demand_gen_carousel_ad.logo_image,
+                 ad_group_ad.ad.demand_gen_product_ad.logo_image]
+        text: Square logos (1:1, at least 128x128; 1 to 5 on image and video ads, exactly 1 on carousel and product ads)
+        kind: list
+        required: true
+        limits: {min_items: 1, max_items: 5}
+      - key: videos
+        path: ad_group_ad.ad.demand_gen_video_responsive_ad.videos
+        covers: [asset.youtube_video_asset]
+        text: YouTube videos (links or ids, 1 to 5; public or unlisted on YouTube already)
+        kind: list
+        when: kind == VIDEO
+        required: true
+        limits: {min_items: 1, max_items: 5}
+      - key: cards
+        path: ad_group_ad.ad.demand_gen_carousel_ad.carousel_cards
+        covers: [asset.demand_gen_carousel_card_asset, asset.final_urls]
+        text: "Carousel cards (2 to 10), each {landscape_image, square_image or portrait_image: {asset_id} of an image
+          already in the account (one shape for every card), headline (up to 40 characters), final_urls (optional; the
+          ad's by default), call_to_action_text (optional)}"
+        kind: list
+        when: kind == CAROUSEL
+        required: true
+        limits: {min_items: 2, max_items: 10}

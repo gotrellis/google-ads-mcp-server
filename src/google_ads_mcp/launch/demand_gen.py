@@ -1,0 +1,257 @@
+"""A Demand Gen launch as the operations of one all-or-nothing request, in Google's order.
+
+The tree is ``{"campaign": {...}, "ad_groups": [{..., "ads": [{"kind": ..., ...}]}]}``, or ``{"campaign_id": "<digits>",
+"ad_groups": [...]}`` to add ad groups with their ads to a campaign that exists (D63). Order (research/04 §4): the
+budget, the campaign and its criteria, then each ad group with its criteria and product groups, and each ad right after
+the new assets it uses (images, YouTube videos, carousel cards). Everything created is PAUSED.
+
+Locations and languages are set per ad group unless the campaign sets them once (``upgraded_targeting`` false, fixed
+at creation); a radius is campaign level only. Under an existing campaign its settings are not read: Google's preview
+has the last word on them.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..tools import _area
+from ..tools._engine import ItemChange
+from . import listing_groups
+from .performance_max import _Launch
+from .tree import (DEMOGRAPHICS, MAX_OPERATIONS, _criterion, _require, _rn, _text, _urls, campaign_items,
+                   operation_count, refuse_lifecycle)
+
+BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS", "TARGET_SPEND",
+                     "TARGET_CPC"})
+NAME_CHARS, BUSINESS_NAME_CHARS = 255, 25
+#: (fewest, most) headlines, long headlines, descriptions and logos of an image or video ad; videos; carousel cards
+TEXTS, LOGOS, VIDEOS, CARDS = (1, 5), (1, 5), (1, 5), (2, 10)
+HEADLINE_CHARS, DISPLAY_HEADLINE_CHARS, LONG_CHARS, CARD_CHARS, MAX_IMAGES = 40, 30, 90, 40, 20
+#: ad kind -> the Ad field holding it
+INFO = {"IMAGE": "demand_gen_multi_asset_ad", "VIDEO": "demand_gen_video_responsive_ad",
+        "CAROUSEL": "demand_gen_carousel_ad", "PRODUCT": "demand_gen_product_ad"}
+#: an image ad's image answer -> (its field in DemandGenMultiAssetAdInfo, field type)
+IMAGES = {"landscape_images": ("marketing_images", "MARKETING_IMAGE"),
+          "square_images": ("square_marketing_images", "SQUARE_MARKETING_IMAGE"),
+          "portrait_images": ("portrait_marketing_images", "PORTRAIT_MARKETING_IMAGE"),
+          "tall_portrait_images": ("tall_portrait_marketing_images", "TALL_PORTRAIT_MARKETING_IMAGE")}
+#: a carousel card's image answer -> its field in DemandGenCarouselCardAsset
+CARD_IMAGES = {"landscape_image": "marketing_image_asset", "square_image": "square_marketing_image_asset",
+               "portrait_image": "portrait_marketing_image_asset"}
+CHANNELS = ("youtube_in_stream", "youtube_in_feed", "youtube_shorts", "discover", "gmail", "display", "maps")
+#: an audience's segment -> (criterion field, resource-name segment)
+SEGMENTS = {"user_list": ("user_list.user_list", "userLists"),
+            "user_interest": ("user_interest.user_interest_category", "userInterests"),
+            "custom_audience": ("custom_audience.custom_audience", "customAudiences")}
+
+
+def _count(values: list, what: str, bounds: tuple[int, int], where: str) -> list:
+    if not bounds[0] <= len(values) <= bounds[1]:
+        raise ValueError(f"{where}: {len(values)} {what} given; give {bounds[0]} to {bounds[1]} {what}.")
+    return values
+
+
+def _texts(a: dict[str, Any], key: str, what: str, chars: int, where: str) -> list[dict[str, str]]:
+    values = _count(list(a.get(key) or []), f"{what}s", TEXTS, where)
+    return [{"text": _text(v, f"{where}: {what} {i}", chars)} for i, v in enumerate(values, 1)]
+
+
+def _cards(launch: _Launch, a: dict[str, Any], where: str, ref: str) -> list[dict[str, str]]:
+    """Each card is an asset made in the request; its image must already be in the account (Google takes no image
+    made in the same request on a card)."""
+    cards = _count(list(a.get("cards") or []), "cards", CARDS, where)
+    shapes, out = set(), []
+    for i, card in enumerate(cards, 1):
+        given = [k for k in CARD_IMAGES if isinstance(card, dict) and card.get(k)]
+        if len(given) != 1:
+            raise ValueError(f"{where}: card {i} takes one image: landscape_image, square_image or portrait_image.")
+        shapes.add(given[0])
+        entry = card[given[0]]
+        if not isinstance(entry, dict) or not entry.get("asset_id") or entry.get("image_base64"):
+            raise ValueError(f"{where}: card {i}'s image must be one already in the account ({{asset_id}}); Google "
+                             "can't put an image made in the same launch on a carousel card.")
+        fields = {f"demand_gen_carousel_card_asset.{CARD_IMAGES[given[0]]}": _rn(launch.cid, "assets", _area.digits(
+                      entry["asset_id"], "asset_id")),
+                  "demand_gen_carousel_card_asset.headline": _text(card.get("headline"), f"{where}: card {i} headline",
+                                                                   CARD_CHARS),
+                  "final_urls": _urls(card.get("final_urls") or a["final_urls"], f"{where}: card {i}")}
+        if card.get("call_to_action_text"):
+            fields["demand_gen_carousel_card_asset.call_to_action_text"] = str(card["call_to_action_text"]).strip()
+        key = _rn(launch.cid, "assets", launch.ids.next())
+        launch.assets.append(ItemChange(resource="asset", key=key, operation="CREATE", fields=fields, temp_id=True,
+                                        entity="Carousel card", name=f"card {i} of {where}", ref=f"{ref}.cards[{i - 1}]"))
+        out.append({"asset": key})
+    if len(shapes) > 1:
+        raise ValueError(f"{where}: every card's image must have the same shape.")
+    return out
+
+
+def _ad(launch: _Launch, group_key: str, ad: dict[str, Any], where: str, ref: str, *, feed: bool | None) -> list[ItemChange]:
+    """One ad, after the new assets it uses. ``feed`` is None under an existing campaign (not read)."""
+    a = _require("demand_gen_ad", ad, where.capitalize())
+    kind = a["kind"]
+    if kind not in INFO:
+        raise ValueError(f"{where}: the ad kind is one of {', '.join(INFO)}.")
+    if kind == "CAROUSEL" and feed:
+        raise ValueError(f"{where}: carousel ads aren't available in a campaign with a product feed.")
+    if kind == "PRODUCT" and feed is False:
+        raise ValueError(f"{where}: a product ad needs the campaign's product feed (a Merchant Center account).")
+    info = f"ad.{INFO[kind]}"
+    fields: dict[str, Any] = {"ad_group": group_key, "status": "PAUSED"}
+    if a.get("name"):
+        fields["ad.name"] = str(a["name"]).strip()
+    if a.get("final_urls") or kind != "PRODUCT":
+        fields["ad.final_urls"] = _urls(a.get("final_urls"), where)
+    business = _text(a["business_name"], f"{where}: the business name", BUSINESS_NAME_CHARS)
+    fields[f"{info}.business_name"] = business if kind in ("IMAGE", "CAROUSEL") else {"text": business}
+    if kind in ("IMAGE", "CAROUSEL") and a.get("call_to_action"):
+        fields[f"{info}.call_to_action_text"] = str(a["call_to_action"]).strip()
+
+    one_logo = kind in ("CAROUSEL", "PRODUCT")
+    logos = [launch.image(e, "LOGO", f"{where}: logo {i}", f"{ref}.logos[{i - 1}]") for i, e in
+             enumerate(_count(list(a["logos"]), "logos", (1, 1) if one_logo else LOGOS, where), 1)]
+    if one_logo:
+        fields[f"{info}.logo_image.asset"] = logos[0]
+    else:
+        fields[f"{info}.logo_images"] = [{"asset": k} for k in logos]
+    if kind in ("IMAGE", "VIDEO"):
+        fields[f"{info}.headlines"] = _texts(a, "headlines", "headline", HEADLINE_CHARS, where)
+        fields[f"{info}.descriptions"] = _texts(a, "descriptions", "description", LONG_CHARS, where)
+    else:
+        fields[f"{info}.headline"] = {"text": _text(a["headline"], f"{where}: the headline", HEADLINE_CHARS)}
+        chars = CARD_CHARS if kind == "CAROUSEL" else LONG_CHARS
+        fields[f"{info}.description"] = {"text": _text(a["description"], f"{where}: the description", chars)}
+    if kind == "IMAGE":
+        if not any(len(h["text"]) <= DISPLAY_HEADLINE_CHARS for h in fields[f"{info}.headlines"]):
+            raise ValueError(f"{where}: at least one headline must be {DISPLAY_HEADLINE_CHARS} characters or fewer.")
+        if not (a.get("landscape_images") or a.get("square_images")):
+            raise ValueError(f"{where}: an image ad needs a landscape or square image.")
+        total = sum(len(a.get(k) or []) for k in IMAGES)
+        if total > MAX_IMAGES:
+            raise ValueError(f"{where}: {total} images; the most is {MAX_IMAGES}, all shapes together.")
+        for answer, (field, field_type) in IMAGES.items():
+            if a.get(answer):
+                fields[f"{info}.{field}"] = [{"asset": launch.image(e, field_type, f"{where}: image {i}",
+                                                                    f"{ref}.{answer}[{i - 1}]")}
+                                             for i, e in enumerate(a[answer], 1)]
+    elif kind == "VIDEO":
+        fields[f"{info}.long_headlines"] = _texts(a, "long_headlines", "long headline", LONG_CHARS, where)
+        videos = _count(list(a["videos"]), "videos", VIDEOS, where)
+        fields[f"{info}.videos"] = [{"asset": launch.video(v, f"{ref}.videos[{i}]")} for i, v in enumerate(videos)]
+    elif kind == "CAROUSEL":
+        fields[f"{info}.carousel_cards"] = _cards(launch, a, where, ref)
+
+    # Asset references are sent but read back in another form: not compared.
+    write_only = [p for p, v in fields.items() if (isinstance(v, list) and v and "asset" in v[0]) or p.endswith(".asset")]
+    item = ItemChange(resource="ad_group_ad", key=_rn(launch.cid, "adGroupAds", f"{group_key.rsplit('/', 1)[-1]}~"
+                                                                                 f"{launch.ids.next()}"),
+                      operation="CREATE", fields=fields, write_only=write_only, name=f"{where} ({kind.lower()})", ref=ref)
+    out = [*launch.assets, item]
+    launch.assets.clear()
+    return out
+
+
+def _ad_group(launch: _Launch, campaign_key: str, group: dict[str, Any], index: int, *, ad_group_level: bool | None,
+              feed: bool | None) -> list[ItemChange]:
+    """One ad group, its criteria and product groups, then its ads. ``ad_group_level`` and ``feed`` are None under an
+    existing campaign."""
+    cid = launch.cid
+    a = _require("demand_gen_ad_group", group, f"Ad group '{group.get('name', '')}'")
+    name = _text(a["name"], "An ad group name", NAME_CHARS)
+    where, ref = f"ad group '{name}'", f"ad_groups[{index}]"
+    ads = list(group.get("ads") or [])
+    if not ads:
+        raise ValueError(f"{where} needs at least one ad.")
+    if group.get("radius_targets") or any(isinstance(loc, dict) for loc in a.get("locations") or []):
+        raise ValueError(f"{where}: radius targeting is campaign level only; give location ids here, or set locations "
+                         "once for the whole campaign.")
+    if ad_group_level is False and (a.get("locations") or a.get("languages")):
+        raise ValueError(f"{where}: the campaign sets locations and languages for all its ad groups; leave them out here.")
+    key = _rn(cid, "adGroups", launch.ids.next())
+    fields: dict[str, Any] = {"name": name, "campaign": campaign_key, "status": "PAUSED",
+                              "optimized_targeting_enabled": bool(a["optimized_targeting"])}
+    if a["optimized_targeting"]:
+        fields["exclude_demographic_expansion"] = bool(a["exclude_demographic_expansion"])
+    controls = "demand_gen_ad_group_settings.channel_controls"
+    if a["channels"] == "SELECTED":  # all seven are sent, as Google asks
+        chosen = {str(c).lower() for c in a["selected_channels"]}
+        if chosen - set(CHANNELS):
+            raise ValueError(f"{where}: unknown channel {sorted(chosen - set(CHANNELS))[0]!r}; choose from "
+                             f"{', '.join(c.upper() for c in CHANNELS)}.")
+        fields.update({f"{controls}.selected_channels.{c}": c in chosen for c in CHANNELS})
+    elif a["channels"] in ("ALL_CHANNELS", "ALL_OWNED_AND_OPERATED_CHANNELS"):
+        fields[f"{controls}.channel_strategy"] = a["channels"]
+    else:
+        raise ValueError(f"{where}: channels is ALL_CHANNELS, ALL_OWNED_AND_OPERATED_CHANNELS or SELECTED.")
+    items = [ItemChange(resource="ad_group", key=key, operation="CREATE", fields=fields, name=where, temp_id=True,
+                        ref=ref)]
+
+    def criterion(criterion_fields: dict[str, Any], label: str, item_ref: str = ref) -> None:
+        items.append(_criterion(cid, launch.ids, key, "ad_group", {"status": "ENABLED", **criterion_fields},
+                                f"{label} in {where}", "ad_group_criterion"))
+        items[-1].ref = item_ref
+
+    for loc in a.get("locations") or []:
+        if str(loc).upper() != "ALL":
+            criterion({"location.geo_target_constant": f"geoTargetConstants/{_area.digits(loc, 'A location')}"},
+                      f"location {loc}")
+    for lang in a.get("languages") or []:
+        criterion({"language.language_constant": f"languageConstants/{_area.digits(lang, 'A language')}"},
+                  f"language {lang}")
+    for i, entry in enumerate(a.get("audiences") or []):
+        given = [k for k in SEGMENTS if isinstance(entry, dict) and entry.get(k)]
+        if len(given) != 1:
+            raise ValueError(f"{where}: audience {i + 1} names one segment: user_list, user_interest or custom_audience, "
+                             "with its id.")
+        segment = given[0]
+        ident = _area.digits(entry[segment], segment)
+        field, resource_segment = SEGMENTS[segment]
+        criterion({field: _rn(cid, resource_segment, ident)}, f"audience {segment.replace('_', ' ')} {ident}",
+                  f"{ref}.audiences[{i}]")
+    for demo in a.get("demographics") or []:
+        criterion({f"{DEMOGRAPHICS[demo['type']]}.type_": demo["value"], "negative": True},
+                  f"excluded {str(demo['value']).lower()}")
+    has_product_ad = any(isinstance(ad, dict) and ad.get("kind") == "PRODUCT" for ad in ads)
+    if feed is False and a.get("product_groups"):
+        raise ValueError(f"{where}: product groups need the campaign's product feed.")
+    if feed is not False and (has_product_ad or a.get("product_groups")):  # none given is "All products"
+        for item in listing_groups.ad_group_items(cid, launch.ids, key, a.get("product_groups"), manual_cpc=False):
+            item.ref = f"{ref}.product_groups"
+            items.append(item)
+    for j, ad in enumerate(ads):
+        items += _ad(launch, key, dict(ad or {}), f"ad {j + 1} in {where}", f"{ref}.ads[{j}]", feed=feed)
+    return items
+
+
+def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemChange]:
+    """The operations of a Demand Gen launch (``tree.BUILDERS["DEMAND_GEN"]``)."""
+    launch = _Launch(cid)
+    groups = list(tree.get("ad_groups") or [])
+    ad_group_level: bool | None = None
+    feed: bool | None = None
+    if tree.get("campaign_id"):
+        campaign_key = _rn(cid, "campaigns", _area.digits(tree["campaign_id"], "campaign_id"))
+        items: list[ItemChange] = []
+        if not groups:
+            raise ValueError("Give the ad groups to add to the campaign.")
+    else:
+        if not isinstance(tree.get("campaign"), dict):
+            raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
+        if not groups:
+            raise ValueError("A new Demand Gen campaign needs at least one ad group with an ad.")
+        items, campaign_key, _name = campaign_items(cid, launch.ids, tree["campaign"], kind="demand_gen_campaign",
+                                                    channel_type="DEMAND_GEN", bidding=BIDDING, shared_budget_ok=False)
+        a = _require("demand_gen_campaign", tree["campaign"], "The campaign")
+        refuse_lifecycle(a)
+        fields = next(i for i in items if i.resource == "campaign").fields
+        ad_group_level, feed = bool(a["upgraded_targeting"]), bool(a["product_feed"])
+        fields["demand_gen_campaign_settings.upgraded_targeting"] = ad_group_level
+        if feed:
+            fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
+            if a.get("feed_label"):
+                fields["shopping_setting.feed_label"] = _text(a["feed_label"], "The feed label", 20)
+    for index, group in enumerate(groups):
+        items += _ad_group(launch, campaign_key, dict(group or {}), index, ad_group_level=ad_group_level, feed=feed)
+    if check_cap and operation_count(items) > MAX_OPERATIONS:
+        raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
+    return items

@@ -42,5 +42,8 @@ class CoverageTests(unittest.TestCase):
     def test_shopping(self):
         self._check("shopping", ("shopping_campaign", "shopping_ad_group"))
 
+    def test_demand_gen(self):
+        self._check("demand_gen", ("demand_gen_campaign", "demand_gen_ad_group", "demand_gen_ad"))
+
 if __name__ == "__main__":
     unittest.main()
