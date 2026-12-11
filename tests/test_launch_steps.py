@@ -30,6 +30,28 @@ def _complete_campaign() -> dict:
     return {**skipped, **answers}
 
 
+class KindsTests(unittest.TestCase):
+    def _load_all(self, campaign_type):
+        for kind in steps.KINDS[campaign_type]:
+            self.assertTrue(steps.load(kind))
+
+    def test_kinds_have_files(self):
+        self._load_all("SEARCH")
+
+    # Each of these loses its marker in the task that adds the type's steps file.
+    @unittest.expectedFailure
+    def test_performance_max_kinds_have_files(self):
+        self._load_all("PERFORMANCE_MAX")
+
+    @unittest.expectedFailure
+    def test_shopping_kinds_have_files(self):
+        self._load_all("SHOPPING")
+
+    @unittest.expectedFailure
+    def test_demand_gen_kinds_have_files(self):
+        self._load_all("DEMAND_GEN")
+
+
 class StepsTests(unittest.TestCase):
     def test_first_question_is_the_goal(self):
         first = steps.next_questions(CAMPAIGN, {})

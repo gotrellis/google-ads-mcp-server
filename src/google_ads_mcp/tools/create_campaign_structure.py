@@ -27,18 +27,19 @@ EXEMPTIBLE = {"ad_group_ad": "policy_validation_parameter", "ad_group_criterion"
 TOOL = Tool(
     name="create_campaign_structure",
     description=(
-        "Launch a Search campaign with its budget, settings, targeting, assets, ad groups, keywords and ads in one "
-        "all-or-nothing request, or add ad groups to an existing campaign (tree.campaign_id). tree.campaign and each "
-        "tree.ad_groups[i] hold answers keyed by the launch questions (the tree schema lists them). Give the whole "
+        "Launch a campaign of campaign_type SEARCH, PERFORMANCE_MAX, SHOPPING or DEMAND_GEN with its budget, settings, "
+        "targeting, assets and the ad groups (asset groups for Performance Max) with their ads in one all-or-nothing "
+        "request, or add ad groups to an existing campaign (tree.campaign_id). A Display ask becomes Demand Gen. "
+        "tree.campaign and each child hold answers keyed by the launch questions; the first call with an incomplete "
+        "tree returns the questions for the type (next_questions). Give the whole "
         "launch at once: with fill_defaults=true every optional answer left out takes Google's default, and "
         "NEEDS_ANSWERS lists only the required answers still missing (next_questions, with their options). "
         "Ask the person for the budget, bid strategy and targets, dates, locations, networks and the EU political "
         "ads declaration; never choose them. You may draft keywords (keyword_ideas) and ad copy within the limits in the "
-        "schema for the person to confirm. The new campaign, its ad groups and its ads are always created PAUSED "
+        "questions for the person to confirm. The new campaign, its ad groups and its ads are always created PAUSED "
         "(keywords ENABLED): after it is created say so and offer to turn it on, which takes the campaign "
         "(manage_campaigns), its ad groups (manage_ad_groups) and its ads (manage_ads) set to ENABLED, with the "
-        "person's approval. Video, Smart and Local Services campaigns cannot be created here; for Display, Google recommends "
-        "Demand Gen. A budget far above the account's largest is refused as a likely typo: ask, and only if the person "
+        "person's approval. Video, Smart and Local Services campaigns cannot be created here. A budget far above the account's largest is refused as a likely typo: ask, and only if the person "
         "confirms call again with allow_large_change=true. Money in the account's currency. exempt_policy_keys "
         "[{item_key, policy_name, violating_text}] asks Google to exempt policy findings the preview showed as "
         "exemptible: only after the person explicitly agreed, having seen the policy and the text." + _area.PREVIEW_NOTE
@@ -46,8 +47,10 @@ TOOL = Tool(
     inputSchema={
         "type": "object",
         "properties": {
-            "campaign_type": {"type": "string", "enum": ["SEARCH"]},
-            "tree": steps.tree_schema("SEARCH"),
+            "campaign_type": {"type": "string", "enum": list(steps.KINDS)},
+            "tree": {"type": "object", "description": "{campaign: {...answers}, <ad_groups or asset_groups>: [{...}]} "
+                     "for a new campaign, or {campaign_id, ...} to add to one that exists. The answers are the type's "
+                     "launch questions, returned as next_questions."},
             "fill_defaults": {
                 "type": "boolean",
                 "description": "For a skill, or anyone who cannot be asked: unanswered optional questions take "
@@ -67,16 +70,17 @@ TOOL = Tool(
 )
 
 
-def _needs(cid: str, tree: dict[str, Any], fill_defaults: bool = False) -> dict[str, Any] | None:
+def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bool = False) -> dict[str, Any] | None:
     """The next questions for the first incomplete part of the tree, or None when it is complete. With
     ``fill_defaults`` only a missing required answer is asked for: every optional one takes Google's default."""
     parts: list[tuple[str, str, dict[str, Any]]] = []
     if not tree.get("campaign_id"):
-        parts.append(("campaign", "search_campaign", dict(tree.get("campaign") or {})))
-    groups = list(tree.get("ad_groups") or [])
+        parts.append(("campaign", steps.KINDS[campaign_type][0], dict(tree.get("campaign") or {})))
+    child_key = launch_tree.CHILD_KEY[campaign_type]
+    groups = list(tree.get(child_key) or [])
     if not groups:
         groups = [{}]
-    parts += [(f"ad_groups[{i}]", "search_ad_group", dict(g or {})) for i, g in enumerate(groups)]
+    parts += [(f"{child_key}[{i}]", steps.KINDS[campaign_type][1], dict(g or {})) for i, g in enumerate(groups)]
     for where, kind, answers in parts:
         questions = steps.missing_required(kind, answers) if fill_defaults else steps.next_questions(kind, answers)
         if questions:
@@ -179,12 +183,15 @@ def _keep_paused(client: Any, cid: str, answer: dict[str, Any]) -> None:
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
-    if str(arguments.get("campaign_type") or "").upper() != "SEARCH":
-        raise ValueError("campaign_type must be SEARCH.")
+    campaign_type = str(arguments.get("campaign_type") or "").upper()
+    if campaign_type not in steps.KINDS:
+        raise ValueError(f"campaign_type must be one of {', '.join(steps.KINDS)}.")
+    if campaign_type not in launch_tree.BUILDERS:
+        raise ValueError(f"Launching {campaign_type} campaigns is not available yet.")
     tree = arguments.get("tree")
     if not isinstance(tree, dict):
         raise ValueError("Give tree: the launch's answers.")
-    needs = _needs(cid, tree, arguments.get("fill_defaults") is True)
+    needs = _needs(cid, campaign_type, tree, arguments.get("fill_defaults") is True)
     if needs:
         return [TextContent(type="text", text=json.dumps(needs))]
 
@@ -194,7 +201,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         existing = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
         if not existing:
             raise ValueError(f"Campaign {tree['campaign_id']} was not found in this account.")
-    items = launch_tree.build_search_tree(cid, tree)
+    items = launch_tree.build_tree(campaign_type, cid, tree)
     _exemptions(items, arguments.get("exempt_policy_keys") or [])
     _budget_sanity(client, cid, items, bool(arguments.get("allow_large_change")),
                    str(arguments.get("_account_currency") or ""))

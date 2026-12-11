@@ -20,7 +20,12 @@ import yaml
 #: The answer that marks the "More settings" step as shown.
 MORE_SETTINGS_SEEN = "more_settings_seen"
 #: Which steps file holds each kind.
-FILES = {"search_campaign": "search.yaml", "search_ad_group": "search.yaml"}
+FILES = {
+    "search_campaign": "search.yaml", "search_ad_group": "search.yaml",
+    "pmax_campaign": "pmax.yaml", "pmax_asset_group": "pmax.yaml",
+    "shopping_campaign": "shopping.yaml", "shopping_ad_group": "shopping.yaml",
+    "demand_gen_campaign": "demand_gen.yaml", "demand_gen_ad_group": "demand_gen.yaml", "demand_gen_ad": "demand_gen.yaml",
+}
 
 
 @dataclass(frozen=True)
@@ -158,8 +163,13 @@ _ITEMS = {
         "path1": {"type": "string"},
         "path2": {"type": "string", "description": "Only with path1."}}},
 }
-#: The question kinds of each campaign type: (campaign, ad group).
-KINDS = {"SEARCH": ("search_campaign", "search_ad_group")}
+#: The question kinds of each campaign type: (campaign, then its children: ad group, asset group, ad).
+KINDS: dict[str, tuple[str, ...]] = {
+    "SEARCH": ("search_campaign", "search_ad_group"),
+    "PERFORMANCE_MAX": ("pmax_campaign", "pmax_asset_group"),
+    "SHOPPING": ("shopping_campaign", "shopping_ad_group"),
+    "DEMAND_GEN": ("demand_gen_campaign", "demand_gen_ad_group", "demand_gen_ad"),
+}
 
 
 def _property(q: Question) -> dict[str, Any]:
@@ -198,7 +208,7 @@ def _answers(kind: str) -> dict[str, Any]:
 def tree_schema(campaign_type: str) -> dict[str, Any]:
     """The launch tool's ``tree`` input, described from the steps file: every answer, its type, options, default and
     condition. Completeness is the walkthrough's (``next_questions``), so nothing here is marked required."""
-    campaign_kind, ad_group_kind = KINDS[campaign_type]
+    campaign_kind, ad_group_kind = KINDS[campaign_type][:2]
     return {
         "type": "object",
         "description": "{campaign: {...answers}, ad_groups: [{...answers}]} for a new campaign, or "

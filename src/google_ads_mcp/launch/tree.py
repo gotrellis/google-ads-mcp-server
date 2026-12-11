@@ -12,6 +12,7 @@ their ad group); every setting the walkthrough covers is sent explicitly
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..tools._area import micros
@@ -77,8 +78,11 @@ def _url_options(answers: dict[str, Any], fields: dict[str, Any], write_only: li
         write_only.append("url_custom_parameters")
 
 
-def _bidding(a: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def _bidding(a: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any], list[str]]:
     strategy = a["bidding_strategy"]
+    if strategy not in allowed:
+        raise ValueError(f"Bid strategy {strategy!r} is not offered for this campaign type; choose one of "
+                         f"{', '.join(sorted(allowed))}.")
     if strategy == "MAXIMIZE_CONVERSIONS":
         if a.get("target_cpa") is not None:
             return {"maximize_conversions.target_cpa_micros": micros(a["target_cpa"], "target CPA")}, []
@@ -99,7 +103,7 @@ def _bidding(a: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         }, []
     if strategy == "MANUAL_CPC":
         return {"manual_cpc": {}}, ["manual_cpc"]
-    raise ValueError(f"Bid strategy {strategy!r} is not offered for Search.")
+    raise ValueError(f"Bid strategy {strategy!r} is not offered.")
 
 
 def _require(kind: str, answers: dict[str, Any], what: str) -> dict[str, Any]:
@@ -116,10 +120,18 @@ def _criterion(cid: str, ids: _Ids, parent_key: str, parent: str, fields: dict[s
                       fields={parent: parent_key, **fields}, name=name)
 
 
-def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[ItemChange], str, str]:
+SEARCH_BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE", "TARGET_SPEND",
+                            "TARGET_IMPRESSION_SHARE", "MANUAL_CPC"})
+
+
+def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, channel_type: str,
+                   bidding: frozenset[str], shared_budget_ok: bool) -> tuple[list[ItemChange], str, str]:
+    """The budget, campaign, conversion goals, criteria and assets of any campaign type: ``kind`` names its steps file,
+    ``bidding`` the strategies it offers. A new budget is never shared; ``shared_budget_ok`` says whether the type may
+    use an existing (possibly shared) budget."""
     if answers.get("status") not in (None, "PAUSED"):
         raise ValueError("A new campaign is always created paused; turning it on is its own approval.")
-    a = _require("search_campaign", answers, "The campaign")
+    a = _require(kind, answers, "The campaign")
     name = _text(a["name"], "The campaign name", 255)
     items: list[ItemChange] = []
 
@@ -136,35 +148,38 @@ def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[
         items.append(ItemChange(resource="campaign_budget", key=budget_key, operation="CREATE", fields=budget,
                                 name=f"budget for '{name}'", temp_id=True, write_only=["name"]))
     else:
+        if not shared_budget_ok:
+            raise ValueError(f"{channel_type.replace('_', ' ').title()} campaigns need their own budget; create a new one.")
         budget_key = _rn(cid, "campaignBudgets", str(a["budget_id"]).strip())
 
     campaign_id = ids.next()
     campaign_key = _rn(cid, "campaigns", campaign_id)
-    bidding, write_only = _bidding(a)
+    bid_fields, write_only = _bidding(a, bidding)
+    search = channel_type == "SEARCH"  # network, AI Max and text automation are Search's own settings
     fields: dict[str, Any] = {
         "name": name,
         "status": "PAUSED",
-        "advertising_channel_type": "SEARCH",
+        "advertising_channel_type": channel_type,
         "campaign_budget": budget_key,
-        **bidding,
-        "network_settings.target_google_search": True,
-        "network_settings.target_search_network": bool(a["search_partners"]),
-        "network_settings.target_content_network": bool(a["display_network"]),
+        **bid_fields,
+        **({"network_settings.target_google_search": True,
+            "network_settings.target_search_network": bool(a["search_partners"]),
+            "network_settings.target_content_network": bool(a["display_network"])} if search else {}),
         "geo_target_type_setting.positive_geo_target_type": a["location_target_type"],
         "geo_target_type_setting.negative_geo_target_type": a["location_exclude_type"],
         "contains_eu_political_advertising": a["eu_political_ads"],
-        "ai_max_setting.enable_ai_max": bool(a["ai_max"]),
-        "asset_automation_settings": [
-            {"asset_automation_type": "TEXT_ASSET_AUTOMATION",
-             "asset_automation_status": a.get("text_customization") or "OPTED_OUT"},
-            {"asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
-             "asset_automation_status": a.get("final_url_expansion") or "OPTED_OUT"},
-        ],
+        **({"ai_max_setting.enable_ai_max": bool(a["ai_max"]),
+            "asset_automation_settings": [
+                {"asset_automation_type": "TEXT_ASSET_AUTOMATION",
+                 "asset_automation_status": a.get("text_customization") or "OPTED_OUT"},
+                {"asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
+                 "asset_automation_status": a.get("final_url_expansion") or "OPTED_OUT"},
+            ]} if search else {}),
         "targeting_setting.target_restrictions": [
             {"targeting_dimension": "AUDIENCE", "bid_only": a["audience_mode"] == "OBSERVATION"}
         ],
     }
-    write_only += ["asset_automation_settings", "targeting_setting.target_restrictions"]
+    write_only += (["asset_automation_settings"] if search else []) + ["targeting_setting.target_restrictions"]
     if a["budget_type"] == "TOTAL":
         fields["start_date_time"] = _date(a["total_start_date"], end=False)
         fields["end_date_time"] = _date(a["total_end_date"], end=True)
@@ -417,7 +432,9 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, check_cap: bool = True)
     else:
         if not isinstance(tree.get("campaign"), dict):
             raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
-        items, campaign_key, _name = _campaign_items(cid, ids, tree["campaign"])
+        items, campaign_key, _name = campaign_items(
+            cid, ids, tree["campaign"], kind="search_campaign", channel_type="SEARCH", bidding=SEARCH_BIDDING,
+            shared_budget_ok=True)
         group_status = "PAUSED"
         if not groups:
             raise ValueError("A new Search campaign needs at least one ad group with keywords and an ad.")
@@ -426,6 +443,24 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, check_cap: bool = True)
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items
+
+
+#: The builder of each campaign type: (customer id, tree, check_cap) -> the launch's operations.
+BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree}
+#: The tree key that holds each type's children (ad groups, or Performance Max's asset groups).
+CHILD_KEY = {"SEARCH": "ad_groups", "PERFORMANCE_MAX": "asset_groups", "SHOPPING": "ad_groups", "DEMAND_GEN": "ad_groups"}
+
+
+def build_tree(campaign_type: str, cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    """The operations of a launch of ``campaign_type``, by that type's builder."""
+    if campaign_type not in CHILD_KEY:
+        raise ValueError(f"campaign_type must be one of {', '.join(CHILD_KEY)}.")
+    wrong = sorted(k for k in CHILD_KEY.values() if k != CHILD_KEY[campaign_type] and k in tree)
+    if wrong:
+        raise ValueError(f"A {campaign_type} launch holds {CHILD_KEY[campaign_type]!r}, not {wrong[0]!r}.")
+    if campaign_type not in BUILDERS:
+        raise ValueError(f"Launching {campaign_type} campaigns is not available yet.")
+    return BUILDERS[campaign_type](cid, tree, check_cap=check_cap)
 
 
 def operation_count(items: list[ItemChange]) -> int:

@@ -207,3 +207,32 @@ class CapCountTests(unittest.TestCase):
         big["ad_groups"][0]["keywords"] = [{"text": f"shoe {i}", "match_type": "EXACT"} for i in range(launch_tree.MAX_OPERATIONS)]
         items = launch_tree.build_search_tree(CID, big, check_cap=False)
         self.assertGreater(launch_tree.operation_count(items), launch_tree.MAX_OPERATIONS)
+
+
+class TestBuildTree(unittest.TestCase):
+    def test_search_unchanged(self):
+        self.assertEqual(launch_tree.build_tree("SEARCH", CID, _tree()), launch_tree.build_search_tree(CID, _tree()))
+
+    def test_wrong_child_key_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.build_tree("PERFORMANCE_MAX", CID, {"campaign": {}, "ad_groups": [{}]})
+        self.assertIn("ad_groups", str(caught.exception))
+        self.assertIn("asset_groups", str(caught.exception))
+
+    def test_type_without_builder_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.build_tree("SHOPPING", CID, {"campaign": {}, "ad_groups": [{}]})
+        self.assertIn("not available yet", str(caught.exception))
+
+    def test_bidding_outside_the_types_list_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.campaign_items(CID, launch_tree._Ids(), _campaign(), kind="search_campaign", channel_type="SEARCH",
+                                       bidding=frozenset({"MANUAL_CPC"}), shared_budget_ok=True)
+        self.assertIn("MANUAL_CPC", str(caught.exception))
+
+    def test_existing_budget_refused_when_type_needs_its_own(self):
+        answers = _campaign(budget_source="EXISTING", budget_id="123")
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.campaign_items(CID, launch_tree._Ids(), answers, kind="search_campaign", channel_type="SEARCH",
+                                       bidding=launch_tree.SEARCH_BIDDING, shared_budget_ok=False)
+        self.assertIn("own budget", str(caught.exception))

@@ -86,6 +86,24 @@ def _call(ads, **arguments):
 
 
 class CreateCampaignStructureTests(unittest.TestCase):
+    def test_unknown_type_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            _call(LaunchAds(), campaign_type="VIDEO", tree=_tree())
+        for name in ("SEARCH", "PERFORMANCE_MAX", "SHOPPING", "DEMAND_GEN"):
+            self.assertIn(name, str(caught.exception))
+
+    def test_missing_type_refused(self):
+        ads = LaunchAds()
+        args = {"customer_id": CID, "_account_currency": "USD", "tree": _tree()}
+        with self.assertRaises(ValueError):
+            tool.call(_client(ads), args)
+        self.assertEqual(ads.requests, [])
+
+    def test_type_without_builder_refused_plainly(self):
+        with self.assertRaises(ValueError) as caught:
+            _call(LaunchAds(), campaign_type="PERFORMANCE_MAX", tree={"campaign": {}})
+        self.assertIn("not available yet", str(caught.exception))
+
     def test_incomplete_tree_returns_next_questions_without_calling_google(self):
         ads = LaunchAds()
         out = _call(ads, tree={"campaign": {}})
@@ -231,7 +249,10 @@ class ToolSchemaTests(unittest.TestCase):
     def test_tool_schema_describes_the_tree(self):
         from google_ads_mcp.launch import steps
 
-        self.assertEqual(tool.TOOL.input_schema["properties"]["tree"], steps.tree_schema("SEARCH"))
+        self.assertEqual(tool.TOOL.input_schema["properties"]["tree"]["type"], "object")
+        self.assertNotIn("properties", tool.TOOL.input_schema["properties"]["tree"])
+        self.assertEqual(tool.TOOL.input_schema["properties"]["campaign_type"]["enum"],
+                         ["SEARCH", "PERFORMANCE_MAX", "SHOPPING", "DEMAND_GEN"])
 
 
 def _required_only(**campaign_overrides) -> dict:
