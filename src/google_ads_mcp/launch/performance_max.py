@@ -20,7 +20,7 @@ from ..tools._engine import ItemChange
 from . import listing_groups, steps
 from .assets import Launch
 from .tree import (MAX_OPERATIONS, Refusals, _require, _rn, _text, _urls, campaign_items, operation_count,
-                   refuse_lifecycle)
+                   refuse_lifecycle, require_object)
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"})
 #: answer -> (field type, what one is called, (fewest, most), characters)
@@ -190,6 +190,7 @@ def _asset_group(launch: Launch, campaign_key: str, group: dict[str, Any], index
                  retail: bool | None) -> list[ItemChange]:
     """One asset group, its asset links (one block), audiences, signals and product filters. ``brand_on`` / ``retail``
     are None under an existing campaign (not read): Google's preview then has the last word on them."""
+    require_object(group, "Asset group", index)
     a = _require("pmax_asset_group", group, f"Asset group '{group.get('name', '')}'")
     name = _text(a["name"], "An asset group name", NAME_CHARS)
     where, ref = f"asset group '{name}'", f"asset_groups[{index}]"
@@ -262,7 +263,8 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
                              "more once it exists.")
         refused = Refusals()
         with refused.part("campaign"):
-            head, campaign_key, brand_on, retail = _campaign(launch, tree["campaign"], groups[0])
+            head, campaign_key, brand_on, retail = _campaign(launch, tree["campaign"],
+                                                              groups[0] if isinstance(groups[0], dict) else {})
         refused.check()
     children: list[ItemChange] = []
     refused = Refusals()

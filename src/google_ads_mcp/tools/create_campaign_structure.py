@@ -83,6 +83,8 @@ def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bo
         groups = [{}]
     kinds = steps.KINDS[campaign_type]
     for i, group in enumerate(groups):
+        if group is not None and not isinstance(group, dict):
+            continue  # not an object of answers: its builder refuses it in words, under its place in the tree
         parts.append((f"{child_key}[{i}]", kinds[1], dict(group or {})))
         if len(kinds) > 2:  # Demand Gen: each ad group's ads, a launch level of their own
             ads = list((group or {}).get("ads") or []) or [{}]

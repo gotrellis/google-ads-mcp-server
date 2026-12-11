@@ -19,7 +19,7 @@ from ..tools._engine import ItemChange
 from . import listing_groups
 from .assets import Launch
 from .tree import (DEMOGRAPHICS, MAX_OPERATIONS, Refusals, _criterion, _require, _rn, _text, _urls, campaign_items,
-                   operation_count, refuse_lifecycle)
+                   operation_count, refuse_lifecycle, require_object)
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS", "TARGET_SPEND",
                      "TARGET_CPC"})
@@ -170,8 +170,7 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
     """One ad group, its criteria and product groups, then its ads. ``ad_group_level`` and ``feed`` are None under an
     existing campaign."""
     cid = launch.cid
-    if not isinstance(group, dict):
-        raise ValueError(f"Ad group {index + 1} must be an object holding its answers.")
+    require_object(group, "Ad group", index)
     a = _require("demand_gen_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", NAME_CHARS)
     where, ref = f"ad group '{name}'", f"ad_groups[{index}]"

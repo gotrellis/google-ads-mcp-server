@@ -62,6 +62,12 @@ class Refusals:
             raise LaunchRefusal(self.found)
 
 
+def require_object(group: Any, word: str, index: int) -> None:
+    """Refuses a child of the tree (an ad group, an asset group) that is not an object of answers, in words."""
+    if not isinstance(group, dict):
+        raise ValueError(f"{word} {index + 1} must be an object holding its answers.")
+
+
 class _Ids:
     """Temporary ids in tree order: -1, -2, ..."""
 
@@ -455,6 +461,7 @@ def _ad_fields(ad: dict[str, Any], where: str) -> dict[str, Any]:
 
 def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], status: str,
                     index: int = 0) -> list[ItemChange]:
+    require_object(group, "Ad group", index)
     a = _require("search_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", 255)
     where = f"ad group '{name}'"

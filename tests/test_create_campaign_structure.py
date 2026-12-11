@@ -463,6 +463,23 @@ class PartRefusalTests(unittest.TestCase):
         self.assertEqual(set(out["refusals"][0]), {"index", "item_key", "name", "reason", "policy", "ref", "source"})
         self.assertEqual(out["refusals"][0]["source"], "connector")
 
+    def test_a_group_that_is_not_an_object_is_refused_in_words(self):
+        from tests import test_launch_demand_gen, test_launch_performance_max, test_launch_shopping
+
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "PAUSED"})
+        cases = {
+            "SEARCH": ("ad_groups", _tree()["ad_groups"][0], "Ad group"),
+            "SHOPPING": ("ad_groups", test_launch_shopping._group(), "Ad group"),
+            "DEMAND_GEN": ("ad_groups", test_launch_demand_gen._group(), "Ad group"),
+            "PERFORMANCE_MAX": ("asset_groups", test_launch_performance_max._group(), "Asset group"),
+        }
+        for campaign_type, (key, good, word) in cases.items():
+            with self.subTest(campaign_type):
+                out = _call(ads, campaign_type=campaign_type, tree={"campaign_id": "111", key: [good, "Runners"]})
+                self.assertEqual(self._refs(out), {f"{key}[1]": f"{word} 2 must be an object holding its answers."})
+        self.assertEqual(ads.requests, [])
+
     def test_googles_preview_refusals_carry_no_source(self):
         out = _call(LaunchAds(refuse=_google_refusal(("Too long.", 5, None, None))), tree=_tree())
         self.assertEqual(out["status"], "REFUSED")

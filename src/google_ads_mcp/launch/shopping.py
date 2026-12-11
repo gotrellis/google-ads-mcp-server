@@ -20,7 +20,7 @@ from ..tools._area import micros
 from ..tools._engine import ItemChange
 from . import images, listing_groups
 from .tree import (MAX_OPERATIONS, Refusals, _Ids, _require, _rn, _text, campaign_items, operation_count,
-                   refuse_lifecycle)
+                   refuse_lifecycle, require_object)
 
 BIDDING = frozenset({"MANUAL_CPC", "TARGET_SPEND", "TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"})
 #: Google changes the product-group trees of at most this many Shopping ad groups in one request
@@ -67,6 +67,7 @@ def _campaign(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[ItemCh
 def _ad_group(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], index: int,
               manual_cpc: bool | None) -> list[ItemChange]:
     """One ad group, its product ad and its product groups. ``manual_cpc`` is None under an existing campaign."""
+    require_object(group, "Ad group", index)
     a = _require("shopping_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", NAME_CHARS)
     where, ref = f"ad group '{name}'", f"ad_groups[{index}]"
