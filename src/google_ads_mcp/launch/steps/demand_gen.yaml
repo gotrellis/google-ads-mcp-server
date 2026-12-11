@@ -309,8 +309,8 @@ demand_gen_ad_group:
       - key: audiences
         path: ad_group_criterion.user_list
         covers: [ad_group_criterion.user_interest, ad_group_criterion.custom_audience, ad_group_criterion.ad_group,
-                 ad_group_criterion.status]
-        text: Audience segments to reach - existing ones, each {user_list, user_interest or custom_audience} with its id
+                 ad_group_criterion.status, user_list.name, user_list.lookalike_user_list]
+        text: Audience segments to reach - existing ones, each {user_list, user_interest or custom_audience} with its id (make a new custom segment first with manage_custom_segments), or a new lookalike {lookalike - name, seed_user_list_ids, expansion_level NARROW, BALANCED or BROAD, country_codes}
         kind: list
         options_from: audiences
       - key: demographics

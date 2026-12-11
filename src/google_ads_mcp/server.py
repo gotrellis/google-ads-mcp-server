@@ -45,6 +45,7 @@ from .tools import (
     manage_assets,
     manage_budgets,
     manage_campaigns,
+    manage_custom_segments,
     manage_experiments,
     manage_keywords,
     manage_label_associations,
@@ -97,6 +98,7 @@ TOOL_MODULES = [
     manage_experiments,
     manage_labels,
     manage_label_associations,
+    manage_custom_segments,
     # Launching — a whole campaign tree in one all-or-nothing request
     create_campaign_structure,
 ]

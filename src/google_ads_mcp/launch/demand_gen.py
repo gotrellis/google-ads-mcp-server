@@ -207,11 +207,17 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
         criterion({"language.language_constant": f"languageConstants/{_area.digits(lang, 'A language')}"},
                   f"language {lang}")
     for i, entry in enumerate(a.get("audiences") or []):
-        given = [k for k in SEGMENTS if isinstance(entry, dict) and entry.get(k)]
+        given = [k for k in (*SEGMENTS, "lookalike") if isinstance(entry, dict) and entry.get(k)]
         if len(given) != 1:
-            raise ValueError(f"{where}: audience {i + 1} names one segment: user_list, user_interest or custom_audience, "
-                             "with its id.")
+            raise ValueError(f"{where}: audience {i + 1} names one segment: user_list, user_interest, custom_audience "
+                             "(each with its id) or a new lookalike.")
         segment = given[0]
+        if segment == "lookalike":  # a new user list, made in this request before the criterion that names it
+            created = launch.lookalike(entry["lookalike"], f"{where}: audience {i + 1}")
+            created.ref = f"{ref}.audiences[{i}]"
+            items.append(created)
+            criterion({"user_list.user_list": created.key}, f"audience {created.name}", created.ref)
+            continue
         ident = _area.digits(entry[segment], segment)
         field, resource_segment = SEGMENTS[segment]
         criterion({field: _rn(cid, resource_segment, ident)}, f"audience {segment.replace('_', ' ')} {ident}",

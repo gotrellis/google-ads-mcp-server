@@ -163,6 +163,9 @@ def _signals(launch: Launch, group_key: str, a: dict[str, Any], where: str, ref:
                              f"{SEARCH_THEME_WORDS} words.")
         signal({"search_theme.text": text}, f"search theme '{text}'", f"{ref}.search_themes[{i}]")
     for i, entry in enumerate(a.get("audience_signals") or []):
+        if isinstance(entry, dict) and entry.get("lookalike"):
+            raise ValueError(f"{where}: Google serves lookalike audiences only in Demand Gen, not as a Performance Max "
+                             "audience signal. Use an existing audience list or a custom segment instead.")
         given = [k for k in (*SEGMENTS, "audience") if isinstance(entry, dict) and entry.get(k)]
         if len(given) != 1:
             raise ValueError(f"{where}: audience signal {i + 1} names one segment: user_list, user_interest, "
