@@ -20,7 +20,7 @@ DAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUN
 DEVICES = ("MOBILE", "DESKTOP", "TABLET", "CONNECTED_TV")
 LABELS = {"bid_modifier": "bid adjustment", "negative": "excluded"}
 #: Fields a targeting line names in its title instead of showing one by one.
-_TITLED = ("location.", "ad_schedule.", "user_list.", "language.", "brand_list.")
+_TITLED = ("location.", "ad_schedule.", "user_list.", "custom_audience.", "language.", "brand_list.")
 
 TOOL = Tool(
     name="manage_targeting",
@@ -28,7 +28,8 @@ TOOL = Tool(
         "Campaign (or ad group) targeting. items: [{campaign_id, ad_group_id?, kind, action, ...}]. kind LOCATION "
         "(location_id from find_locations, exclude?), AD_SCHEDULE (day MONDAY..SUNDAY, start_hour, end_hour 0-24), "
         "DEVICE (device MOBILE/DESKTOP/TABLET/CONNECTED_TV; SET_ADJUSTMENT only, 0 excludes the device), AUDIENCE "
-        "(audience_id = a user list id, added in observation), LANGUAGE (language name or code), BRAND_LIST "
+        "(audience_id = a user list id, added in observation; or custom_audience_id = a custom segment id from "
+        "manage_custom_segments, e.g. on a Demand Gen ad group), LANGUAGE (language name or code), BRAND_LIST "
         "(brand_list_id: excludes those brands). action ADD, REMOVE (criterion_id) or SET_ADJUSTMENT (criterion_id, or "
         "device). bid_adjustment is a multiplier 0.1-10 (1.2 = +20%)."
         " A campaign without an EU political ads declaration takes no location change: ask the person whether it has EU political ads, set eu_political_ads (manage_campaigns), then add the location." + _area.PREVIEW_NOTE
@@ -53,6 +54,7 @@ TOOL = Tool(
                         "end_hour": {"type": "integer"},
                         "device": {"type": "string", "enum": list(DEVICES)},
                         "audience_id": {"type": "string"},
+                        "custom_audience_id": {"type": "string"},
                         "language": {"type": "string"},
                         "brand_list_id": {"type": "string"},
                         "bid_adjustment": {"type": "number"},
@@ -98,6 +100,13 @@ def _criterion_fields(client: Any, cid: str, item: dict[str, Any], kind: str) ->
         return {"ad_schedule.day_of_week": day, "ad_schedule.start_hour": start, "ad_schedule.end_hour": end,
                 "ad_schedule.start_minute": "ZERO", "ad_schedule.end_minute": "ZERO"}
     if kind == "AUDIENCE":
+        if item.get("audience_id") and item.get("custom_audience_id"):
+            raise ValueError("An audience is one segment: give audience_id or custom_audience_id (a user list or a custom "
+                             "segment), not both.")
+        if item.get("custom_audience_id"):
+            segment = _area.digits(item["custom_audience_id"], "custom_audience_id")
+            item["_title"] = f"Custom segment {segment}"
+            return {"custom_audience.custom_audience": f"customers/{cid}/customAudiences/{segment}"}
         audience = _area.digits(item.get("audience_id"), "audience_id")
         item["_title"] = f"Audience {audience} (observation)"
         return {"user_list.user_list": f"customers/{cid}/userLists/{audience}"}

@@ -123,8 +123,8 @@ def refuse_lifecycle(a: dict[str, Any]) -> None:
     for key, goal in LIFECYCLE.items():
         if a.get(key, "TARGET_ALL") != "TARGET_ALL":
             raise ValueError("Google only sets this on a campaign that already exists: launch with Google's default (bid "
-                             "equally for new and existing customers), then change it on the campaign. The account "
-                             f"needs its {goal} goal for that.")
+                             "equally for new and existing customers), then change it on the campaign with "
+                             f"manage_customer_goals. The account needs its {goal} goal for that.")
 
 
 def _require(kind: str, answers: dict[str, Any], what: str) -> dict[str, Any]:

@@ -59,38 +59,39 @@ def _texts(a: dict[str, Any], key: str, what: str, chars: int, where: str,
     return [{"text": _text(v, f"{where}: {what} {i}", chars)} for i, v in enumerate(values, 1)]
 
 
+def _card(launch: Launch, card: Any, i: int, final_urls: Any, where: str, ref: str) -> tuple[str, tuple[str, ...]]:
+    """(temporary key, image shapes) of one new carousel card, made as an asset (queued on ``launch.assets``); its
+    image must already be in the account (Google takes no image made in the same request on a card)."""
+    given = tuple(k for k in CARD_IMAGES if isinstance(card, dict) and card.get(k))
+    if not {"landscape_image", "square_image"} & set(given):
+        raise ValueError(f"{where}: card {i} needs a landscape_image or a square_image (or both); a portrait image "
+                         "goes only beside one of them.")
+    fields = {"demand_gen_carousel_card_asset.headline": _text(card.get("headline"), f"{where}: card {i} headline",
+                                                               CARD_CHARS),
+              "final_urls": _urls(card.get("final_urls") or final_urls, f"{where}: card {i}")}
+    for shape in given:
+        entry = card[shape]
+        if not isinstance(entry, dict) or not entry.get("asset_id") or entry.get("image_base64"):
+            raise ValueError(f"{where}: card {i}'s {shape.replace('_', ' ')} must already be in the account: "
+                             "Google can't put an image made in the same launch on a carousel card. Upload it "
+                             "first with manage_assets (it goes into the account's library), then give its "
+                             "{asset_id} here.")
+        fields[f"demand_gen_carousel_card_asset.{CARD_IMAGES[shape]}"] = _rn(
+            launch.cid, "assets", _area.digits(entry["asset_id"], "asset_id"))
+    if card.get("call_to_action_text"):
+        fields["demand_gen_carousel_card_asset.call_to_action_text"] = str(card["call_to_action_text"]).strip()
+    key = _rn(launch.cid, "assets", launch.ids.next())
+    launch.assets.append(ItemChange(resource="asset", key=key, operation="CREATE", fields=fields, temp_id=True,
+                                    entity="Carousel card", name=f"card {i} of {where}", ref=f"{ref}.cards[{i - 1}]"))
+    return key, given
+
+
 def _cards(launch: Launch, a: dict[str, Any], where: str, ref: str) -> list[dict[str, str]]:
-    """Each card is an asset made in the request; its image must already be in the account (Google takes no image
-    made in the same request on a card)."""
     cards = _count(list(a.get("cards") or []), "cards", CARDS, where)
-    shapes, out = set(), []
-    for i, card in enumerate(cards, 1):
-        given = tuple(k for k in CARD_IMAGES if isinstance(card, dict) and card.get(k))
-        if not {"landscape_image", "square_image"} & set(given):
-            raise ValueError(f"{where}: card {i} needs a landscape_image or a square_image (or both); a portrait image "
-                             "goes only beside one of them.")
-        shapes.add(given)
-        fields = {"demand_gen_carousel_card_asset.headline": _text(card.get("headline"), f"{where}: card {i} headline",
-                                                                   CARD_CHARS),
-                  "final_urls": _urls(card.get("final_urls") or a["final_urls"], f"{where}: card {i}")}
-        for shape in given:
-            entry = card[shape]
-            if not isinstance(entry, dict) or not entry.get("asset_id") or entry.get("image_base64"):
-                raise ValueError(f"{where}: card {i}'s {shape.replace('_', ' ')} must already be in the account: "
-                                 "Google can't put an image made in the same launch on a carousel card. Upload it "
-                                 "first with manage_assets (it goes into the account's library), then give its "
-                                 "{asset_id} here.")
-            fields[f"demand_gen_carousel_card_asset.{CARD_IMAGES[shape]}"] = _rn(
-                launch.cid, "assets", _area.digits(entry["asset_id"], "asset_id"))
-        if card.get("call_to_action_text"):
-            fields["demand_gen_carousel_card_asset.call_to_action_text"] = str(card["call_to_action_text"]).strip()
-        key = _rn(launch.cid, "assets", launch.ids.next())
-        launch.assets.append(ItemChange(resource="asset", key=key, operation="CREATE", fields=fields, temp_id=True,
-                                        entity="Carousel card", name=f"card {i} of {where}", ref=f"{ref}.cards[{i - 1}]"))
-        out.append({"asset": key})
-    if len(shapes) > 1:
+    made = [_card(launch, card, i, a["final_urls"], where, ref) for i, card in enumerate(cards, 1)]
+    if len({shapes for _, shapes in made}) > 1:
         raise ValueError(f"{where}: every card must have images of the same shapes.")
-    return out
+    return [{"asset": key} for key, _ in made]
 
 
 def _ad(launch: Launch, group_key: str, ad: dict[str, Any], where: str, ref: str, *, feed: bool | None) -> list[ItemChange]:

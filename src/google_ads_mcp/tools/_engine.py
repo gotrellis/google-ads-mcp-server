@@ -42,7 +42,8 @@ SERVING = {"campaigns": "campaign", "adGroups": "ad_group", "adGroupCriteria": "
 STATE = ["status", "primary_status", "primary_status_reasons"]
 #: Resources Google does not take in GoogleAdsService.mutate: resource -> (service, method). Their request carries
 #: ``operations`` (each the body of the ``<resource>_operation``) and has no partial_failure or response_content_type.
-OWN_SERVICE = {"custom_audience": ("CustomAudienceService", "mutate_custom_audiences")}
+OWN_SERVICE = {"custom_audience": ("CustomAudienceService", "mutate_custom_audiences"),
+               "campaign_goal_config": ("CampaignGoalConfigService", "mutate_campaign_goal_configs")}
 NOT_RUNNING = {"PAUSED", "REMOVED", "ENDED", "PENDING", "NOT_ELIGIBLE", "MISCONFIGURED"}
 
 
@@ -87,6 +88,9 @@ def _plain(value: Any) -> Any:
     text = getattr(value, "text", None)
     if isinstance(text, str):  # an ad text asset (headline, description), with its pin if it has one
         return pinned_text(text, getattr(value, "pinned_field", None))
+    asset = getattr(value, "asset", None)
+    if isinstance(asset, str):  # a reference to an asset (an ad's image, video or carousel card): its resource name
+        return asset
     name = getattr(value, "name", None)
     if isinstance(name, str):
         return name
@@ -110,6 +114,8 @@ def _comparable(value: Any) -> Any:
     """A value as asked (``[{"text": ...}]``) or as read (``["..."]``), in one form for comparing and showing."""
     if isinstance(value, dict) and "text" in value:
         return pinned_text(value["text"], value.get("pinned_field"))
+    if isinstance(value, dict) and set(value) == {"asset"}:
+        return value["asset"]
     if isinstance(value, list):
         return [_comparable(v) for v in value]
     return value
@@ -559,7 +565,7 @@ def _settle_create(base: dict, made: str, probe: ItemChange | None, created_now:
 
 def _settle(item: ItemChange, index: int, failed: dict, results: list, after: dict | None, lost: str, currency: str,
             made: dict[int, str] | None = None, probes: dict[int, ItemChange] | None = None,
-            created_now: dict | None = None) -> dict:
+            created_now: dict | None = None, real: dict[str, str] | None = None) -> dict:
     base = {"item_key": item.key, "name": item.name or item.key, "operation": item.operation,
             **({"ref": item.ref} if item.ref else {})}
     if index in failed:
@@ -576,7 +582,9 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
         return {**base, "outcome": "applied" if gone else "not_applied", **({} if gone else {"reason": "Still there in Google Ads."})}
     if now is None:
         return {**base, "outcome": "unknown", "reason": "The item could not be found after the change."}
-    kept = {p: v for p, v in item.fields.items() if not _same(v, now.get(p), item.tolerance.get(p, 0.0))}
+    # An asset made in the same request is named by its temporary id in the update and by its real one in Google.
+    kept = {p: v for p, v in item.fields.items()
+            if not _same(_swap(_comparable(v), real or {}), now.get(p), item.tolerance.get(p, 0.0))}
     nows = "; ".join(_readable(p, now.get(p), currency) for p in item.fields)
     if not kept:
         return {**base, "outcome": "applied", "now": nows}
@@ -703,7 +711,8 @@ def run(
         created_now = read_current(client, customer_id, list(probes.values())) if probes else {}
     except Exception:
         created_now = None
-    settled = [_settle(item, i, failed, results, after, lost, currency, made, probes, created_now)
+    real = {items[i].key: name for i, name in made.items() if items[i].temp_id}
+    settled = [_settle(item, i, failed, results, after, lost, currency, made, probes, created_now, real)
                for i, item in enumerate(items)]
     outcomes = {s["outcome"] for s in settled}
     status = (

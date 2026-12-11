@@ -58,7 +58,7 @@ class AdGroupTests(unittest.TestCase):
         out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "status": "PAUSED", "cpc_bid": 1.5}])
         self.assertEqual(sorted(_op(ads, "ad_group_operation")["update_mask"]["paths"]), ["cpc_bid_micros", "status"])
         self.assertIn(("default max CPC", "1.20 USD", "1.50 USD"),
-                      [(l["field_readable"], l["original_value_readable"], l["value_readable"]) for l in out["change_items"]])
+                      [(line["field_readable"], line["original_value_readable"], line["value_readable"]) for line in out["change_items"]])
 
 
 class AdTests(unittest.TestCase):
@@ -120,6 +120,174 @@ class KeywordTests(unittest.TestCase):
         out = _call(manage_keywords, ads, operation="REMOVE", items=[{"ad_group_id": "7", "criterion_id": "555"}])
         self.assertEqual(_op(ads, "ad_group_criterion_operation"), {"remove": KW})
         self.assertIn("can't be undone", out["change_items"][0]["warnings"][0])
+
+
+IMG = f"customers/{CID}/ads/98"
+VID = f"customers/{CID}/ads/97"
+CAR = f"customers/{CID}/ads/96"
+PROD = f"customers/{CID}/ads/95"
+
+
+def _asset(n):
+    return f"customers/{CID}/assets/{n}"
+
+
+def _dg_state():
+    return {
+        **_state(),
+        AD: ("ad", {**_state()[AD][1], "type_": "RESPONSIVE_SEARCH_AD"}),
+        IMG: ("ad", {"type_": "DEMAND_GEN_MULTI_ASSET_AD", "final_urls": ["https://a.com"],
+                     "demand_gen_multi_asset_ad.marketing_images": [{"asset": _asset(1)}],
+                     "demand_gen_multi_asset_ad.square_marketing_images": [],
+                     "demand_gen_multi_asset_ad.headlines": [{"text": "Old"}]}),
+        VID: ("ad", {"type_": "DEMAND_GEN_VIDEO_RESPONSIVE_AD", "final_urls": ["https://a.com"],
+                     "demand_gen_video_responsive_ad.descriptions": [{"text": "Old"}]}),
+        CAR: ("ad", {"type_": "DEMAND_GEN_CAROUSEL_AD", "final_urls": ["https://a.com"]}),
+        PROD: ("ad", {"type_": "DEMAND_GEN_PRODUCT_AD"}),
+    }
+
+
+def _ops(ads):
+    return [next(iter(op.items())) for op in ads.requests[0]["mutate_operations"]]
+
+
+class DemandGenAdTests(unittest.TestCase):
+    def test_image_ad_headlines_update_in_place(self):
+        ads = KeywordFake(_dg_state())
+        out = _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "98", "headlines": ["New one", "New two"]}])
+        op = _op(ads, "ad_operation")
+        self.assertEqual(op["update_mask"], {"paths": ["demand_gen_multi_asset_ad.headlines"]})
+        self.assertEqual(op["update"]["demand_gen_multi_asset_ad"]["headlines"], [{"text": "New one"}, {"text": "New two"}])
+        line = out["change_items"][0]
+        self.assertEqual((line["field_readable"], line["original_value_readable"], line["value_readable"]),
+                         ("headlines", "Old", "New one | New two"))
+
+    def test_image_ad_limits(self):
+        with self.assertRaisesRegex(ValueError, "give 1 to 5 headlines"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98", "headlines": list("abcdef")}])
+        with self.assertRaisesRegex(ValueError, "40"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98", "headlines": ["x" * 41]}])
+        with self.assertRaisesRegex(ValueError, "landscape or square image"):  # the only landscape image, no square one
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98", "landscape_images": []}])
+
+    def test_a_field_the_kind_does_not_have_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "image ad.*long_headlines"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98", "long_headlines": ["x"]}])
+        with self.assertRaisesRegex(ValueError, "video ad.*call_to_action"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "97", "call_to_action": "Shop"}])
+        with self.assertRaisesRegex(ValueError, "responsive search ad.*videos"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "videos": ["abcdefghijk"]}])
+
+    def test_images_are_assets_already_in_the_account(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "98", "square_images": [{"asset_id": "5"}],
+                                       "logos": [{"asset_id": "6"}]}])
+        update = _op(ads, "ad_operation")["update"]["demand_gen_multi_asset_ad"]
+        self.assertEqual(update["square_marketing_images"], [{"asset": _asset(5)}])
+        self.assertEqual(update["logo_images"], [{"asset": _asset(6)}])
+        with self.assertRaisesRegex(ValueError, "manage_assets"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98",
+                                                                 "square_images": [{"image_base64": "aGk=", "filename": "a.png"}]}])
+
+    def test_video_ad_texts_can_be_cleared_and_videos_come_from_youtube(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "97", "descriptions": [],
+                                       "videos": ["https://youtu.be/abcdefghijk", {"asset_id": "8"}]}])
+        (k1, video), (k2, ad) = _ops(ads)
+        self.assertEqual((k1, k2), ("asset_operation", "ad_operation"))
+        self.assertEqual(video["create"]["youtube_video_asset"], {"youtube_video_id": "abcdefghijk"})
+        info = ad["update"]["demand_gen_video_responsive_ad"]
+        self.assertEqual(info["descriptions"], [])
+        self.assertEqual(info["videos"], [{"asset": video["create"]["resource_name"]}, {"asset": _asset(8)}])
+
+    def test_video_ad_limits(self):
+        with self.assertRaisesRegex(ValueError, "give 1 to 5 videos"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "97", "videos": []}])
+        with self.assertRaisesRegex(ValueError, "give 1 to 5 logos"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "97", "logos": []}])
+
+    def test_carousel_cards_keep_existing_ones_and_make_new_ones(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "96", "headline": "Spring", "logos": [{"asset_id": "4"}],
+                                       "cards": [{"asset_id": "30"},
+                                                 {"headline": "Boots", "square_image": {"asset_id": "31"}}]}])
+        (k1, card), (k2, ad) = _ops(ads)
+        self.assertEqual((k1, k2), ("asset_operation", "ad_operation"))
+        self.assertEqual(card["create"]["final_urls"], ["https://a.com"])  # the ad's own landing page
+        info = ad["update"]["demand_gen_carousel_ad"]
+        self.assertEqual(info["carousel_cards"], [{"asset": _asset(30)}, {"asset": card["create"]["resource_name"]}])
+        self.assertEqual(info["headline"], {"text": "Spring"})
+        self.assertEqual(info["logo_image"], {"asset": _asset(4)})
+
+    def test_carousel_limits(self):
+        with self.assertRaisesRegex(ValueError, "give 2 to 10 cards"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "96", "cards": [{"asset_id": "30"}]}])
+        with self.assertRaisesRegex(ValueError, "give 1 to 1 logos"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "96",
+                                                                 "logos": [{"asset_id": "4"}, {"asset_id": "5"}]}])
+
+    def test_product_ad_business_name_is_a_text_asset(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "95", "business_name": "Acme", "description": "Fast"}])
+        info = _op(ads, "ad_operation")["update"]["demand_gen_product_ad"]
+        self.assertEqual(info, {"business_name": {"text": "Acme"}, "description": {"text": "Fast"}})
+
+    def test_responsive_search_ads_unchanged(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "headlines": ["A", "B", "C"], "path1": "shoes"}])
+        self.assertEqual(sorted(_op(ads, "ad_operation")["update_mask"]["paths"]),
+                         ["responsive_search_ad.headlines", "responsive_search_ad.path1"])
+
+
+CHANNELS = "demand_gen_ad_group_settings.channel_controls"
+SEVEN = ("youtube_in_stream", "youtube_in_feed", "youtube_shorts", "discover", "gmail", "display", "maps")
+
+
+def _channel_state(config, strategy=None, on=()):
+    values = {"name": "Runners", f"{CHANNELS}.channel_config": config,
+              **{f"{CHANNELS}.selected_channels.{c}": c in on for c in SEVEN}}
+    if strategy:
+        values[f"{CHANNELS}.channel_strategy"] = strategy
+    return {AG: ("ad_group", values)}
+
+
+class ChannelTests(unittest.TestCase):
+    def test_naming_one_channel_sends_all_seven_keeping_the_others(self):
+        ads = KeywordFake(_channel_state("SELECTED_CHANNELS", on=("youtube_shorts", "gmail", "display")))
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "selected_channels": {"display": False}}])
+        op = _op(ads, "ad_group_operation")
+        self.assertEqual(sorted(op["update_mask"]["paths"]), sorted(f"{CHANNELS}.selected_channels.{c}" for c in SEVEN))
+        sent = op["update"]["demand_gen_ad_group_settings"]["channel_controls"]["selected_channels"]
+        self.assertEqual({c for c, v in sent.items() if v}, {"youtube_shorts", "gmail"})
+        self.assertEqual(len(out["change_items"]), 7)
+
+    def test_from_all_channels_the_unnamed_ones_stay_on(self):
+        ads = KeywordFake(_channel_state("CHANNEL_STRATEGY", "ALL_CHANNELS"))
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "selected_channels": {"display": False}}])
+        sent = _op(ads, "ad_group_operation")["update"]["demand_gen_ad_group_settings"]["channel_controls"]["selected_channels"]
+        self.assertEqual({c for c, v in sent.items() if not v}, {"display"})
+
+    def test_from_owned_and_operated_every_channel_must_be_named(self):
+        with self.assertRaisesRegex(ValueError, "name all seven"):
+            _call(manage_ad_groups, KeywordFake(_channel_state("CHANNEL_STRATEGY", "ALL_OWNED_AND_OPERATED_CHANNELS")),
+                  items=[{"ad_group_id": "7", "selected_channels": {"display": True}}])
+
+    def test_a_strategy(self):
+        ads = KeywordFake(_channel_state("SELECTED_CHANNELS", on=("gmail",)))
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "channels": "ALL_CHANNELS"}])
+        op = _op(ads, "ad_group_operation")
+        self.assertEqual(op["update_mask"], {"paths": [f"{CHANNELS}.channel_strategy"]})
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(ValueError, "at least one channel"):
+            _call(manage_ad_groups, KeywordFake(_channel_state("SELECTED_CHANNELS", on=("gmail",))),
+                  items=[{"ad_group_id": "7", "selected_channels": {"gmail": False}}])
+        with self.assertRaisesRegex(ValueError, "unknown channel"):
+            _call(manage_ad_groups, KeywordFake(_channel_state("SELECTED_CHANNELS", on=("gmail",))),
+                  items=[{"ad_group_id": "7", "selected_channels": {"tiktok": True}}])
+        with self.assertRaisesRegex(ValueError, "ALL_CHANNELS"):
+            _call(manage_ad_groups, KeywordFake(_channel_state("SELECTED_CHANNELS", on=("gmail",))),
+                  items=[{"ad_group_id": "7", "channels": "SOME"}])
 
 
 if __name__ == "__main__":

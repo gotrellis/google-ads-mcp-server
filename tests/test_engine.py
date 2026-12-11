@@ -282,7 +282,7 @@ class DisplayTests(unittest.TestCase):
     def test_references_to_other_items_are_not_shown_as_lines(self):
         item = ItemChange(resource="ad_group_criterion", key="k", operation="CREATE",
                           fields={"ad_group": "customers/1/adGroups/7", "keyword.text": "rugs"}, name="rugs")
-        self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
+        self.assertEqual([line["field_readable"] for line in _engine._change_items([item], {}, "USD")], ["keyword text"])
 
     def test_the_jump_message_uses_the_items_label(self):
         ads = FakeAds({BUDGET: ("campaign_budget", {"name": "B", "amount_micros": 10_000})})
@@ -298,7 +298,7 @@ class DisplayTests(unittest.TestCase):
     def test_a_field_labelled_empty_is_not_shown(self):
         item = ItemChange(resource="campaign_criterion", key="k", operation="CREATE",
                           fields={"negative": True, "keyword.text": "x"}, labels={"negative": ""})
-        self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
+        self.assertEqual([line["field_readable"] for line in _engine._change_items([item], {}, "USD")], ["keyword text"])
 
     def test_no_bid_adjustment_reads_as_none_not_zero(self):
         item = ItemChange(resource="campaign_criterion", key="k", operation="UPDATE", fields={"bid_modifier": 0.8})
@@ -670,3 +670,52 @@ class GaqlNameTests(unittest.TestCase):
         self.assertNotIn("type_", ads.queries[0])
         self.assertIn("ad_group.type", ads.queries[0])
         self.assertIn("ad_group.device.type", ads.queries[0])
+
+
+class AssetReferenceTests(unittest.TestCase):
+    """An update can name assets (an ad's images or videos), some of them made in the same request."""
+
+    def test_an_asset_reference_reads_as_its_resource_name(self):
+        read = [SimpleNamespace(asset=f"customers/{CID}/assets/5"), SimpleNamespace(asset=f"customers/{CID}/assets/6")]
+        self.assertEqual(_engine._plain(read), [f"customers/{CID}/assets/5", f"customers/{CID}/assets/6"])
+        self.assertTrue(_engine._same([{"asset": f"customers/{CID}/assets/5"}, {"asset": f"customers/{CID}/assets/6"}],
+                                      _engine._plain(read)))
+
+    def test_an_update_naming_an_asset_made_in_the_same_request_is_applied(self):
+        ad = f"customers/{CID}/ads/99"
+        temp = f"customers/{CID}/assets/-1"
+
+        class Google(FakeAds):
+            def mutate(self, request):
+                if request.get("validate_only"):
+                    return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+                responses = []
+                for op in request["mutate_operations"]:
+                    (_kind, body), = op.items()
+                    if "create" in body:
+                        responses.append(SimpleNamespace(resource_name=f"customers/{CID}/assets/700"))
+                        self.state[f"customers/{CID}/assets/700"] = ("asset", {"youtube_video_asset.youtube_video_id": "abcdefghijk"})
+                    else:  # Google stores the real name of the asset made just before
+                        videos = [{"asset": v["asset"].replace(temp, f"customers/{CID}/assets/700")}
+                                  for v in body["update"]["demand_gen_video_responsive_ad"]["videos"]]
+                        self.state[ad][1]["demand_gen_video_responsive_ad.videos"] = videos
+                        responses.append(SimpleNamespace(resource_name=ad))
+                return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+        def items():
+            return [ItemChange(resource="asset", key=temp, operation="CREATE", temp_id=True,
+                               fields={"youtube_video_asset.youtube_video_id": "abcdefghijk"}),
+                    ItemChange(resource="ad", key=ad, operation="UPDATE",
+                               fields={"demand_gen_video_responsive_ad.videos": [{"asset": temp}]})]
+
+        ads = Google({ad: ("ad", {"demand_gen_video_responsive_ad.videos": [{"asset": f"customers/{CID}/assets/5"}]})})
+        preview = _engine.run(_client(ads), CID, items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        out = _engine.run(_client(ads), CID, items(), validate_only=False, checksum=preview["checksum"], currency="USD",
+                          atomic=True)
+        self.assertEqual([r["outcome"] for r in out["results"]], ["applied", "applied"])
+
+
+class GoalConfigServiceTests(unittest.TestCase):
+    def test_campaign_goal_configs_go_through_their_own_service(self):
+        self.assertEqual(_engine.OWN_SERVICE["campaign_goal_config"],
+                         ("CampaignGoalConfigService", "mutate_campaign_goal_configs"))

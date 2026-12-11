@@ -50,12 +50,12 @@ class TargetingTests(unittest.TestCase):
         ads = FakeAds({})
         out = _call(ads, items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY", "start_hour": 9,
                                  "end_hour": 17, "bid_adjustment": 1.2}])
-        self.assertEqual([(l["primary_key_readable"], l["field_readable"], l["value_readable"]) for l in out["change_items"]],
+        self.assertEqual([(line["primary_key_readable"], line["field_readable"], line["value_readable"]) for line in out["change_items"]],
                          [("Monday 09:00-17:00", "bid adjustment", "1.2")])
         _planning._LANGUAGES.clear()
         _planning._LANGUAGES["fr"] = ("languageConstants/1002", "French")
         out = _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "LANGUAGE", "action": "ADD", "language": "fr"}])
-        self.assertEqual([(l["primary_key_readable"], l["value_readable"]) for l in out["change_items"]], [("French", "added")])
+        self.assertEqual([(line["primary_key_readable"], line["value_readable"]) for line in out["change_items"]], [("French", "added")])
 
     def test_bad_hours_refused(self):
         with self.assertRaisesRegex(ValueError, "end_hour"):
@@ -92,6 +92,31 @@ class TargetingTests(unittest.TestCase):
         ads = FakeAds({key: ("campaign_criterion", {"display_name": "Toronto", "status": "ENABLED"})})
         _call(ads, items=[{"campaign_id": "11", "kind": "LOCATION", "action": "REMOVE", "criterion_id": "777"}])
         self.assertEqual(ads.requests[0]["mutate_operations"][0]["campaign_criterion_operation"], {"remove": key})
+
+
+    def test_custom_segment_on_an_ad_group(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "AUDIENCE", "action": "ADD",
+                                 "custom_audience_id": "321"}])
+        create = ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"]["create"]
+        self.assertEqual(create, {"ad_group": f"customers/{CID}/adGroups/7",
+                                  "custom_audience": {"custom_audience": f"customers/{CID}/customAudiences/321"}})
+        self.assertEqual([(line["primary_key_readable"], line["value_readable"]) for line in out["change_items"]],
+                         [("Custom segment 321", "added")])
+        key = f"customers/{CID}/adGroupCriteria/7~888"
+        ads = FakeAds({key: ("ad_group_criterion", {"display_name": "Trail runners", "status": "ENABLED"})})
+        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "AUDIENCE", "action": "REMOVE", "criterion_id": "888"}])
+        self.assertEqual(ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"], {"remove": key})
+
+    def test_an_audience_is_a_user_list_or_a_custom_segment_not_both(self):
+        with self.assertRaisesRegex(ValueError, "audience_id or custom_audience_id"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "AUDIENCE", "action": "ADD",
+                                       "audience_id": "1", "custom_audience_id": "2"}])
+
+    def test_a_user_list_audience_unchanged(self):
+        ads = FakeAds({})
+        _call(ads, items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "ADD", "audience_id": "44"}])
+        self.assertEqual(_create(ads), {"campaign": CAMP, "user_list": {"user_list": f"customers/{CID}/userLists/44"}})
 
 
 if __name__ == "__main__":
