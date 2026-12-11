@@ -174,6 +174,14 @@ class AdGroupTests(unittest.TestCase):
         self.assertEqual(len(picked), 7)
         self.assertEqual({k for k, v in picked.items() if v}, {"youtube_shorts", "discover"})
 
+    def test_selected_channels_as_one_string_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "selected_channels is a list"):
+            _build(_tree(None, _group(channels="SELECTED", selected_channels="YOUTUBE_SHORTS")))
+
+    def test_a_demographic_without_its_type_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "each demographic to exclude is"):
+            _build(_tree(None, _group(demographics=[{"value": "AGE_RANGE_18_24"}])))
+
     def test_channels_are_never_chosen_for_the_person(self):
         question = steps.question("demand_gen_ad_group", "channels")
         self.assertIsNone(question.default)

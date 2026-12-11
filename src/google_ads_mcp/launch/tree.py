@@ -31,6 +31,14 @@ SNIPPET_VALUES = (3, 10)
 DEMOGRAPHICS = {"AGE_RANGE": "age_range", "GENDER": "gender", "INCOME_RANGE": "income_range", "PARENTAL_STATUS": "parental_status"}
 
 
+def demographic(demo: Any, where: str) -> tuple[str, str]:
+    """An excluded demographic's criterion field and value, refused in words when it isn't {type, value}."""
+    if not isinstance(demo, dict) or demo.get("type") not in DEMOGRAPHICS or not demo.get("value"):
+        raise ValueError(f"{where}: each demographic to exclude is {{type, value}}, type one of "
+                         f"{', '.join(DEMOGRAPHICS)}.")
+    return f"{DEMOGRAPHICS[demo['type']]}.type_", str(demo["value"])
+
+
 class LaunchRefusal(ValueError):
     """Parts of a launch tree that break a rule: (ref, reason) for each, ``ref`` being the part's place in the tree
     (``campaign``, ``asset_groups[1]``, ``ad_groups[0].ads[2]``, ``ad_groups[0].product_groups``)."""
@@ -506,8 +514,8 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
     for audience in a.get("audiences") or []:
         criterion(_audience_fields(cid, audience), f"audience {audience.get('user_list') or audience.get('user_interest')}")
     for demo in a.get("demographics") or []:
-        kind, value = demo["type"], demo["value"]
-        criterion({f"{DEMOGRAPHICS[kind]}.type_": value, "negative": True}, f"excluded {value.lower()}")
+        field, value = demographic(demo, where)
+        criterion({field: value, "negative": True}, f"excluded {value.lower()}")
     for list_id in a.get("brand_inclusions") or []:
         criterion({"brand_list.shared_set": _rn(cid, "sharedSets", list_id)}, f"brand list {list_id}")
     for url in a.get("url_inclusions") or []:

@@ -15,7 +15,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
-from ..launch import listing_groups, shopping, steps
+from ..launch import listing_groups, performance_max, shopping, steps
 from ..launch import tree as launch_tree
 from . import _area, _engine
 from ._errors import google_ads_error_message
@@ -143,26 +143,47 @@ def _budget_sanity(client: Any, cid: str, items: list[_engine.ItemChange], allow
 #: Where each type's product tree sits on a child of the launch tree.
 _PRODUCT_TREE_KEY = {"SHOPPING": "product_groups", "DEMAND_GEN": "product_groups", "PERFORMANCE_MAX": "listing_filters"}
 NO_MATCH = "matches no product in the feed (check its spelling and capitals)"
+EMPTY_FEED = "the feed has no products under this label, so nothing will serve"
+
+
+def _feed_is_empty(client: Any, cid: str, merchant_id: str, feed_label: str | None, cache: dict) -> bool:
+    """Whether the feed (under its label) has no product at all: one read per launch, kept in ``cache``."""
+    key = ("any product", cid, merchant_id, feed_label)
+    if key not in cache:
+        where = [f"shopping_product.merchant_center_id = {int(_area.digits(merchant_id, 'The Merchant Center account'))}"]
+        if feed_label:
+            where.append(f"shopping_product.feed_label = {listing_groups._literal(feed_label)}")
+        query = f"SELECT shopping_product.item_id FROM shopping_product WHERE {' AND '.join(where)} LIMIT 1"
+        service = client.get_service("GoogleAdsService")
+        cache[key] = not list(service.search(customer_id=cid, query=query))
+    return cache[key]
 
 
 def _no_match_warnings(client: Any, cid: str, campaign_type: str, tree: dict[str, Any],
                        items: list[_engine.ItemChange]) -> None:
-    """Preview only: a product group or filter whose value no product in the named feed has is warned on its own item
-    (never a refusal). A feed that cannot be read leaves one warning on the tree. Adding to an existing campaign names
-    no feed here, so nothing is checked."""
+    """Preview only: a product group or filter whose value no product in the named feed has is warned on its own item,
+    and a tree that is absent or All products on a feed with no product is warned on its root (never a refusal). A feed
+    that cannot be read leaves one warning on the tree. Adding to an existing campaign names no feed here, so nothing
+    is checked."""
     campaign = tree.get("campaign") or {}
     if not campaign.get("merchant_id") or (campaign_type == "DEMAND_GEN" and not campaign.get("product_feed")):
         return
     cache: dict = {}
+    merchant_id, feed_label = str(campaign["merchant_id"]), campaign.get("feed_label")
     child_key, tree_key = launch_tree.CHILD_KEY[campaign_type], _PRODUCT_TREE_KEY[campaign_type]
     for index, group in enumerate(tree.get(child_key) or []):
         product_tree = (group or {}).get(tree_key)
+        # ponytail: a feed-using group always gets a root item (All products); a group without one doesn't use the feed
         mine = [i for i in items if i.ref == f"{child_key}[{index}].{tree_key}"]
-        if not product_tree or not mine:
+        if not mine:
             continue
         try:
-            missing = listing_groups.unmatched_values(client, cid, product_tree, merchant_id=str(campaign["merchant_id"]),
-                                                      feed_label=campaign.get("feed_label"), cache=cache)
+            if not any(n.value is not None for n in listing_groups._flatten(product_tree)):  # absent or All products
+                if _feed_is_empty(client, cid, merchant_id, feed_label, cache):
+                    mine[0].warnings.append(EMPTY_FEED if feed_label else EMPTY_FEED.replace(" under this label", ""))
+                continue
+            missing = listing_groups.unmatched_values(client, cid, product_tree, merchant_id=merchant_id,
+                                                      feed_label=feed_label, cache=cache)
         except Exception as exc:
             mine[0].warnings.append(f"The feed couldn't be checked for products that match these groups: {_error_text(exc)}")
             continue
@@ -232,6 +253,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         raise ValueError("Give tree: the launch's answers.")
     if campaign_type == "SHOPPING":  # before any question: answers for refused ad groups would be wasted
         shopping.check_ad_group_count(tree)
+    if campaign_type == "PERFORMANCE_MAX":
+        performance_max.check_asset_group_count(tree)
     needs = _needs(cid, campaign_type, tree, arguments.get("fill_defaults") is True)
     if needs:
         return [TextContent(type="text", text=json.dumps(needs))]

@@ -303,5 +303,12 @@ class UnmatchedTests(unittest.TestCase):
         self.assertEqual(lg.unmatched_values(FakeClient([]), CID, None, merchant_id="1", feed_label=None, cache={}), {})
 
 
+class ReadTreeTests(unittest.TestCase):
+    def test_performance_max_filters_are_read_from_the_shopping_source_only(self):
+        client = FakeClient([])
+        self.assertIsNone(lg.read_tree(client, CID, f"customers/{CID}/assetGroups/5"))
+        self.assertIn("asset_group_listing_group_filter.listing_source = 'SHOPPING'", client.queries[0])
+
+
 if __name__ == "__main__":
     unittest.main()

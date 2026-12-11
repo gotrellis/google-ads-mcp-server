@@ -156,6 +156,19 @@ class CreateCampaignStructureTests(unittest.TestCase):
         self.assertIn("at most 2 ad groups in one request (3 given)", str(caught.exception))
         self.assertEqual(ads.requests, [])
 
+    def test_performance_max_asset_group_cap_comes_before_any_question(self):
+        ads = LaunchAds()
+        with self.assertRaises(ValueError) as caught:
+            _call(ads, campaign_type="PERFORMANCE_MAX", tree={"campaign": {}, "asset_groups": [{}, {}]})
+        self.assertIn("A new Performance Max campaign takes exactly one asset group (2 given)", str(caught.exception))
+        self.assertEqual(ads.requests, [])
+
+    def test_preview_change_lines_carry_their_part_of_the_tree(self):
+        out = _call(LaunchAds(), tree=_tree())
+        refs = {line.get("ref") for line in out["change_items"]}
+        self.assertIn("campaign", refs)
+        self.assertIn("ad_groups[0]", refs)
+
     def test_incomplete_tree_returns_next_questions_without_calling_google(self):
         ads = LaunchAds()
         out = _call(ads, tree={"campaign": {}})
@@ -326,6 +339,76 @@ class NoMatchWarningTests(unittest.TestCase):
         out = _call(ads, campaign_type="DEMAND_GEN", tree=dg_tree(_campaign(product_feed=False), _group()))
         self.assertEqual(self._flagged(out), {})
         self.assertFalse([q for q in ads.queries if "shopping_product" in q])
+
+
+class EmptyFeedWarningTests(unittest.TestCase):
+    """A tree that is absent or All products is checked once per launch for any product in the feed (and label)."""
+
+    EMPTY = "the feed has no products under this label, so nothing will serve"
+
+    def _warned(self, out, text=None):
+        return [i for i in out["change_items"] if (text or self.EMPTY) in " ".join(i["warnings"])]
+
+    def _shopping(self, ads, *groups):
+        from tests.test_launch_shopping import _campaign, _group, _tree as shopping_tree
+
+        return _call(ads, campaign_type="SHOPPING",
+                     tree=shopping_tree(_campaign(feed_label="US"), *(groups or [_group(product_groups=None)])))
+
+    def test_shopping_all_products_on_an_empty_feed_is_warned_on_the_tree_root(self):
+        ads = FeedAds(feed={})
+        out = self._shopping(ads)
+        self.assertEqual(out["status"], "PROPOSED")
+        warned = self._warned(out)
+        self.assertEqual({i["primary_key_readable"] for i in warned}, {"product group all products"})
+        query = next(q for q in ads.queries if "shopping_product" in q)
+        self.assertIn("SELECT shopping_product.item_id FROM shopping_product", query)
+        self.assertIn("shopping_product.merchant_center_id = 123456", query)
+        self.assertIn("shopping_product.feed_label = 'US'", query)
+        self.assertIn("LIMIT 1", query)
+
+    def test_a_feed_with_products_is_not_warned_and_is_read_once_per_launch(self):
+        from tests.test_launch_shopping import _group
+
+        ads = FeedAds(feed={"item_id": ["sku-1"]})
+        out = self._shopping(ads, _group(product_groups=None), _group(name="Two", product_groups=None))
+        self.assertEqual(self._warned(out), [])
+        self.assertEqual(len([q for q in ads.queries if "shopping_product" in q]), 1)
+
+    def test_an_unreadable_feed_is_the_couldnt_be_checked_warning(self):
+        out = self._shopping(FeedAds(fail=True))
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertTrue(self._warned(out, "couldn't be checked"))
+        self.assertEqual(self._warned(out), [])
+
+    def test_performance_max_feed_only_asset_group_on_an_empty_feed(self):
+        from tests.test_launch_performance_max import _campaign
+        from tests.test_launch_tree import _skipping_the_rest
+
+        campaign = _campaign(retail=True, merchant_id="123456", feed_label="US", business_name=None, logos=None)
+        group = _skipping_the_rest("pmax_asset_group", {"name": "Feed", "more_settings_seen": True})
+        out = _call(FeedAds(feed={}), campaign_type="PERFORMANCE_MAX", tree={"campaign": campaign, "asset_groups": [group]})
+        self.assertEqual(out["status"], "PROPOSED")
+        warned = self._warned(out)
+        self.assertEqual(len({i["item_key"] for i in warned}), 1)
+        self.assertTrue(all(i["entity_readable"] != "Asset group" for i in warned))
+
+    def test_demand_gen_product_ad_without_a_tree_on_an_empty_feed(self):
+        from tests.test_launch_demand_gen import _ad, _campaign, _group, _tree as dg_tree
+
+        product = _ad(kind="PRODUCT", headline="Running shoes", description="All sizes in stock.", final_urls=None,
+                      headlines=None, descriptions=None, landscape_images=None)
+        tree = dg_tree(_campaign(product_feed=True, merchant_id="123456", feed_label="US"), _group(product))
+        out = _call(FeedAds(feed={}), campaign_type="DEMAND_GEN", tree=tree)
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len({i["item_key"] for i in self._warned(out)}), 1)
+
+    def test_a_tree_with_values_is_left_to_the_value_check(self):
+        from tests.test_launch_shopping import BRANDS, _group
+
+        ads = FeedAds(feed={"brand": ["Acme"]})
+        self._shopping(ads, _group(product_groups=BRANDS))
+        self.assertFalse([q for q in ads.queries if "shopping_product.item_id" in q])
 
 
 if __name__ == "__main__":

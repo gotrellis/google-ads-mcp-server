@@ -382,6 +382,10 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "warnings": list(item.warnings),
                 }
             )
+    refs = {item.key: item.ref for item in items if item.ref}
+    for line in lines:  # the line's part of a launch tree, so a caller can drop just that part
+        if line["item_key"] in refs:
+            line["ref"] = refs[line["item_key"]]
     return lines
 
 

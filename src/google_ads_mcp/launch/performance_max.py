@@ -244,6 +244,15 @@ def _asset_group(launch: Launch, campaign_key: str, group: dict[str, Any], index
     return items
 
 
+def check_asset_group_count(tree: dict[str, Any], *, empty_ok: bool = True) -> None:
+    """A new campaign takes exactly one asset group (more is refused before any question: their answers would be
+    wasted). ``empty_ok``: none given yet is still to be asked."""
+    count = len(tree.get("asset_groups") or [])
+    if not tree.get("campaign_id") and (count > 1 or (count == 0 and not empty_ok)):
+        raise ValueError(f"A new Performance Max campaign takes exactly one asset group ({count} given); add "
+                         "more once it exists.")
+
+
 def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemChange]:
     """The operations of a Performance Max launch (``tree.BUILDERS["PERFORMANCE_MAX"]``)."""
     launch = Launch(cid)
@@ -258,9 +267,7 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
     else:
         if not isinstance(tree.get("campaign"), dict):
             raise ValueError("Give the campaign's answers, or campaign_id to add asset groups to a campaign that exists.")
-        if len(groups) != 1:
-            raise ValueError(f"A new Performance Max campaign takes exactly one asset group ({len(groups)} given); add "
-                             "more once it exists.")
+        check_asset_group_count(tree, empty_ok=False)
         refused = Refusals()
         with refused.part("campaign"):
             head, campaign_key, brand_on, retail = _campaign(launch, tree["campaign"],

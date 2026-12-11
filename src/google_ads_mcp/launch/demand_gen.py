@@ -18,7 +18,7 @@ from ..tools import _area
 from ..tools._engine import ItemChange
 from . import listing_groups
 from .assets import Launch
-from .tree import (DEMOGRAPHICS, MAX_OPERATIONS, Refusals, _criterion, _require, _rn, _text, _urls, campaign_items,
+from .tree import (MAX_OPERATIONS, Refusals, _criterion, _require, _rn, _text, _urls, campaign_items, demographic,
                    operation_count, refuse_lifecycle, require_object)
 
 BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS", "TARGET_SPEND",
@@ -189,6 +189,8 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
         fields["exclude_demographic_expansion"] = bool(a["exclude_demographic_expansion"])
     controls = "demand_gen_ad_group_settings.channel_controls"
     if a["channels"] == "SELECTED":  # all seven are sent, as Google asks
+        if not isinstance(a["selected_channels"], list | tuple):
+            raise ValueError(f"{where}: selected_channels is a list of channels, e.g. [YOUTUBE_SHORTS, DISCOVER].")
         chosen = {str(c).lower() for c in a["selected_channels"]}
         if chosen - set(CHANNELS):
             raise ValueError(f"{where}: unknown channel {sorted(chosen - set(CHANNELS))[0]!r}; choose from "
@@ -230,8 +232,8 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
         criterion({field: _rn(cid, resource_segment, ident)}, f"audience {segment.replace('_', ' ')} {ident}",
                   f"{ref}.audiences[{i}]")
     for demo in a.get("demographics") or []:
-        criterion({f"{DEMOGRAPHICS[demo['type']]}.type_": demo["value"], "negative": True},
-                  f"excluded {str(demo['value']).lower()}")
+        field, value = demographic(demo, where)
+        criterion({field: value, "negative": True}, f"excluded {value.lower()}")
     has_product_ad = any(isinstance(ad, dict) and ad.get("kind") == "PRODUCT" for ad in ads)
     refused = Refusals()
     with refused.part(f"{ref}.product_groups"):

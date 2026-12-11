@@ -281,7 +281,7 @@ def read_tree(client: Any, cid: str, owner_key: str) -> dict[str, Any] | None:
         fields += ["negative", "cpc_bid_micros", *KEPT]
         where = f"{resource}.ad_group = '{owner_key}' AND {resource}.type = 'LISTING_GROUP' AND {resource}.status != 'REMOVED'"
     else:
-        where = f"{resource}.asset_group = '{owner_key}'"
+        where = f"{resource}.asset_group = '{owner_key}' AND {resource}.listing_source = 'SHOPPING'"
     query = f"SELECT {resource}.resource_name, {', '.join(f'{resource}.{f}' for f in fields)} FROM {resource} WHERE {where}"
     service = client.get_service("GoogleAdsService")
     rows = _planning.with_retry(lambda: list(service.search(customer_id=cid, query=query)))
