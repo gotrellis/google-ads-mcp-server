@@ -53,7 +53,7 @@ class FakeServices:
                 values = {"campaign": body["campaign"], "goal": body["goal"]}
                 for setting in ("campaign_new_customer_acquisition_settings", "campaign_retention_settings"):
                     if setting in body:
-                        values[f"{setting}.target_option"] = body[setting]["target_option"]
+                        values[f"{setting}.target_option"] = body[setting].get("target_option", "TARGET_ALL")
                 self.state[rn] = ("campaign_goal_config", values)
             else:
                 rn = op["update"]["resource_name"]
@@ -90,13 +90,50 @@ class CustomerGoalTests(unittest.TestCase):
         self.assertEqual((applied["status"], applied["results"][0]["outcome"]), ("APPLIED", "applied"))
         self.assertNotIn("partial_failure", fake.requests[-1])
 
-    def test_a_created_link_is_read_back(self):
+    def test_retention_links_without_target_option_which_google_allowlists(self):
         fake = FakeServices()
         preview = _call(fake, items=[{"campaign_id": "11", "retention": "TARGET_ALL"}])
+        self.assertEqual(fake.requests[0]["operations"], [{"create": {
+            "campaign": CAMP, "goal": RET_GOAL, "campaign_retention_settings": {}}}])
+        self.assertEqual([(line["primary_key_readable"], line["value_readable"]) for line in preview["change_items"]],
+                         [('Retention, campaign "Spring PMax"', "added")])
         applied = _call(fake, items=[{"campaign_id": "11", "retention": "TARGET_ALL"}], validate_only=False,
                         checksum=preview["checksum"])
         self.assertEqual(applied["results"][0]["outcome"], "applied")
         self.assertEqual(applied["results"][0]["item_key"], RET_CONFIG)
+
+    def test_retention_already_linked_is_unchanged(self):
+        fake = FakeServices(configs={RET_CONFIG: ("campaign_goal_config", {RET: "TARGET_ALL"})})
+        out = _call(fake, items=[{"campaign_id": "11", "retention": "TARGET_ALL"}])
+        self.assertEqual(out["status"], "NOTHING_TO_DO")
+        self.assertEqual(out["unchanged"], [{"item_key": RET_CONFIG, "campaign_id": "11", "reason": "already linked to the goal"}])
+        self.assertEqual(fake.requests, [])
+
+    def test_returning_customers_only_sets_target_option(self):
+        fake = FakeServices()
+        out = _call(fake, items=[{"campaign_id": "11", "retention": "TARGET_SPECIFIC"}])
+        self.assertEqual(fake.requests[0]["operations"][0]["create"]["campaign_retention_settings"],
+                         {"target_option": "TARGET_SPECIFIC"})
+        self.assertIn("allowlisted", out["change_items"][0]["warnings"][0])
+        fake = FakeServices(configs={RET_CONFIG: ("campaign_goal_config", {RET: "TARGET_SPECIFIC"})})
+        _call(fake, items=[{"campaign_id": "11", "retention": "TARGET_ALL"}])  # back from returning-only
+        self.assertEqual(fake.requests[0]["operations"][0]["update_mask"], {"paths": [RET]})
+
+    def test_customer_acquisition_always_sends_target_option(self):
+        fake = FakeServices()
+        _call(fake, items=[{"campaign_id": "11", "customer_acquisition": "TARGET_ALL"}])
+        self.assertEqual(fake.requests[0]["operations"][0]["create"]["campaign_new_customer_acquisition_settings"],
+                         {"target_option": "TARGET_ALL"})
+
+    def test_a_failed_goal_read_is_refused_in_words(self):
+        fake = FakeServices()
+
+        def broken(customer_id, query):
+            raise RuntimeError("The caller does not have permission.")
+
+        fake.search = broken
+        with self.assertRaisesRegex(ValueError, "Couldn't read the account's customer goals, so nothing was sent: The caller"):
+            _call(fake, items=[{"campaign_id": "11", "customer_acquisition": "TARGET_SPECIFIC"}])
 
     def test_without_the_accounts_goal_it_is_refused_in_words(self):
         with self.assertRaisesRegex(ValueError, "new customer acquisition goal in Google Ads first"):

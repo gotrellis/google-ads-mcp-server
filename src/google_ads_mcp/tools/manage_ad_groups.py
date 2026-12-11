@@ -26,8 +26,8 @@ TOOL = Tool(
         "keywords without their own bid use it). Demand Gen ad groups: channels ALL_CHANNELS (every Google channel) or "
         "ALL_OWNED_AND_OPERATED_CHANNELS (Google's own: no Display Network), or selected_channels {youtube_in_stream, "
         "youtube_in_feed, youtube_shorts, discover, gmail, display, maps: true/false} to choose channels one by one; a "
-        "channel not named keeps its current setting (all on when the ad group serves on all channels), at least one "
-        "stays on. Only the fields given change." + _area.PREVIEW_NOTE
+        "channel not named keeps its current setting (on when the ad group serves on all channels; on except display "
+        "on Google's own), at least one stays on. Only the fields given change." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",
@@ -59,6 +59,12 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
     """The channel fields of an update (a strategy, or all seven selected channels) and the card's warnings."""
     if item.get("channels") is not None and item.get("selected_channels") is not None:
         raise ValueError(f"{where}: give channels (a strategy) or selected_channels, not both.")
+    campaign = str(_area.current(client, cid, "ad_group", key, ["campaign"]).get("campaign") or "")
+    kind = _area.current(client, cid, "campaign", campaign, ["advertising_channel_type"]).get(
+        "advertising_channel_type") if campaign else None
+    if kind and kind != "DEMAND_GEN":  # not found: the engine says so
+        raise ValueError(f"{where} is in a {str(kind).replace('_', ' ').lower()} campaign; channels are only for Demand "
+                         "Gen ad groups.")
     if item.get("channels") is not None:
         strategy = str(item["channels"]).upper()
         if strategy not in STRATEGIES:
@@ -78,17 +84,13 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
     now = _area.current(client, cid, "ad_group", key, [f"{CONTROLS}.channel_config", f"{CONTROLS}.channel_strategy",
                                                        *paths.values()])
     strategy = now.get(f"{CONTROLS}.channel_strategy")
+    strategy = None if strategy in ("UNSPECIFIED", "UNKNOWN", 0) else strategy  # unset: Google's default
     warnings = [] if now.get(f"{CONTROLS}.channel_config") == "SELECTED_CHANNELS" else [
         f"The ad group serves on {strategy or 'ALL_CHANNELS'} now; from here on only the channels set to true."]
     if now.get(f"{CONTROLS}.channel_config") == "SELECTED_CHANNELS":
         kept = {c: bool(now.get(paths[c])) for c in CHANNELS}
-    elif strategy in (None, "ALL_CHANNELS"):  # Google's default is all channels
-        kept = dict.fromkeys(CHANNELS, True)
-    elif set(named) != set(CHANNELS):
-        raise ValueError(f"{where} serves on {strategy}; to choose channels one by one, "
-                         f"name all seven in selected_channels ({', '.join(CHANNELS)}).")
-    else:
-        kept = {}
+    else:  # all channels (Google's default), or Google's own: every channel but the Display Network
+        kept = {c: strategy != "ALL_OWNED_AND_OPERATED_CHANNELS" or c != "display" for c in CHANNELS}
     chosen = {**kept, **named}
     if not any(chosen.values()):
         raise ValueError(f"{where}: at least one channel must stay on.")

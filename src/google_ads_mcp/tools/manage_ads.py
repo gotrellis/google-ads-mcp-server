@@ -161,7 +161,8 @@ def _existing(cid: str, entry: Any, what: str) -> dict[str, str]:
     return {"asset": f"customers/{cid}/assets/{_area.digits(entry['asset_id'], 'asset_id')}"}
 
 
-def _demand_gen_fields(launch: Launch, kind: str, item: dict[str, Any], ad: dict[str, Any], where: str) -> dict[str, Any]:
+def _demand_gen_fields(launch: Launch, kind: str, item: dict[str, Any], ad: dict[str, Any], where: str,
+                       ref: str) -> dict[str, Any]:
     """The update of a Demand Gen ad of ``kind``: only the fields given, within the kind's limits. New YouTube video
     assets and carousel cards are queued on ``launch.assets``."""
     cid, info = launch.cid, demand_gen.INFO[kind]
@@ -200,15 +201,16 @@ def _demand_gen_fields(launch: Launch, kind: str, item: dict[str, Any], ad: dict
     if item.get("videos") is not None:
         videos = demand_gen._count(list(item["videos"]), "videos", demand_gen.VIDEOS, where)
         fields[f"{info}.videos"] = [
-            _existing(cid, v, f"{where}: video {i}") if isinstance(v, dict) else {"asset": launch.video(v, f"videos[{i - 1}]")}
+            _existing(cid, v, f"{where}: video {i}") if isinstance(v, dict) else {"asset": launch.video(v, f"{ref}.videos[{i - 1}]")}
             for i, v in enumerate(videos, 1)]
     if item.get("cards") is not None:
         cards = demand_gen._count(list(item["cards"]), "cards", demand_gen.CARDS, where)
         landing = item.get("final_urls") or ad["final_urls"]
-        fields[f"{info}.carousel_cards"] = [
-            _existing(cid, card, f"{where}: card {i}") if isinstance(card, dict) and set(card) == {"asset_id"}
-            else {"asset": demand_gen._card(launch, card, i, landing, where, "")[0]}
-            for i, card in enumerate(cards, 1)]
+        kept = {i: _existing(cid, card, f"{where}: card {i}") for i, card in enumerate(cards, 1)
+                if isinstance(card, dict) and set(card) == {"asset_id"}}
+        made = {i: demand_gen._card(launch, card, i, landing, where, ref) for i, card in enumerate(cards, 1) if i not in kept}
+        demand_gen.same_shapes(list(made.values()), where)  # the kept cards' shapes are Google's to check
+        fields[f"{info}.carousel_cards"] = [kept[i] if i in kept else {"asset": made[i][0]} for i in range(1, len(cards) + 1)]
     return fields
 
 
@@ -285,7 +287,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             copy = _copy_fields(item, ad.get("pins"))
             labels = LABELS
         else:
-            copy = _demand_gen_fields(launch, kind, item, ad, f"Ad {ad_id}")
+            copy = _demand_gen_fields(launch, kind, item, ad, f"Ad {ad_id}", f"items[{index}]")
             labels = {"final_urls": "landing page",
                       **{f"{demand_gen.INFO[kind]}.{field}": label for field, label in DG_LABELS.items()}}
         if copy:

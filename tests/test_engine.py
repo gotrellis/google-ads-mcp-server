@@ -714,6 +714,19 @@ class AssetReferenceTests(unittest.TestCase):
                           atomic=True)
         self.assertEqual([r["outcome"] for r in out["results"]], ["applied", "applied"])
 
+        # Google stored another asset than the one made in the request: the update is not applied.
+        class Keeps(Google):
+            def mutate(self, request):
+                response = super().mutate(request)
+                self.state[ad][1]["demand_gen_video_responsive_ad.videos"] = [{"asset": f"customers/{CID}/assets/5"}]
+                return response
+
+        ads = Keeps({ad: ("ad", {"demand_gen_video_responsive_ad.videos": [{"asset": f"customers/{CID}/assets/5"}]})})
+        preview = _engine.run(_client(ads), CID, items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        out = _engine.run(_client(ads), CID, items(), validate_only=False, checksum=preview["checksum"], currency="USD",
+                          atomic=True)
+        self.assertEqual([r["outcome"] for r in out["results"]], ["applied", "not_applied"])
+
 
 class GoalConfigServiceTests(unittest.TestCase):
     def test_campaign_goal_configs_go_through_their_own_service(self):

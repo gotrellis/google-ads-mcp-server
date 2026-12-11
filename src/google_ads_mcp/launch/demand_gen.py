@@ -86,11 +86,16 @@ def _card(launch: Launch, card: Any, i: int, final_urls: Any, where: str, ref: s
     return key, given
 
 
+def same_shapes(made: list[tuple[str, tuple[str, ...]]], where: str) -> None:
+    """Refuses new cards (``_card`` answers) whose images are not all of the same shapes."""
+    if len({shapes for _, shapes in made}) > 1:
+        raise ValueError(f"{where}: every card must have images of the same shapes.")
+
+
 def _cards(launch: Launch, a: dict[str, Any], where: str, ref: str) -> list[dict[str, str]]:
     cards = _count(list(a.get("cards") or []), "cards", CARDS, where)
     made = [_card(launch, card, i, a["final_urls"], where, ref) for i, card in enumerate(cards, 1)]
-    if len({shapes for _, shapes in made}) > 1:
-        raise ValueError(f"{where}: every card must have images of the same shapes.")
+    same_shapes(made, where)
     return [{"asset": key} for key, _ in made]
 
 

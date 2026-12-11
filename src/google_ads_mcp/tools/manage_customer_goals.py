@@ -27,9 +27,10 @@ GOALS = {
 MEANS = {
     ("customer_acquisition", "TARGET_ALL"): "Reaches new and existing customers, bidding higher for new ones.",
     ("customer_acquisition", "TARGET_SPECIFIC"): "Bids for new customers only; existing customers are not bid for.",
-    ("retention", "TARGET_ALL"): "Keeps reaching everyone and also optimises for the account's customer retention goal.",
-    ("retention", "TARGET_SPECIFIC"): "Bids only for the customers the retention goal targets (Google allows this only "
-                                      "for allowlisted accounts).",
+    ("retention", "TARGET_ALL"): "Links the campaign to the account's customer retention goal; it keeps reaching "
+                                 "everyone.",
+    ("retention", "TARGET_SPECIFIC"): "Bids for returning customers only (Google allows this only for allowlisted "
+                                      "accounts).",
 }
 
 TOOL = Tool(
@@ -38,10 +39,11 @@ TOOL = Tool(
         "Set customer acquisition or retention on a campaign that exists (Performance Max, Shopping, Demand Gen, "
         "Search). items: [{campaign_id, customer_acquisition?, retention?}], each TARGET_ALL or TARGET_SPECIFIC. "
         "customer_acquisition TARGET_ALL: reach new and existing customers, bidding higher for new ones; TARGET_SPECIFIC: "
-        "bid for new customers only. retention TARGET_ALL: keep reaching everyone and also optimise for the customer "
-        "retention goal; TARGET_SPECIFIC: only the customers that goal targets (allowlisted accounts). The account needs "
-        "its new customer acquisition (or customer retention) goal, set up once in Google Ads; without it the change is refused. A new campaign is launched "
-        "without these, then changed here." + _area.PREVIEW_NOTE
+        "bid for new customers only. retention TARGET_ALL: link the campaign to the customer retention goal, still "
+        "reaching everyone (nothing more to set); TARGET_SPECIFIC: returning customers only, which Google allows only for "
+        "allowlisted accounts. The account needs its new customer acquisition (or customer retention) goal, set up once "
+        "in Google Ads; without it the change is refused. A campaign already linked that way is listed in unchanged. A "
+        "new campaign is launched without these, then changed here." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",
@@ -70,7 +72,10 @@ def _account_goals(client: Any, cid: str) -> dict[str, str]:
     query = ("SELECT goal.resource_name, goal.goal_type FROM goal "
              "WHERE goal.goal_type IN ('NEW_CUSTOMER_ACQUISITION', 'CUSTOMER_RETENTION')")
     service = client.get_service("GoogleAdsService")
-    rows = with_retry(lambda: list(service.search(customer_id=cid, query=query)))
+    try:
+        rows = with_retry(lambda: list(service.search(customer_id=cid, query=query)))
+    except Exception as exc:  # with_retry has put Google's error in words
+        raise ValueError(f"Couldn't read the account's customer goals, so nothing was sent: {exc}") from exc
     return {str(_engine._plain(row.goal.goal_type)): row.goal.resource_name for row in rows}
 
 
@@ -80,6 +85,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     goals: dict[str, str] | None = None
     changes: list[ItemChange] = []
     pending: list[tuple[ItemChange, _area.Parts]] = []
+    unchanged: list[dict[str, str]] = []
     for item in items:
         campaign_id = _area.digits(item.get("campaign_id"), "campaign_id")
         campaign = f"customers/{cid}/campaigns/{campaign_id}"
@@ -97,11 +103,20 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             goal = goals[goal_type]
             key = f"customers/{cid}/campaignGoalConfigs/{campaign_id}~{goal.rsplit('/', 1)[-1]}"
             path = f"{setting}.target_option"
-            exists = bool(_area.current(client, cid, "campaign_goal_config", key, ["goal"]))
-            fields = {path: option} if exists else {"campaign": campaign, "goal": goal, path: option}
-            changes.append(ItemChange(resource="campaign_goal_config", key=key, operation="UPDATE" if exists else "CREATE",
+            now = _area.current(client, cid, "campaign_goal_config", key, [path])
+            # Retention's target_option is Google's to allowlist ("Only customers on the allowlist can set
+            # target_option"; it defaults to TARGET_ALL): the plain link sends the settings without it.
+            plain = answer == "retention" and option == "TARGET_ALL"
+            if now and plain and now.get(path) != "TARGET_SPECIFIC":
+                unchanged.append({"item_key": key, "campaign_id": campaign_id, "reason": "already linked to the goal"})
+                continue
+            if now:
+                fields: dict[str, Any] = {path: option}
+            else:
+                fields = {"campaign": campaign, "goal": goal, **({setting: {}} if plain else {path: option})}
+            changes.append(ItemChange(resource="campaign_goal_config", key=key, operation="UPDATE" if now else "CREATE",
                                       fields=fields, entity=title, warnings=[MEANS[(answer, option)]],
-                                      labels={path: answer.replace("_", " ")}))
+                                      labels={path: answer.replace("_", " "), setting: ""}, write_only=[setting]))
             pending.append((changes[-1], [f"{title}, ", (campaign, "campaign")]))
     _area.name_all(client, cid, pending)
-    return _area.respond(client, arguments, cid, changes)
+    return _area.respond(client, arguments, cid, changes, {"unchanged": unchanged} if unchanged else None)

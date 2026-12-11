@@ -538,9 +538,9 @@ def _swap(value: Any, real: dict[str, str]) -> Any:
     return value
 
 
-def _read_back_probes(items: list[ItemChange], made: dict[int, str]) -> dict[int, ItemChange]:
-    """One read per created item: the fields it asked for (in Google's terms), under its real name."""
-    real = {items[i].key: name for i, name in made.items() if items[i].temp_id}
+def _read_back_probes(items: list[ItemChange], made: dict[int, str], real: dict[str, str]) -> dict[int, ItemChange]:
+    """One read per created item: the fields it asked for (in Google's terms, ``real`` names for temporary ones), under
+    its real name."""
     return {
         i: ItemChange(resource=items[i].resource, key=name, operation="UPDATE", tolerance=items[i].tolerance,
                       fields={p: _swap(v, real) for p, v in items[i].fields.items() if p not in items[i].write_only})
@@ -706,12 +706,12 @@ def run(
     except Exception:
         after = None
     made = _made(items, failed, results)
-    probes = _read_back_probes(items, made)
+    real = {items[i].key: name for i, name in made.items() if items[i].temp_id}  # temporary name -> Google's
+    probes = _read_back_probes(items, made, real)
     try:
         created_now = read_current(client, customer_id, list(probes.values())) if probes else {}
     except Exception:
         created_now = None
-    real = {items[i].key: name for i, name in made.items() if items[i].temp_id}
     settled = [_settle(item, i, failed, results, after, lost, currency, made, probes, created_now, real)
                for i, item in enumerate(items)]
     outcomes = {s["outcome"] for s in settled}

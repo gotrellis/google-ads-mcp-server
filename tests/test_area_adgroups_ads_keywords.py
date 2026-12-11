@@ -232,6 +232,30 @@ class DemandGenAdTests(unittest.TestCase):
         info = _op(ads, "ad_operation")["update"]["demand_gen_product_ad"]
         self.assertEqual(info, {"business_name": {"text": "Acme"}, "description": {"text": "Fast"}})
 
+    def test_new_cards_must_share_image_shapes(self):
+        with self.assertRaisesRegex(ValueError, "same shapes"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "96", "cards": [
+                {"headline": "A", "square_image": {"asset_id": "31"}},
+                {"headline": "B", "landscape_image": {"asset_id": "32"}}]}])
+
+    def test_image_ad_images_merged_with_the_current_ones_over_20_refused(self):
+        state = _dg_state()
+        state[IMG][1]["demand_gen_multi_asset_ad.marketing_images"] = [{"asset": _asset(i)} for i in range(15)]
+        with self.assertRaisesRegex(ValueError, "21 images; the most is 20"):
+            _call(manage_ads, KeywordFake(state), items=[{"ad_group_id": "7", "ad_id": "98",
+                                                          "square_images": [{"asset_id": str(i)} for i in range(6)]}])
+
+    def test_a_failed_read_of_the_ad_refuses_a_landing_page_change_in_words(self):
+        ads = KeywordFake(_dg_state())
+
+        def broken(customer_id, query):
+            raise RuntimeError("Google is unavailable.")
+
+        ads.search = broken
+        with self.assertRaisesRegex(ValueError, "Couldn't read the ad as it is now, so nothing was sent: Google is unavailable"):
+            _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "final_urls": ["https://b.com"]}])
+        self.assertEqual(ads.requests, [])
+
     def test_responsive_search_ads_unchanged(self):
         ads = KeywordFake(_dg_state())
         _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "headlines": ["A", "B", "C"], "path1": "shoes"}])
@@ -243,12 +267,15 @@ CHANNELS = "demand_gen_ad_group_settings.channel_controls"
 SEVEN = ("youtube_in_stream", "youtube_in_feed", "youtube_shorts", "discover", "gmail", "display", "maps")
 
 
-def _channel_state(config, strategy=None, on=()):
-    values = {"name": "Runners", f"{CHANNELS}.channel_config": config,
+CAMP = f"customers/{CID}/campaigns/11"
+
+
+def _channel_state(config, strategy=None, on=(), channel_type="DEMAND_GEN"):
+    values = {"name": "Runners", "campaign": CAMP, f"{CHANNELS}.channel_config": config,
               **{f"{CHANNELS}.selected_channels.{c}": c in on for c in SEVEN}}
     if strategy:
         values[f"{CHANNELS}.channel_strategy"] = strategy
-    return {AG: ("ad_group", values)}
+    return {AG: ("ad_group", values), CAMP: ("campaign", {"advertising_channel_type": channel_type})}
 
 
 class ChannelTests(unittest.TestCase):
@@ -267,10 +294,23 @@ class ChannelTests(unittest.TestCase):
         sent = _op(ads, "ad_group_operation")["update"]["demand_gen_ad_group_settings"]["channel_controls"]["selected_channels"]
         self.assertEqual({c for c, v in sent.items() if not v}, {"display"})
 
-    def test_from_owned_and_operated_every_channel_must_be_named(self):
-        with self.assertRaisesRegex(ValueError, "name all seven"):
-            _call(manage_ad_groups, KeywordFake(_channel_state("CHANNEL_STRATEGY", "ALL_OWNED_AND_OPERATED_CHANNELS")),
-                  items=[{"ad_group_id": "7", "selected_channels": {"display": True}}])
+    def test_from_owned_and_operated_the_unnamed_ones_are_on_except_display(self):
+        ads = KeywordFake(_channel_state("CHANNEL_STRATEGY", "ALL_OWNED_AND_OPERATED_CHANNELS"))
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "selected_channels": {"gmail": False}}])
+        sent = _op(ads, "ad_group_operation")["update"]["demand_gen_ad_group_settings"]["channel_controls"]["selected_channels"]
+        self.assertEqual({c for c, v in sent.items() if not v}, {"display", "gmail"})
+
+    def test_an_unset_strategy_is_googles_default_all_channels(self):
+        ads = KeywordFake(_channel_state("UNSPECIFIED", "UNSPECIFIED"))
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "selected_channels": {"maps": False}}])
+        sent = _op(ads, "ad_group_operation")["update"]["demand_gen_ad_group_settings"]["channel_controls"]["selected_channels"]
+        self.assertEqual({c for c, v in sent.items() if not v}, {"maps"})
+
+    def test_channels_only_on_demand_gen_ad_groups(self):
+        for item in ({"channels": "ALL_CHANNELS"}, {"selected_channels": {"gmail": True}}):
+            with self.assertRaisesRegex(ValueError, "search campaign; channels are only for Demand Gen ad groups"):
+                _call(manage_ad_groups, KeywordFake(_channel_state("UNSPECIFIED", channel_type="SEARCH")),
+                      items=[{"ad_group_id": "7", **item}])
 
     def test_a_strategy(self):
         ads = KeywordFake(_channel_state("SELECTED_CHANNELS", on=("gmail",)))
