@@ -219,6 +219,7 @@ WORDS: dict[str, Callable[[Any], str]] = {
     "asset_automation_settings": lambda v: ", ".join(
         f"{_AUTOMATION_WORDS.get(s.get('asset_automation_type'), s.get('asset_automation_type'))} "
         f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none",
+    "excluded_parent_asset_field_types": lambda v: ", ".join(_enum_words(str(t)).lower() for t in v) or "none",
     "url_custom_parameters": lambda v: ", ".join(f"{p.get('key')}={p.get('value')}" for p in v) or "none",
     "frequency_caps": lambda v: ", ".join(_cap(c) for c in v) or "none",
     "messaging_restrictions": lambda v: " | ".join(str(r.get("restriction_text")) for r in v) or "none",

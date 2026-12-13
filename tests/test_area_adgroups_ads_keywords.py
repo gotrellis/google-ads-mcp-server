@@ -332,3 +332,61 @@ class ChannelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdGroupSettingTests(unittest.TestCase):
+    def _lines(self, out):
+        return {line["field_readable"]: line for line in out["change_items"]}
+
+    def test_ad_group_target_roas_percent(self):
+        ads = KeywordFake(_state())
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "target_roas": 400}])
+        self.assertEqual(_op(ads, "ad_group_operation")["update"]["target_roas"], 4.0)
+        self.assertEqual(self._lines(out)["target ROAS"]["value_readable"], "400%")
+        with self.assertRaisesRegex(ValueError, "percent"):
+            _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "target_roas": 4}])
+
+    def test_cpm_bid_on_display_ad_group(self):
+        state = _state()
+        state[AG][1]["campaign"] = CAMP
+        state[CAMP] = ("campaign", {"bidding_strategy_type": "MANUAL_CPM"})
+        ads = KeywordFake(state)
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "cpm_bid": 4.5, "cpv_bid": 0.05}])
+        update = _op(ads, "ad_group_operation")["update"]
+        self.assertEqual((update["cpm_bid_micros"], update["cpv_bid_micros"]), (4_500_000, 50_000))
+        self.assertEqual(out["change_items"][0].get("warnings") or [], [])
+        state[CAMP] = ("campaign", {"bidding_strategy_type": "TARGET_CPA"})
+        out = _call(manage_ad_groups, KeywordFake(state), items=[{"ad_group_id": "7", "cpm_bid": 4.5}])
+        self.assertIn("ignores this bid", out["change_items"][0]["warnings"][0])
+
+    def test_ad_rotation(self):
+        ads = KeywordFake(_state())
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "ad_rotation": "ROTATE_FOREVER",
+                                                   "tracking_template": "{lpurl}?a=1", "custom_parameters": [{"key": "k", "value": "v"}]}])
+        update = _op(ads, "ad_group_operation")["update"]
+        self.assertEqual(update["ad_rotation_mode"], "ROTATE_FOREVER")
+        self.assertEqual(update["tracking_url_template"], "{lpurl}?a=1")
+        self.assertEqual(self._lines(out)["ad rotation"]["value_readable"], "Do not optimize: rotate ads indefinitely")
+        with self.assertRaisesRegex(ValueError, "OPTIMIZE"):
+            _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "ad_rotation": "x"}])
+
+    def test_optimized_targeting_on_demand_gen(self):
+        ads = KeywordFake(_state())
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "optimized_targeting": True,
+                                             "exclude_demographic_expansion": True, "excluded_parent_assets": ["SITELINK", "CALLOUT"]}])
+        update = _op(ads, "ad_group_operation")["update"]
+        self.assertEqual((update["optimized_targeting_enabled"], update["exclude_demographic_expansion"]), (True, True))
+        self.assertEqual(update["excluded_parent_asset_field_types"], ["SITELINK", "CALLOUT"])
+        with self.assertRaisesRegex(ValueError, "needs optimized targeting"):
+            _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "optimized_targeting": False,
+                                                                   "exclude_demographic_expansion": True}])
+
+    def test_remove_ad_group_counts_ads_and_keywords(self):
+        ads = KeywordFake(_state())
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "status": "REMOVED"}])
+        line = out["change_items"][0]
+        self.assertEqual((line["operation"], line.get("permanent")), ("REMOVE", True))
+        self.assertIn("permanent", line["warnings"][0])
+        self.assertEqual(_op(ads, "ad_group_operation"), {"remove": AG})
+        with self.assertRaisesRegex(ValueError, "takes no other change"):
+            _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "status": "REMOVED", "name": "x"}])

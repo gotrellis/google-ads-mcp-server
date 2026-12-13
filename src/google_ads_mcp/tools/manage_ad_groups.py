@@ -1,4 +1,5 @@
-"""Tool: manage_ad_groups — an ad group's status, name and default max CPC, and a Demand Gen ad group's channels.
+"""Tool: manage_ad_groups — an ad group's status (or removal), name, bids, rotation, URL options, targeting settings, and
+a Demand Gen ad group's channels.
 
 Google asks for all seven selected channels on every update (research/15 04 §2B): a channel the person doesn't name
 keeps its current value, read just before, so naming one never switches the others off.
@@ -10,23 +11,45 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from .. import settings
 from ..launch.demand_gen import CHANNELS
 from . import _area
 from ._engine import ItemChange
 
 CONTROLS = "demand_gen_ad_group_settings.channel_controls"
 STRATEGIES = ("ALL_CHANNELS", "ALL_OWNED_AND_OPERATED_CHANNELS")
-LABELS = {"cpc_bid_micros": "default max CPC", f"{CONTROLS}.channel_strategy": "channels",
+ROTATION = {"OPTIMIZE": "Optimize: prefer best performing ads", "ROTATE_FOREVER": "Do not optimize: rotate ads indefinitely"}
+STATUSES = ("ENABLED", "PAUSED", "REMOVED")
+URL_LABELS = {"tracking_url_template": "Tracking template", "final_url_suffix": "Final URL suffix",
+              "url_custom_parameters": "Custom parameters"}
+LABELS = {"cpc_bid_micros": "default max CPC", "cpm_bid_micros": "max CPM", "cpv_bid_micros": "max CPV",
+          "target_cpa_micros": "target CPA", "target_cpm_micros": "target CPM", "target_roas": "target ROAS",
+          "ad_rotation_mode": "ad rotation", **URL_LABELS, "optimized_targeting_enabled": "optimized targeting",
+          "exclude_demographic_expansion": "keep optimized targeting within age and gender",
+          "ai_max_ad_group_setting.disable_search_term_matching": "AI Max search term matching switched off",
+          "excluded_parent_asset_field_types": "campaign and account assets not used",
+          "targeting_setting.target_restrictions": "audience mode", f"{CONTROLS}.channel_strategy": "channels",
           **{f"{CONTROLS}.selected_channels.{c}": f"channel: {c.replace('_', ' ')}" for c in CHANNELS}}
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
-CHANGES: dict[str, frozenset[str]] = {"AdGroup": frozenset({"status", "name", "cpc_bid_micros", CONTROLS})}
+CHANGES: dict[str, frozenset[str]] = {"AdGroup": frozenset({
+    "status", "name", "cpc_bid_micros", "cpm_bid_micros", "cpv_bid_micros", "target_cpa_micros", "target_cpm_micros",
+    "target_roas", "ad_rotation_mode", "tracking_url_template", "final_url_suffix", "url_custom_parameters",
+    "optimized_targeting_enabled", "exclude_demographic_expansion", "ai_max_ad_group_setting.disable_search_term_matching",
+    "excluded_parent_asset_field_types", "targeting_setting.target_restrictions", CONTROLS})}
+#: Settings that take their reading from the item's current values.
+BIDS = {"cpc_bid": "cpc_bid_micros", "cpm_bid": "cpm_bid_micros", "cpv_bid": "cpv_bid_micros"}
 
 TOOL = Tool(
     name="manage_ad_groups",
     description=(
-        "Change ad groups: status (ENABLED/PAUSED), name, cpc_bid (default max CPC in the account's currency; "
-        "keywords without their own bid use it). Demand Gen ad groups: channels ALL_CHANNELS (every Google channel) or "
+        "Change ad groups: status (ENABLED/PAUSED, or REMOVED: permanent, alone), name, bids in the account's currency "
+        "(cpc_bid default max CPC; cpm_bid and cpv_bid for Display and Video ad groups; counted only under manual "
+        "bidding, the card warns otherwise), target_cpa, target_roas (percent: 400 means 400%), target_cpm, ad_rotation "
+        "(OPTIMIZE/ROTATE_FOREVER), tracking_template, final_url_suffix, custom_parameters [{key, value}] (\"\" or [] "
+        "clears), optimized_targeting and exclude_demographic_expansion (true/false), ai_max_search_term_matching "
+        "(true/false), excluded_parent_assets (list of asset types the ad group should not use, e.g. SITELINK, CALLOUT; "
+        "[] clears), audience_mode (OBSERVATION or TARGETING). Demand Gen ad groups: channels ALL_CHANNELS (every Google channel) or "
         "ALL_OWNED_AND_OPERATED_CHANNELS (Google's own: no Display Network), or selected_channels {youtube_in_stream, "
         "youtube_in_feed, youtube_shorts, discover, gmail, display, maps: true/false} to choose channels one by one; a "
         "channel not named keeps its current setting (on when the ad group serves on all channels; on except display "
@@ -42,9 +65,24 @@ TOOL = Tool(
                     "type": "object",
                     "properties": {
                         "ad_group_id": {"type": "string"},
-                        "status": {"type": "string", "enum": ["ENABLED", "PAUSED"]},
+                        "status": {"type": "string", "enum": list(STATUSES)},
                         "name": {"type": "string"},
                         "cpc_bid": {"type": "number"},
+                        "cpm_bid": {"type": "number"},
+                        "cpv_bid": {"type": "number"},
+                        "target_cpa": {"type": "number"},
+                        "target_roas": {"type": "number", "description": "percent: 400 means 400%"},
+                        "target_cpm": {"type": "number"},
+                        "ad_rotation": {"type": "string", "enum": list(ROTATION)},
+                        "tracking_template": {"type": "string"},
+                        "final_url_suffix": {"type": "string"},
+                        "custom_parameters": {"type": "array", "items": {"type": "object", "properties": {
+                            "key": {"type": "string"}, "value": {"type": "string"}}, "required": ["key", "value"]}},
+                        "optimized_targeting": {"type": "boolean"},
+                        "exclude_demographic_expansion": {"type": "boolean"},
+                        "ai_max_search_term_matching": {"type": "boolean"},
+                        "excluded_parent_assets": {"type": "array", "items": {"type": "string"}},
+                        "audience_mode": {"type": "string", "enum": ["OBSERVATION", "TARGETING"]},
                         "channels": {"type": "string", "enum": list(STRATEGIES)},
                         "selected_channels": {"type": "object", "properties": {c: {"type": "boolean"} for c in CHANNELS}},
                     },
@@ -100,30 +138,66 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
     return {paths[c]: chosen[c] for c in CHANNELS}, warnings
 
 
+def _settings(client: Any, cid: str, key: str, item: dict[str, Any], where: str) -> dict[str, Any]:
+    """The fields of every setting the item names, through the launch's builders (settings.py)."""
+    fields: dict[str, Any] = {}
+    for given, path in (("target_cpa", "target_cpa_micros"), ("target_cpm", "target_cpm_micros"), *BIDS.items()):
+        if item.get(given) is not None:
+            fields[path] = _area.micros(item[given], given)
+    if item.get("target_roas") is not None:
+        fields.update(settings.fields(["target_roas_override"], {"target_roas_override": item["target_roas"]}, cid)[0])
+    if item.get("ad_rotation") is not None:
+        rotation = str(item["ad_rotation"]).upper()
+        if rotation not in ROTATION:
+            raise ValueError(f"{where}: ad_rotation is OPTIMIZE or ROTATE_FOREVER.")
+        fields["ad_rotation_mode"] = rotation
+    fields.update(settings.fields(settings.URL_OPTIONS, item, cid)[0])
+    if item.get("optimized_targeting") is not None:
+        fields["optimized_targeting_enabled"] = bool(item["optimized_targeting"])
+    if item.get("exclude_demographic_expansion") is not None:
+        if item.get("optimized_targeting") is False:
+            raise ValueError(f"{where}: exclude_demographic_expansion needs optimized targeting on.")
+        fields["exclude_demographic_expansion"] = bool(item["exclude_demographic_expansion"])
+    if item.get("ai_max_search_term_matching") is not None:
+        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not bool(item["ai_max_search_term_matching"])
+    if item.get("excluded_parent_assets") is not None:
+        fields.update(settings.fields(["excluded_account_assets"], {"excluded_account_assets": item["excluded_parent_assets"]}, cid)[0])
+    if item.get("audience_mode") is not None:
+        path = "targeting_setting.target_restrictions"
+        now = _area.current(client, cid, "ad_group", key, [path])
+        fields.update(settings.fields(["audience_mode"], {"audience_mode": item["audience_mode"], "current": now}, cid)[0])
+    return fields
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes = []
     seen: dict[str, tuple[str, int]] = {}
     for item in _area.items_of(arguments):
         ad_group_id = _area.digits(item.get("ad_group_id"), "ad_group_id")
+        key = f"customers/{cid}/adGroups/{ad_group_id}"
+        if item.get("status") is not None and _area.status(item["status"], STATUSES) == "REMOVED":
+            if set(item) - {"ad_group_id", "status"}:
+                raise ValueError(f"Ad group {ad_group_id}: an ad group being removed takes no other change.")
+            changes.append(_area.removal(client, cid, key, "ad group"))
+            continue
         fields: dict[str, Any] = {}
         if item.get("status") is not None:
             fields["status"] = _area.status(item["status"])
         if item.get("name"):
             fields["name"] = str(item["name"]).strip()
-        if item.get("cpc_bid") is not None:
-            fields["cpc_bid_micros"] = _area.micros(item["cpc_bid"], "cpc_bid")
-        key = f"customers/{cid}/adGroups/{ad_group_id}"
+        fields.update(_settings(client, cid, key, item, f"Ad group {ad_group_id}"))
         warnings: list[str] = []
         if item.get("channels") is not None or item.get("selected_channels") is not None:
             channels, warnings = _channels(client, cid, key, item, f"Ad group {ad_group_id}")
             fields.update(channels)
         if not fields:
             raise ValueError(f"Ad group {ad_group_id}: nothing to change.")
-        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=key, seen=seen)[0]) if "cpc_bid_micros" in fields else None
+        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=key, seen=seen)[0]) if any(
+            p in fields for p in BIDS.values()) else None
         changes.append(
             ItemChange(resource="ad_group", key=key, operation="UPDATE",
-                       fields=fields, entity="Ad group", name_field="name", labels=LABELS,
+                       fields=fields, entity="Ad group", name_field="name", labels=LABELS, shown_as=ROTATION,
                        warnings=warnings + ([note] if note else []))
         )
     return _area.respond(client, arguments, cid, changes)
