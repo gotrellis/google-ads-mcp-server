@@ -141,7 +141,8 @@ def status(value: Any, allowed: tuple[str, ...] = ("ENABLED", "PAUSED")) -> str:
     """The status asked for; REMOVED only where the caller allows it (``removal`` then builds the change)."""
     text = str(value or "").upper()
     if text not in allowed:
-        raise ValueError(f"status must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
+        *rest, last = allowed
+        raise ValueError(f"status must be {', '.join(rest) + ' or ' if rest else ''}{last}.")
     return text
 
 

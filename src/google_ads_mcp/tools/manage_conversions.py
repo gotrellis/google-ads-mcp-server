@@ -188,7 +188,8 @@ def _conversion_action(client: Any, cid: str, item: dict[str, Any], currency: st
     if item.get("always_use_default_value") is not None:
         fields["value_settings.always_use_default_value"] = settings.switch(item["always_use_default_value"], "always_use_default_value")
     labels = {"value_settings.default_currency_code": "", "type": "", "primary_for_goal": "primary for goal",
-              "value_settings.default_value": "default value", "value_settings.always_use_default_value": "always use the default value"}
+              "value_settings.default_value": f"default value ({currency})" if currency else "default value",
+              "value_settings.always_use_default_value": "always use the default value"}
     if op == "ADD":
         if "name" not in fields or "category" not in fields:
             raise ValueError("A new conversion action needs a name and a category.")
@@ -237,14 +238,15 @@ def _custom_goal(client: Any, cid: str, item: dict[str, Any], found: dict[str, s
                           fields=fields, entity="Custom conversion goal", name=fields["name"], shown_as=shown,
                           labels={"conversion_actions": "conversion actions"}), None
     if item.get("status"):
-        fields["status"] = _area.status(item["status"], ("ENABLED", "REMOVED"))
+        fields["status"] = _area.status(item["status"], ("ENABLED",))  # removing is operation REMOVE: permanent
     if not fields:
         raise ValueError("Give the custom goal's new name or conversion_action_ids.")
     return (ItemChange(resource="custom_conversion_goal", key=rn, operation="UPDATE", fields=fields, entity="Custom conversion goal",
                        shown_as=shown, labels={"conversion_actions": "conversion actions"}), [(rn, "custom conversion goal")])
 
 
-def _value_rule(client: Any, cid: str, item: dict[str, Any], found: dict[str, str]) -> tuple[ItemChange, _area.Parts | None]:
+def _value_rule(client: Any, cid: str, item: dict[str, Any], found: dict[str, str],
+                currency: str = "") -> tuple[ItemChange, _area.Parts | None]:
     op = _operation(item)
     rn = f"customers/{cid}/conversionValueRules/{_area.digits(item.get('value_rule_id'), 'value_rule_id')}" if op != "ADD" else ""
     if op == "REMOVE":
@@ -276,7 +278,8 @@ def _value_rule(client: Any, cid: str, item: dict[str, Any], found: dict[str, st
             fields[path] = _enum(item[ask], ValueRuleGeoLocationMatchTypeEnum, ask)
         elif op == "ADD" and f"geo_location_condition.{group}" in fields:
             fields[path] = "ANY"
-    labels = {"action.operation": "action", "action.value": "value", "geo_location_condition.geo_target_constants": "locations",
+    money = currency and fields.get("action.operation") in ("ADD", "SET")  # MULTIPLY's value is a factor
+    labels = {"action.operation": "action", "action.value": f"value ({currency})" if money else "value", "geo_location_condition.geo_target_constants": "locations",
               "geo_location_condition.excluded_geo_target_constants": "excluded locations",
               "geo_location_condition.geo_match_type": "location match", "geo_location_condition.excluded_geo_match_type": "excluded location match",
               "device_condition.device_types": "devices", "audience_condition.user_lists": "audience lists",
@@ -427,9 +430,9 @@ def _adjustment_rows(cid: str, items: list[dict[str, Any]], currency: str) -> li
         if kind == "RESTATE":
             if item.get("new_value") is None:
                 raise ValueError("RESTATE needs new_value, the order's value after the return.")
-            if not currency:
-                raise ValueError("The account's currency is unknown, so a new value can't be sent.")
-            row["restatement_value"] = {"adjusted_value": _number(item["new_value"], "new_value", over_zero=True), "currency_code": currency}
+            # Without the account's currency, Google uses the conversion action's own.
+            row["restatement_value"] = {"adjusted_value": _number(item["new_value"], "new_value", over_zero=True),
+                                        **({"currency_code": currency} if currency else {})}
         rows.append(row)
     return rows
 
@@ -442,7 +445,7 @@ def _adjustments(client: Any, arguments: dict[str, Any], cid: str, items: list[d
     for row in rows:
         action = _area.called(found, row["conversion_action"], "conversion action")
         what = (f"Retract order {row['order_id']} on {action}: its conversion is removed" if row["adjustment_type"] == "RETRACTION"
-                else f"Restate order {row['order_id']} on {action} to {row['restatement_value']['adjusted_value']:,.2f} {currency}")
+                else f"Restate order {row['order_id']} on {action} to {row['restatement_value']['adjusted_value']:,.2f} {currency}".rstrip())
         lines.append({"operation": "UPDATE", "entity_readable": "Conversion adjustment", "primary_key_readable": row["order_id"],
                       "field_readable": "order", "value_readable": what, "original_value_readable": "",
                       "item_key": f"{row['conversion_action']}/orders/{row['order_id']}",
@@ -514,7 +517,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         elif kind == "CUSTOM_GOAL":
             change, parts = _custom_goal(client, cid, item, found)
         elif kind == "VALUE_RULE":
-            change, parts = _value_rule(client, cid, item, found)
+            change, parts = _value_rule(client, cid, item, found, currency)
         elif kind == "VALUE_RULE_SET":
             for change, parts in _value_rule_set(client, cid, item, found):
                 changes.append(change)
@@ -526,5 +529,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         changes.append(change)
         if parts:
             pending.append((change, parts))
+    # Each create gets its own temporary key: the approval card groups lines by key, so a shared ".../-1" showed only
+    # the first of several new items (two actions, or one value rule set per campaign).
+    for n, change in enumerate((c for c in changes if c.key.endswith("/-1")), 1):
+        change.key = f"{change.key[:-1]}{n}"
     _area.name_all(client, cid, pending)
     return _area.respond(client, arguments, cid, changes)

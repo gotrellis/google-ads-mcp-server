@@ -150,6 +150,18 @@ class ConversionActionTests(unittest.TestCase):
         self.assertTrue(out["change_items"][0]["permanent"])
         self.assertEqual(out["change_items"][0]["primary_key_readable"], 'conversion action "Purchase"')
 
+    def test_two_creates_get_two_keys(self):
+        out = _call(Fake(), items=[{"kind": "CONVERSION_ACTION", "operation": "ADD", "name": "Purchase B", "category": "PURCHASE"},
+                                   {"kind": "CONVERSION_ACTION", "operation": "ADD", "name": "Lead", "category": "SUBMIT_LEAD_FORM"}])
+        keys = {c["primary_key_readable"]: c["item_key"] for c in out["change_items"]}
+        self.assertEqual(keys, {"Purchase B": f"customers/{CID}/conversionActions/-1",
+                                "Lead": f"customers/{CID}/conversionActions/-2"})
+
+    def test_money_lines_name_the_currency(self):
+        out = _call(Fake(), items=[{"kind": "CONVERSION_ACTION", "operation": "UPDATE", "conversion_action_id": "31",
+                                    "default_value": 25}])
+        self.assertIn(("default value (USD)", "not set", "25.0"), _lines(out))
+
     def test_a_create_needs_a_name_and_category(self):
         with self.assertRaisesRegex(ValueError, "name and a category"):
             _call(Fake(), items=[{"kind": "CONVERSION_ACTION", "operation": "ADD", "name": "x"}])
@@ -182,6 +194,8 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(_lines(out), [("conversion actions", "Purchase", "Purchase, Add to cart")])
         out = _call(fake, items=[{"kind": "CUSTOM_GOAL", "operation": "REMOVE", "custom_goal_id": "55"}])
         self.assertTrue(out["change_items"][0]["permanent"])
+        with self.assertRaisesRegex(ValueError, "status must be ENABLED"):  # removing is REMOVE, with its permanent warning
+            _call(fake, items=[{"kind": "CUSTOM_GOAL", "operation": "UPDATE", "custom_goal_id": "55", "status": "REMOVED"}])
 
     def test_customer_goal_is_created_then_changed(self):
         fake = Fake()
@@ -214,7 +228,13 @@ class ValueRuleTests(unittest.TestCase):
         self.assertEqual(body["geo_location_condition"]["geo_target_constants"], ["geoTargetConstants/2840"])
         self.assertEqual(body["status"], "PAUSED")
         self.assertIn(("action", "", "Multiply"), _lines(preview))
+        self.assertIn(("value", "", "1.3"), _lines(preview))  # a factor, no currency
         self.assertEqual(applied["status"], "APPLIED")
+
+    def test_an_added_amount_names_the_currency(self):
+        out = _call(Fake(), items=[{"kind": "VALUE_RULE", "operation": "ADD", "adjust": "ADD", "adjust_value": 5,
+                                    "device_types": ["MOBILE"]}])
+        self.assertIn(("value (USD)", "", "5.0"), _lines(out))
 
     def test_a_rule_needs_a_condition(self):
         with self.assertRaisesRegex(ValueError, "condition"):
@@ -239,6 +259,14 @@ class ValueRuleSetTests(unittest.TestCase):
         self.assertEqual(preview["change_items"][0]["primary_key_readable"], 'Value rule set for campaign "Spring"')
         self.assertIn(("rules", "", "value rule 61 (multiply by 1.3)"), _lines(preview))
         self.assertEqual(applied["status"], "APPLIED")
+
+    def test_one_set_per_campaign_shows_as_two(self):
+        fake = Fake({**RULES, CAMP: ("campaign", {"name": "Spring"}), f"customers/{CID}/campaigns/12": ("campaign", {"name": "Fall"})})
+        out = _call(fake, items=[{"kind": "VALUE_RULE_SET", "operation": "ADD", "rule_ids": ["61"], "dimensions": ["DEVICE"],
+                                  "campaign_ids": ["11", "12"]}])
+        keys = {c["primary_key_readable"]: c["item_key"] for c in out["change_items"]}
+        self.assertEqual(keys, {'Value rule set for campaign "Spring"': f"customers/{CID}/conversionValueRuleSets/-1",
+                                'Value rule set for campaign "Fall"': f"customers/{CID}/conversionValueRuleSets/-2"})
 
     def test_value_rule_set_add_rule(self):
         fake = Fake({**RULES, SET: ("conversion_value_rule_set", {"conversion_value_rules": [RULE], "dimensions": ["DEVICE"]})})
@@ -313,6 +341,14 @@ class AdjustmentTests(unittest.TestCase):
         preview = _call(fake, items=self.ITEMS[:1])
         out = _call(fake, items=self.ITEMS[:1], validate_only=False, checksum=preview["checksum"])
         self.assertEqual(out["results"][0]["outcome"], "not_applied")
+
+    def test_restate_without_the_account_currency_uses_the_actions(self):
+        fake = Fake()
+        preview = json.loads(manage_conversions.call(fake, {"customer_id": CID, "items": self.ITEMS[1:]})[0].text)
+        self.assertTrue(preview["change_items"][0]["value_readable"].endswith("to 40.00"))
+        json.loads(manage_conversions.call(fake, {"customer_id": CID, "items": self.ITEMS[1:], "validate_only": False,
+                                                  "checksum": preview["checksum"]})[0].text)
+        self.assertEqual(fake.uploads[0]["conversion_adjustments"][0]["restatement_value"], {"adjusted_value": 40.0})
 
     def test_a_changed_list_is_stale(self):
         fake = Fake()
