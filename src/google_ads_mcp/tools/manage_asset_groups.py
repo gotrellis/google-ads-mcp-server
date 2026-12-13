@@ -43,9 +43,9 @@ CHANGES: dict[str, frozenset[str]] = {
     "AssetGroupAsset": frozenset({"status"}),
 }
 #: What a person calls the asset group fields on a change line.
-LABELS = {"final_urls": "final URL", "final_mobile_urls": "mobile final URLs", "path1": "display path 1",
-          "path2": "display path 2", "tracking_url_template": "Tracking template", "final_url_suffix": "Final URL suffix",
-          "url_custom_parameters": "Custom parameters"}
+LABELS = {"name": "name", "status": "status", "final_urls": "final URLs", "final_mobile_urls": "mobile final URLs",
+          "path1": "display path 1", "path2": "display path 2", "tracking_url_template": "tracking template",
+          "final_url_suffix": "final URL suffix", "url_custom_parameters": "custom parameters"}
 
 TOOL = Tool(
     name="manage_asset_groups",

@@ -43,8 +43,8 @@ TOOL = Tool(
         "and URL options (tracking_template, final_url_suffix, custom_parameters [{key, value}]) unless a child sets its own. "
         "UNSPLIT turns a split group back into one group, removing the groups under it (cpc_bid under Manual CPC). "
         "EXCLUDE stops a last group serving; INCLUDE brings an excluded one back (with cpc_bid under Manual CPC). "
-        "REPLACE_TREE {ad_group_id | asset_group_id, tree} replaces the whole tree in one request: tree null is one group "
-        "of all products, else {dimension, children: [{value (null: Everything else, exactly one per split), bid?, "
+        "REPLACE_TREE {ad_group_id | asset_group_id, tree} replaces the whole tree in one request: for a Shopping ad group "
+        "or a retail asset group, tree null is one group of all products, else {dimension, children: [{value (null: Everything else, exactly one per split), bid?, "
         "excluded?, dimension?, children?, status?, URL options?}]}, under Manual CPC a group without bid takes the ad "
         "group's default bid; send it alone for that group. A Performance Max asset group without a product feed filters "
         "pages instead: tree {pages: [{url_contains: [text]} | {labels: [page feed label]}]}, each entry one filter (all "
@@ -128,6 +128,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     seen: dict[str, tuple[str, int]] = {}
     trees: dict[str, list[dict[str, Any]]] = {}  # owner -> its SPLIT / EXCLUDE / INCLUDE items
     named: set[str] = set()
+    bids: dict[str, set[str]] = {}  # owner -> the nodes BID items change
     for item in _area.items_of(arguments):
         action = str(item.get("action") or "BID").upper()
         if action not in ACTIONS:
@@ -135,6 +136,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if action == "REPLACE_TREE":
             if "tree" not in item:
                 raise ValueError("REPLACE_TREE needs tree: the whole new tree (null for one group of all products).")
+            if item.get("cpc_bid") is not None:
+                raise ValueError("Performance Max product filters take no bids." if item.get("asset_group_id") is not None
+                                 else "REPLACE_TREE takes bids on the groups of tree (bid); leave cpc_bid out.")
             trees.setdefault(_owner(cid, item), []).append({**item, "action": action})
             continue
         owner, node, _ = _node(cid, item)
@@ -145,6 +149,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         named.add(node)
         if action == "BID":
             changes.append(_bid(client, cid, item, seen))
+            bids.setdefault(owner, set()).add(node)
         else:
             trees.setdefault(owner, []).append({**item, "action": action})
     restructured = sum("/adGroups/" in owner for owner in trees)
@@ -152,7 +157,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         raise ValueError(f"Google changes the product groups of at most {MAX_AD_GROUPS} ad groups in one request "
                          f"({restructured} given); send the others in another call.")
     try:
-        changes += _rebuilt(client, cid, trees, seen)
+        changes += _rebuilt(client, cid, trees, seen, bids)
     except ValueError as exc:
         if arguments.get("validate_only", True) is not False:
             raise
@@ -161,17 +166,30 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     return _area.respond(client, arguments, cid, changes, atomic=bool(trees))
 
 
-def _rebuilt(client: Any, cid: str, trees: dict[str, list[dict[str, Any]]], seen: dict[str, tuple[str, int]]) -> list[ItemChange]:
-    """Each tree read, changed and checked; its removes and recreates."""
+def _retail(client: Any, cid: str, asset_group: str) -> bool:
+    """Whether an asset group's campaign has a Merchant Center feed (a product tree), not page filters."""
+    campaign = _area.current(client, cid, "asset_group", asset_group, ["campaign"]).get("campaign")
+    return bool(campaign and _area.current(client, cid, "campaign", campaign, ["shopping_setting.merchant_id"])
+                .get("shopping_setting.merchant_id"))
+
+
+def _rebuilt(client: Any, cid: str, trees: dict[str, list[dict[str, Any]]], seen: dict[str, tuple[str, int]],
+             bids: dict[str, set[str]]) -> list[ItemChange]:
+    """Each tree read, changed and checked; its removes and recreates. A BID on a group being rebuilt is refused."""
     ids, out = _Ids(), []
     for owner, items in trees.items():
         tree = listing_groups.read_tree(client, cid, owner)
         manual = "/adGroups/" in owner and _area.bidding_of(client, cid, ad_group=owner, seen=seen)[0] in _area.USES_BIDS
         if any(item["action"] == "REPLACE_TREE" for item in items):
-            if len(items) > 1:
+            if len(items) > 1 or bids.get(owner):
                 raise ValueError("REPLACE_TREE replaces the whole tree; send it alone for that ad group or asset group.")
             default = int(_area.current(client, cid, "ad_group", owner, ["cpc_bid_micros"]).get("cpc_bid_micros") or 0) if manual else 0
             pages = listing_groups.read_pages(client, cid, owner) if "/assetGroups/" in owner else []
+            if ("/assetGroups/" in owner and tree is None and not listing_groups.is_pages(items[0]["tree"])
+                    and (pages or not _retail(client, cid, owner))):
+                raise ValueError("This asset group's campaign has no product feed, so it filters pages, not products: "
+                                 "give tree {pages: [{url_contains: [text]} | {labels: [page feed label]}]} ([] serves "
+                                 "every page).")
             out += listing_groups.replace_items(cid, ids, owner, tree, items[0]["tree"], manual_cpc=manual,
                                                 default_bid_micros=default or None, old_pages=pages)
             continue
@@ -180,8 +198,11 @@ def _rebuilt(client: Any, cid: str, trees: dict[str, list[dict[str, Any]]], seen
             _, node, missing = _node(cid, item)
             if listing_groups.find(tree, node) is None:
                 raise ValueError(missing)
+            changed.add(node)
+        listing_groups.one_per_branch(tree, changed | bids.get(owner, set()))
+        for item in items:
+            node = _node(cid, item)[1]
             listing_groups.change(tree, node, item["action"], split=item.get("split"), bid=item.get("cpc_bid"),
                                   manual_cpc=manual)
-            changed.add(node)
         out += listing_groups.rebuild_items(cid, ids, owner, tree, changed, manual_cpc=manual)
     return out

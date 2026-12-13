@@ -97,6 +97,7 @@ class EditTests(unittest.TestCase):
         self.assertEqual(sorted(op["update_mask"]["paths"]), ["final_urls", "name", "path1", "path2", "tracking_url_template"])
         lines = {line["field_readable"]: line for line in out["change_items"]}
         self.assertEqual((lines["name"]["original_value_readable"], lines["name"]["value_readable"]), ("Spring PMax", "Summer PMax"))
+        self.assertEqual(sorted(lines), ["display path 1", "display path 2", "final URLs", "name", "tracking template"])
 
     def test_path2_needs_path1_and_urls_are_checked(self):
         for item, message in (({"path2": "summer"}, "path 2 needs path 1"),

@@ -215,9 +215,13 @@ def _filter(n: _Node, key: str, parent: str | None, asset_group_key: str) -> Ite
 
 
 def _no_bids(tree: dict[str, Any] | None) -> None:
+    """Performance Max filters have no bid, status or URL options: refuse them in words rather than drop them."""
     for n in _flatten(tree):
         if n.bid is not None:
             raise ValueError(f"{n.path} has a bid; Performance Max product filters take no bids.")
+        if n.keep:
+            raise ValueError(f"{n.path} sets a status or URL options; Performance Max product filters have neither "
+                             "(exclude a group with excluded: true).")
 
 
 def ad_group_items(cid: str, ids: _Ids, ad_group_key: str, tree: dict[str, Any] | None, *, manual_cpc: bool,
@@ -402,6 +406,8 @@ def _new(node: dict[str, Any]) -> dict[str, Any]:
 def _kept(given: dict[str, Any], where: str) -> dict[str, Any]:
     """The status and URL options set in ``given`` (the launch's keys: tracking_template, final_url_suffix,
     custom_parameters), in Google's shape, built by ``settings.url_options``; an empty one sets nothing."""
+    if (old := [k for k in ("tracking_url_template", "url_custom_parameters") if k in given]):
+        raise ValueError(f"{where}: {' and '.join(old)} are now tracking_template and custom_parameters.")
     out: dict[str, Any] = {"status": status(given["status"])} if given.get("status") else {}
     try:
         built = settings.url_options(given)[0]
@@ -486,6 +492,19 @@ def change(tree: dict[str, Any], node_id: str, action: str, *, split: Any = None
         source["excluded"], source["bid"] = False, bid
     else:
         raise ValueError(f"Unknown action {action!r}.")
+
+
+def one_per_branch(tree: dict[str, Any], node_ids: set[str]) -> None:
+    """Refuse, in words, a node under another one this call changes: a change rebuilds its node, and an UNSPLIT removes
+    what is under it, so a second change on that branch would be lost (or leave nothing to rebuild)."""
+    flat = _flatten(tree)
+    for n in flat:
+        up = n.parent if n.id in node_ids else None
+        while up is not None:
+            if flat[up].id in node_ids:
+                raise ValueError(f"{n.path[:1].upper() + n.path[1:]} is under {flat[up].path}, which this call also "
+                                 "changes; send one change per branch of the tree in a call.")
+            up = flat[up].parent
 
 
 def rebuild_items(cid: str, ids: _Ids, owner_key: str, tree: dict[str, Any], changed: set[str], *,

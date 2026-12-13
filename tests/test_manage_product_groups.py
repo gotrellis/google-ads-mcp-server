@@ -261,6 +261,13 @@ class CarryOverTests(unittest.TestCase):
         self.assertEqual((new["status"], new["final_url_suffix"], new["tracking_url_template"], new["url_custom_parameters"]),
                          ("ENABLED", "src=new", "{lpurl}?t=1", [{"key": "team", "value": "new"}]))
 
+    def test_old_url_keys_on_a_child_are_refused_naming_the_new_ones(self):
+        for key in ("tracking_url_template", "url_custom_parameters"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f"{key} are now tracking_template and "
+                                                                           "custom_parameters"):
+                _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT", "split": {
+                    "dimension": "condition", "children": [{"value": "NEW", key: "x"}]}}])
+
     def test_exclude_keeps_the_status_only(self):
         ads = _TreeAds(self._paused())
         _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "EXCLUDE"}])
@@ -371,6 +378,44 @@ class UnsplitAndReplaceTests(unittest.TestCase):
                 "dimension": "brand", "children": [{"value": "Acme", "bid": 1}]}}])
 
 
+class SameBranchTests(unittest.TestCase):
+    """Two changes on one branch in a call are refused in words (an UNSPLIT removes what is under it)."""
+
+    def test_unsplit_of_a_group_and_of_its_ancestor_is_refused(self):
+        ads = _TreeAds(_split_acme())
+        with self.assertRaisesRegex(ValueError, r"'Acme' > condition 'NEW' is under brand 'Acme', which this call also "
+                                                r"changes"):
+            _call(ads, items=[{"ad_group_id": "7", "criterion_id": "4", "action": "EXCLUDE"},
+                              {"ad_group_id": "7", "criterion_id": "2", "action": "UNSPLIT", "cpc_bid": 0.7}])
+        with self.assertRaisesRegex(ValueError, r"Brand 'Acme' is under all products, which this call also changes"):
+            _call(ads, items=[{"ad_group_id": "7", "criterion_id": "2", "action": "UNSPLIT", "cpc_bid": 0.7},
+                              {"ad_group_id": "7", "criterion_id": "1", "action": "UNSPLIT", "cpc_bid": 0.7}])
+        self.assertEqual(ads.requests, [])
+
+    def test_split_of_a_child_then_unsplit_of_its_parent_is_refused_not_a_crash(self):
+        with self.assertRaisesRegex(ValueError, "under brand 'Acme'"):
+            _call(_TreeAds(_split_acme()), items=[
+                {"ad_group_id": "7", "criterion_id": "4", "action": "SPLIT",
+                 "split": {"dimension": "brand", "children": [{"value": "Zed"}]}},
+                {"ad_group_id": "7", "criterion_id": "2", "action": "UNSPLIT", "cpc_bid": 0.7}])
+
+    def test_a_bid_under_a_group_being_rebuilt_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "under brand 'Acme'"):
+            _call(_TreeAds(_split_acme()), items=[
+                {"ad_group_id": "7", "criterion_id": "4", "cpc_bid": 0.4},
+                {"ad_group_id": "7", "criterion_id": "2", "action": "UNSPLIT", "cpc_bid": 0.7}])
+        with self.assertRaisesRegex(ValueError, "replaces the whole tree"):
+            _call(_TreeAds(_split_acme()), items=[
+                {"ad_group_id": "7", "criterion_id": "4", "cpc_bid": 0.4},
+                {"ad_group_id": "7", "action": "REPLACE_TREE", "tree": None}])
+
+    def test_changes_on_separate_branches_go_together(self):
+        ads = _TreeAds(_split_acme())
+        _call(ads, items=[{"ad_group_id": "7", "criterion_id": "4", "action": "EXCLUDE"},
+                          {"ad_group_id": "7", "criterion_id": "3", "action": "EXCLUDE"}])
+        self.assertEqual(len(ads.requests), 1)
+
+
 class StaleTests(unittest.TestCase):
     def test_a_tree_changed_between_preview_and_confirm_is_stale(self):
         args = {"items": [{"ad_group_id": "7", "criterion_id": "2", "action": "SPLIT",
@@ -445,6 +490,43 @@ class PerformanceMaxTests(unittest.TestCase):
         self.assertEqual(ops[0], {"remove": _filter(3)})
         self.assertEqual([op["create"]["type"] for op in ops[1:]], ["SUBDIVISION", "UNIT_EXCLUDED", "UNIT_INCLUDED"])
         self.assertEqual(ops[1]["create"]["case_value"], {"product_brand": {}})
+
+    def test_replace_tree_refuses_an_item_bid(self):
+        with self.assertRaisesRegex(ValueError, "take no bids"):
+            _call(_TreeAds(filters=self._filters()), items=[{"asset_group_id": "5", "action": "REPLACE_TREE",
+                                                             "tree": None, "cpc_bid": 0.5}])
+        with self.assertRaisesRegex(ValueError, "bids on the groups of tree"):
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "action": "REPLACE_TREE", "tree": None,
+                                                   "cpc_bid": 0.5}])
+        with self.assertRaisesRegex(ValueError, "alone"):  # the same tree twice
+            _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "action": "REPLACE_TREE", "tree": None}] * 2)
+
+    def test_a_non_retail_group_takes_page_filters_not_a_product_tree(self):
+        old = AssetGroupListingGroupFilter(resource_name=_filter(9), id=9, type_="UNIT_INCLUDED", listing_source="WEBPAGE",
+                                           case_value={"webpage": {"conditions": [{"url_contains": "/old"}]}})
+        brand = {"dimension": "brand", "children": [{"value": "Acme"}, {"value": None}]}
+        for pages, merchant in (([old], 0), ([], 0)):
+            for tree in (None, brand):
+                ads = _TreeAds(pages=pages)
+                ads.state[GROUP] = ("asset_group", {"campaign": CAMPAIGN})
+                ads.state[CAMPAIGN] = ("campaign", {"shopping_setting.merchant_id": merchant})
+                with self.subTest(pages=len(pages), tree=tree), self.assertRaisesRegex(ValueError, "filters pages"):
+                    _call(ads, items=[{"asset_group_id": "5", "action": "REPLACE_TREE", "tree": tree}])
+        ads = _TreeAds()
+        ads.state[GROUP] = ("asset_group", {"campaign": CAMPAIGN})
+        ads.state[CAMPAIGN] = ("campaign", {"shopping_setting.merchant_id": 123})  # retail: a new tree is fine
+        _call(ads, items=[{"asset_group_id": "5", "action": "REPLACE_TREE", "tree": None}])
+        self.assertEqual(len(ads.requests), 1)
+
+    def test_a_filter_status_or_url_option_is_refused(self):
+        for node in ({"status": "PAUSED"}, {"final_url_suffix": "a=b"}):
+            with self.subTest(node=node), self.assertRaisesRegex(ValueError, "have neither"):
+                _call(_TreeAds(filters=self._filters()), items=[{"asset_group_id": "5", "action": "REPLACE_TREE", "tree": {
+                    "dimension": "brand", "children": [{"value": "Acme", **node}, {"value": None}]}}])
+            with self.subTest(split=node), self.assertRaisesRegex(ValueError, "have neither"):
+                _call(_TreeAds(filters=self._filters()), items=[{"asset_group_id": "5", "filter_id": "3", "action": "SPLIT",
+                                                                 "split": {"dimension": "condition",
+                                                                           "children": [{"value": "NEW", **node}]}}])
 
     def test_bids_on_filters_are_refused(self):
         for item in ({"filter_id": "2", "cpc_bid": 0.5}, {"filter_id": "2", "action": "BID", "cpc_bid": 0.5},
