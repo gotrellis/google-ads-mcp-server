@@ -194,6 +194,16 @@ class ListMediaTests(unittest.TestCase):
         self.assertEqual([(a["asset_id"], a["placed_as"]) for a in out["assets"]], [("71", "landscape image"), ("70", "logo")])
         self.assertEqual(out["counts"]["images"], {"square 1:1": 1, "landscape 1.91:1": 1})
 
+    def test_an_image_placed_twice_counts_once(self):
+        rows = {"campaign_asset": [_asset_row(70, "IMAGE", width=1200, height=1200, field_type="LOGO")],
+                "asset_group_asset": [_asset_row(70, "IMAGE", width=1200, height=1200, field_type="SQUARE_MARKETING_IMAGE"),
+                                      _asset_row(70, "IMAGE", width=1200, height=1200, field_type="SQUARE_MARKETING_IMAGE"),
+                                      _asset_row(71, "IMAGE", width=1200, height=628, field_type="MARKETING_IMAGE")]}
+        out, _ = self._call(rows, campaign_id="12", kind="IMAGE")
+        self.assertEqual(out["counts"]["images"], {"square 1:1": 1, "landscape 1.91:1": 1})
+        self.assertEqual([(a["asset_id"], a["placed_as"]) for a in out["assets"]],
+                         [("71", "landscape image"), ("70", "logo, square image")])
+
     def test_media_count_paged(self):
         import itertools
 
