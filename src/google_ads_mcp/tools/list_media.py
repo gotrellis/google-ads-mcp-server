@@ -1,4 +1,5 @@
-"""Tool: list_media — the account's images and YouTube videos, or the ones placed on a campaign or asset group.
+"""Tool: list_media — the account's images and YouTube videos, or the ones placed on a campaign (with its asset groups'),
+an ad group or an asset group.
 
 Read-only. The answer is what Qore draws as tiles, so it carries each image's link and size and each video's YouTube id.
 """
@@ -23,8 +24,8 @@ _FIELDS = ("asset.id, asset.name, asset.type, asset.image_asset.full_size.url, a
 TOOL = Tool(
     name="list_media",
     description=(
-        "The account's images and YouTube videos (its asset library), or with campaign_id / asset_group_id the ones "
-        "placed there (placed_as says square image, logo, video...; status says whether Google lets it serve: eligible, "
+        "The account's images and YouTube videos (its asset library), or with campaign_id (including its Performance Max "
+        "asset groups) / ad_group_id / asset_group_id the ones placed there (placed_as says square image, logo, video...; status says whether Google lets it serve: eligible, "
         "pending (asset under review), not eligible (asset disapproved)... Google reviews an asset after it is linked, so "
         "check status before saying it is live). Each image says its shape (square 1:1, landscape "
         "1.91:1, portrait 4:5, wide logo 4:1, or other: Google takes no ad image of that shape, so never pick one). counts "
@@ -38,6 +39,7 @@ TOOL = Tool(
             "customer_id": {"type": "string", "description": "Account id, digits, from list_accessible_customers."},
             "kind": {"type": "string", "enum": ["IMAGE", "VIDEO"]},
             "campaign_id": {"type": "string"},
+            "ad_group_id": {"type": "string"},
             "asset_group_id": {"type": "string"},
             "limit": {"type": "integer", "description": "At most 50; default 24."},
         },
@@ -85,27 +87,39 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         limit = max(1, min(int(arguments.get("limit") or DEFAULT_LIMIT), MAX_LIMIT))
     except (TypeError, ValueError):
         limit = DEFAULT_LIMIT
-    types = ", ".join(f"'{t}'" for t in TYPES[kind])
-    where, source, placed = [f"asset.type IN ({types})"], "asset", None
+    types = f"asset.type IN ({', '.join(repr(t) for t in TYPES[kind])})"
+    # (where the media is read from: the library or a placement, the placement's filter)
     if arguments.get("asset_group_id"):
         group = f"customers/{cid}/assetGroups/{_area.digits(arguments['asset_group_id'], 'asset_group_id')}"
-        source, placed = "asset_group_asset", "asset_group_asset"
-        where += [f"asset_group_asset.asset_group = '{group}'", "asset_group_asset.status != 'REMOVED'"]
+        sources = [("asset_group_asset", f"asset_group_asset.asset_group = '{group}'")]
+    elif arguments.get("ad_group_id"):
+        ad_group = f"customers/{cid}/adGroups/{_area.digits(arguments['ad_group_id'], 'ad_group_id')}"
+        sources = [("ad_group_asset", f"ad_group_asset.ad_group = '{ad_group}'")]
     elif arguments.get("campaign_id"):
         campaign = f"customers/{cid}/campaigns/{_area.digits(arguments['campaign_id'], 'campaign_id')}"
-        source, placed = "campaign_asset", "campaign_asset"
-        where += [f"campaign_asset.campaign = '{campaign}'", "campaign_asset.status != 'REMOVED'"]
-    select = _FIELDS + (f", {placed}.field_type, {placed}.primary_status, {placed}.primary_status_reasons" if placed else "")
-    # ponytail: no paging token (search pages are fixed by Google); LIMIT + has_more, narrow by kind or place instead
-    query = f"SELECT {select} FROM {source} WHERE {' AND '.join(where)} ORDER BY asset.id DESC LIMIT {limit + 1}"
+        # A Performance Max campaign's images sit in its asset groups; its logos may sit on the campaign.
+        sources = [("campaign_asset", f"campaign_asset.campaign = '{campaign}'"),
+                   ("asset_group_asset", f"asset_group.campaign = '{campaign}'")]
+    else:
+        sources = [("asset", "")]
     service = client.get_service("GoogleAdsService")
-    rows = list(_planning.with_retry(lambda: service.search(customer_id=cid, query=query)))
-    tiles = [_tile(row, placed) for row in rows[:limit]]
-    # Every match, a few small fields each, so the answer can count what the page does not show.
-    # ponytail: one unpaged read; cap it if an account ever holds tens of thousands of images
-    count_query = (f"SELECT asset.type, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels "
-                   f"FROM {source} WHERE {' AND '.join(where)}")
-    counted = list(_planning.with_retry(lambda: service.search(customer_id=cid, query=count_query)))
+    rows: list[tuple[Any, str | None]] = []
+    counted: list[Any] = []
+    for source, place in sources:
+        placed = None if source == "asset" else source
+        where = " AND ".join([types, *([place, f"{source}.status != 'REMOVED'"] if placed else [])])
+        select = _FIELDS + (f", {placed}.field_type, {placed}.primary_status, {placed}.primary_status_reasons" if placed else "")
+        # ponytail: no paging token (search pages are fixed by Google); LIMIT + has_more, narrow by kind or place instead
+        query = f"SELECT {select} FROM {source} WHERE {where} ORDER BY asset.id DESC LIMIT {limit + 1}"
+        rows += [(row, placed) for row in _planning.with_retry(lambda q=query: service.search(customer_id=cid, query=q))]
+        # Every match, a few small fields each, so the answer can count what the page does not show.
+        # ponytail: one unpaged read; cap it if an account ever holds tens of thousands of images
+        count_query = (f"SELECT asset.type, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels "
+                       f"FROM {source} WHERE {where}")
+        counted += list(_planning.with_retry(lambda q=count_query: service.search(customer_id=cid, query=q)))
+    if len(sources) > 1:  # each read is newest first already; merged, they are again
+        rows.sort(key=lambda pair: int(pair[0].asset.id), reverse=True)
+    tiles = [_tile(row, placed) for row, placed in rows[:limit]]
     images: dict[str, int] = {}
     videos = 0
     for row in counted:

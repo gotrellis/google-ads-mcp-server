@@ -1,4 +1,5 @@
-"""Tool: manage_asset_groups — Performance Max asset groups: pause or enable; add or remove their text (headlines, long
+"""Tool: manage_asset_groups — Performance Max asset groups: pause, enable, remove, rename, change their landing page,
+display paths and URL options; pause or enable one asset in a group; add or remove their text (headlines, long
 headlines, descriptions, business name) and their signals (search themes, audiences).
 
 Text keeps the launch's minimums and limits (``launch.performance_max``): removing below a minimum is refused unless the
@@ -14,12 +15,13 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from .. import settings
 from ..launch import performance_max as pmax
 from ..launch.assets import Launch
 from ..launch.tree import _text
-from . import _area
+from . import _area, _media
 from ._engine import ItemChange
-from .manage_assets import _Reads
+from .manage_assets import _Reads, _status
 
 #: Google's field type -> (what one is called, (fewest, most), characters): the launch's numbers.
 TEXTS = {field_type: (label, bounds, chars) for field_type, label, bounds, chars in pmax.TEXTS.values()}
@@ -35,12 +37,24 @@ _TEXT_RULES = ", ".join(
     for ft, (_, (lo, hi), chars) in TEXTS.items())
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
-CHANGES: dict[str, frozenset[str]] = {"AssetGroup": frozenset({"status"})}
+CHANGES: dict[str, frozenset[str]] = {
+    "AssetGroup": frozenset({"status", "name", "final_urls", "final_mobile_urls", "path1", "path2", "tracking_url_template",
+                             "final_url_suffix", "url_custom_parameters"}),
+    "AssetGroupAsset": frozenset({"status"}),
+}
+#: What a person calls the asset group fields on a change line.
+LABELS = {"final_urls": "final URL", "final_mobile_urls": "mobile final URLs", "path1": "display path 1",
+          "path2": "display path 2", "tracking_url_template": "Tracking template", "final_url_suffix": "Final URL suffix",
+          "url_custom_parameters": "Custom parameters"}
 
 TOOL = Tool(
     name="manage_asset_groups",
     description=(
-        "Performance Max asset groups. items: [{asset_group_id, status ENABLED/PAUSED}] to pause or enable; or "
+        "Performance Max asset groups. items: [{asset_group_id, status ENABLED/PAUSED/REMOVED (permanent, alone), name, "
+        "final_urls, final_mobile_urls ([] clears), path1, path2 (display paths, <= "
+        f"{pmax.PATH_CHARS} characters; \"\" clears), tracking_template, final_url_suffix, custom_parameters "
+        "[{key, value}]}] changes the group, only the fields given; [{asset_group_id, action PAUSE/ENABLE, asset_id, "
+        "field_type (HEADLINE, MARKETING_IMAGE, YOUTUBE_VIDEO...)}] pauses or enables one asset in it; "
         f"[{{asset_group_id, kind, action ADD/REMOVE, ...}}] for its text and signals. Text kinds (how many, characters): "
         f"{_TEXT_RULES}; the business name goes on the campaign when it uses brand guidelines. ADD with text, REMOVE "
         "with asset_id; text can't be edited, so replace it with a REMOVE and an ADD in the same call (needed at a "
@@ -58,11 +72,21 @@ TOOL = Tool(
                     "type": "object",
                     "properties": {
                         "asset_group_id": {"type": "string"},
-                        "status": {"type": "string", "enum": ["ENABLED", "PAUSED"]},
+                        "status": {"type": "string", "enum": ["ENABLED", "PAUSED", "REMOVED"]},
+                        "name": {"type": "string"},
+                        "final_urls": {"type": "array", "items": {"type": "string"}},
+                        "final_mobile_urls": {"type": "array", "items": {"type": "string"}},
+                        "path1": {"type": "string"},
+                        "path2": {"type": "string"},
+                        "tracking_template": {"type": "string"},
+                        "final_url_suffix": {"type": "string"},
+                        "custom_parameters": {"type": "array", "items": {"type": "object", "properties": {
+                            "key": {"type": "string"}, "value": {"type": "string"}}}},
                         "kind": {"type": "string", "enum": list(KINDS)},
-                        "action": {"type": "string", "enum": ["ADD", "REMOVE"]},
+                        "action": {"type": "string", "enum": ["ADD", "REMOVE", "PAUSE", "ENABLE"]},
+                        "field_type": {"type": "string", "description": "PAUSE / ENABLE: the asset's place in the group."},
                         "text": {"type": "string", "description": "ADD text or SEARCH_THEME: the new text."},
-                        "asset_id": {"type": "string", "description": "REMOVE text: the linked asset's id."},
+                        "asset_id": {"type": "string", "description": "REMOVE text, PAUSE / ENABLE: the linked asset's id."},
                         "signal_id": {"type": "string", "description": "REMOVE SEARCH_THEME / AUDIENCE: the signal's id."},
                         **{key: {"type": "string"} for key in AUDIENCE_KEYS},
                     },
@@ -126,6 +150,54 @@ def _check_themes(reads: _Reads, group: str, where: str, added: int, removed: in
                          f"group; this would make {total}.")
 
 
+#: The item keys of a change to the asset group itself.
+GROUP_KEYS = ("status", "name", "final_urls", "final_mobile_urls", "path1", "path2", *settings.URL_OPTIONS)
+
+
+def _group_change(client: Any, cid: str, group: str, item: dict[str, Any]) -> ItemChange:
+    """A change to the asset group itself: its status, name, landing pages, display paths, URL options; or its removal."""
+    where = f"Asset group {group.rsplit('/', 1)[-1]}"
+    if item.get("status") is not None and _area.status(item["status"], ("ENABLED", "PAUSED", "REMOVED")) == "REMOVED":
+        if any(item.get(k) is not None for k in GROUP_KEYS if k != "status"):
+            raise ValueError(f"{where}: an asset group being removed takes no other change.")
+        return _area.removal(client, cid, group, "asset group")
+    fields: dict[str, Any] = {}
+    if item.get("status") is not None:
+        fields["status"] = _area.status(item["status"])
+    if item.get("name") is not None:
+        fields["name"] = settings.text(item["name"], f"{where}: the name", pmax.NAME_CHARS)
+    if item.get("final_urls") is not None:
+        fields["final_urls"] = settings.urls(item["final_urls"], where)
+    if item.get("final_mobile_urls") is not None:  # [] clears them
+        fields["final_mobile_urls"] = settings.urls(item["final_mobile_urls"], where) if item["final_mobile_urls"] else []
+    for path in ("path1", "path2"):
+        if item.get(path) is not None:
+            fields[path] = settings.text(item[path], f"{where}: {path}", pmax.PATH_CHARS) if item[path] != "" else None
+    if "path1" in fields or "path2" in fields:  # Google: path 2 only with a path 1
+        now = {} if {"path1", "path2"} <= fields.keys() else _area.current(client, cid, "asset_group", group, ["path1", "path2"])
+        path1, path2 = fields.get("path1", now.get("path1")), fields.get("path2", now.get("path2"))
+        if path2 and not path1:
+            raise ValueError(f"{where}: path 2 needs path 1.")
+    fields.update(settings.url_options(item)[0])
+    if not fields:
+        raise ValueError(f"{where}: nothing to change.")
+    return ItemChange(resource="asset_group", key=group, operation="UPDATE", fields=fields, entity="Asset group",
+                      name_field="name", labels=LABELS)
+
+
+def _link_status(cid: str, group: str, item: dict[str, Any], action: str) -> tuple[ItemChange, _area.Parts]:
+    """One asset in the group paused or turned back on (its link; it still counts toward the group's minimums)."""
+    asset_id = _area.digits(item.get("asset_id"), "asset_id")
+    field_type = str(item.get("field_type") or "").upper()
+    if not field_type.replace("_", "").isalpha():
+        raise ValueError("PAUSE and ENABLE need asset_id and field_type, the asset's place in the group (e.g. HEADLINE, "
+                         "MARKETING_IMAGE, YOUTUBE_VIDEO).")
+    key = f"customers/{cid}/assetGroupAssets/{group.rsplit('/', 1)[-1]}~{asset_id}~{field_type}"
+    words = TEXTS[field_type][0] if field_type in TEXTS else _media.SHAPE_WORDS.get(field_type, field_type.lower().replace("_", " "))
+    return (_status("asset_group_asset", key, action, "Asset group asset"),
+            [(f"customers/{cid}/assets/{asset_id}", "Asset"), f" ({words}) in ", (group, "asset group")])
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     items = _area.items_of(arguments)
@@ -144,13 +216,15 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     themes: dict[str, list[int]] = {}  # group -> [search themes added, removed]
     for index, (item, group) in enumerate(zip(items, groups, strict=True)):
         group_id = group.rsplit("/", 1)[-1]
-        if not item.get("kind"):
-            if item.get("status") is None:
-                raise ValueError(f"Asset group {group_id}: nothing to change.")
-            statuses.append(ItemChange(resource="asset_group", key=group, operation="UPDATE",
-                                       fields={"status": _area.status(item["status"])}, entity="Asset group", name_field="name"))
+        kind, action = str(item.get("kind") or "").upper(), str(item.get("action") or "").upper()
+        if action in ("PAUSE", "ENABLE"):
+            change, parts = _link_status(cid, group, item, action)
+            statuses.append(change)
+            pending.append((change, parts))
             continue
-        kind, action = str(item["kind"]).upper(), str(item.get("action") or "").upper()
+        if not kind:
+            statuses.append(_group_change(client, cid, group, item))
+            continue
         if kind not in KINDS or action not in ("ADD", "REMOVE"):
             raise ValueError(f"kind must be one of {', '.join(KINDS)}, with action ADD or REMOVE.")
         where, ref = _area.called(found, group, "asset group"), f"items[{index}]"

@@ -74,10 +74,26 @@ class YouTubeIdTests(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 self.assertEqual(_media.youtube_id(value), "dQw4w9WgXcQ")
+
+    def test_youtube_link_forms(self):
+        for value in (
+            "youtube.com/watch?v=dQw4w9WgXcQ",
+            "www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "youtu.be/dQw4w9WgXcQ",
+            "https://www.youtube.com/embed/dQw4w9WgXcQ?start=4",
+            "https://www.youtube.com/live/dQw4w9WgXcQ?si=x",
+            "https://www.youtube.com/v/dQw4w9WgXcQ",
+            "m.youtube.com/shorts/dQw4w9WgXcQ",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(_media.youtube_id(value), "dQw4w9WgXcQ")
         for value in (
             "abc",
             "https://vimeo.com/1",
             "https://evil.example/watch?v=dQw4w9WgXcQ",
+            "evil.example/embed/dQw4w9WgXcQ",
+            "ftp://youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com/user/dQw4w9WgXcQ",
             "",
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -85,11 +101,15 @@ class YouTubeIdTests(unittest.TestCase):
 
 
 class _Search:
+    """Answers every query with ``rows``, or with ``rows[source]`` for a query FROM that source (a dict)."""
+
     def __init__(self, rows):
         self.rows, self.queries = rows, []
 
     def search(self, customer_id, query):
         self.queries.append(query)
+        if isinstance(self.rows, dict):
+            return self.rows.get(query.split(" FROM ")[1].split()[0], [])
         return self.rows
 
 
@@ -102,7 +122,7 @@ def _asset_row(asset_id, kind, **fields):
     link = (NS(field_type=NS(name=fields["field_type"]), primary_status=NS(name=fields.get("status", "ELIGIBLE")),
                primary_status_reasons=[NS(name=r) for r in fields.get("reasons", [])])
             if "field_type" in fields else None)
-    return NS(asset=asset, asset_group_asset=link, campaign_asset=link)
+    return NS(asset=asset, asset_group_asset=link, campaign_asset=link, ad_group_asset=link)
 
 
 class ListMediaTests(unittest.TestCase):
@@ -152,17 +172,33 @@ class ListMediaTests(unittest.TestCase):
         self.assertNotIn("LIMIT", queries[1])  # the count reads every row, the page only its own
 
     def test_a_placed_asset_says_whether_google_lets_it_serve(self):
-        out, queries = self._call([
+        out, queries = self._call({"campaign_asset": [
             _asset_row(71, "IMAGE", name="hero", width=1200, height=1200, field_type="BUSINESS_LOGO",
                        status="NOT_ELIGIBLE", reasons=["ASSET_DISAPPROVED"]),
             _asset_row(72, "IMAGE", name="banner", width=1200, height=628, field_type="AD_IMAGE",
                        status="PENDING", reasons=["ASSET_UNDER_REVIEW"]),
-            _asset_row(73, "IMAGE", name="ok", width=1200, height=1200, field_type="AD_IMAGE")], campaign_id="11")
+            _asset_row(73, "IMAGE", name="ok", width=1200, height=1200, field_type="AD_IMAGE")]}, campaign_id="11")
         self.assertIn("campaign_asset.primary_status", queries[0])
-        self.assertEqual([a["status"] for a in out["assets"]],
+        self.assertEqual([a["status"] for a in sorted(out["assets"], key=lambda a: a["asset_id"])],
                          ["not eligible (asset disapproved)", "pending (asset under review)", "eligible"])
         library, _ = self._call([_asset_row(74, "IMAGE", width=10, height=10)])
         self.assertNotIn("status", library["assets"][0])  # only a placement has a status
+
+    def test_list_media_campaign_includes_asset_group_images(self):
+        rows = {"campaign_asset": [_asset_row(70, "IMAGE", width=1200, height=1200, field_type="LOGO")],
+                "asset_group_asset": [_asset_row(71, "IMAGE", width=1200, height=628, field_type="MARKETING_IMAGE")]}
+        out, queries = self._call(rows, campaign_id="12", kind="IMAGE")
+        group_query = next(q for q in queries if "FROM asset_group_asset" in q)
+        self.assertIn("asset_group.campaign = 'customers/6584437513/campaigns/12'", group_query)
+        self.assertIn("asset_group_asset.status != 'REMOVED'", group_query)
+        self.assertEqual([(a["asset_id"], a["placed_as"]) for a in out["assets"]], [("71", "landscape image"), ("70", "logo")])
+        self.assertEqual(out["counts"]["images"], {"square 1:1": 1, "landscape 1.91:1": 1})
+
+    def test_filtered_by_ad_group(self):
+        out, queries = self._call({"ad_group_asset": [_asset_row(71, "IMAGE", width=1200, height=1200, field_type="AD_IMAGE")]},
+                                  ad_group_id="7")
+        self.assertIn("ad_group_asset.ad_group = 'customers/6584437513/adGroups/7'", queries[0])
+        self.assertEqual(out["assets"][0]["placed_as"], "image")
 
     def test_page_size_is_capped_at_50(self):
         rows = [_asset_row(i, "IMAGE", name=str(i), width=10, height=10) for i in range(51)]

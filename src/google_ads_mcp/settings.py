@@ -263,6 +263,8 @@ def _custom_parameters(a: dict[str, Any], cid: str = "") -> Built:
     params = a.get("custom_parameters")
     if params is None:
         return {}, []
+    if not isinstance(params, list) or not all(isinstance(p, dict) and p.get("key") and p.get("value") is not None for p in params):
+        raise ValueError("custom_parameters is a list of {key, value}.")
     if len(params) > 8:
         raise ValueError("At most 8 custom parameters.")
     return {"url_custom_parameters": [{"key": str(p["key"]), "value": str(p["value"])} for p in params]}, ["url_custom_parameters"]

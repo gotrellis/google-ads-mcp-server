@@ -1,9 +1,10 @@
-"""Tool: manage_product_groups — Shopping product group bids, and splitting, excluding and including product groups of a
-Shopping ad group or product filters of a Performance Max asset group.
+"""Tool: manage_product_groups — Shopping product group bids, and splitting, un-splitting, excluding and including
+product groups of a Shopping ad group or product filters of a Performance Max asset group, or replacing the whole tree.
 
-A bid is a plain update. A listing group can't be edited in place (research/03 §2.11, research/02 §3.4): SPLIT, EXCLUDE
-and INCLUDE read the current tree, then remove the group and recreate it (with its new groups) in one all-or-nothing
-request. The tree is checked as at launch (``launch.listing_groups``).
+A bid is a plain update. A listing group can't be edited in place (research/03 §2.11, research/02 §3.4): SPLIT,
+UNSPLIT, EXCLUDE and INCLUDE read the current tree, then remove the group (UNSPLIT: what is under it first) and recreate
+it (with its new groups) in one all-or-nothing request; REPLACE_TREE removes the whole tree and builds the new one in
+one request. The tree is checked as at launch (``launch.listing_groups``).
 """
 
 from __future__ import annotations
@@ -19,24 +20,32 @@ from ..launch.tree import _Ids
 from . import _area, _engine
 from ._engine import ItemChange
 
-ACTIONS = ("BID", "SPLIT", "EXCLUDE", "INCLUDE")
+ACTIONS = ("BID", "SPLIT", "UNSPLIT", "EXCLUDE", "INCLUDE", "REPLACE_TREE")
 
-#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
-CHANGES: dict[str, frozenset[str]] = {"AdGroupCriterion": frozenset({"cpc_bid_micros"})}
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py). A product filter's
+#: value is changed by rebuilding (REPLACE_TREE, SPLIT, UNSPLIT), Google's way for listing groups.
+CHANGES: dict[str, frozenset[str]] = {
+    "AdGroupCriterion": frozenset({"cpc_bid_micros"}),
+    "AssetGroupListingGroupFilter": frozenset(f"case_value.{member}" for member, _ in listing_groups._MEMBER.values()),
+}
 
 TOOL = Tool(
     name="manage_product_groups",
     description=(
         "Product groups of a Shopping ad group (ad_group_id + criterion_id) or product filters of a Performance Max "
         "asset group (asset_group_id + filter_id). items: [{ad_group_id | asset_group_id, criterion_id | filter_id, "
-        "action BID (default) / SPLIT / EXCLUDE / INCLUDE, cpc_bid?, split?}]. BID sets a Shopping product group's max "
+        "action BID (default) / SPLIT / UNSPLIT / EXCLUDE / INCLUDE, cpc_bid?, split?}]. BID sets a Shopping product group's max "
         "CPC (account currency); Performance Max filters take no bids. SPLIT turns a last group into groups by one "
         "dimension: split {dimension brand/category/item_id/condition/custom_label/product_type/channel, children "
         "[{value, bid?, excluded?, level?, index?}]}; an 'Everything else' group is added when none is given (value "
         "null), and under Manual CPC new groups take cpc_bid or the split group's bid. New groups keep the split group's status "
-        "and URL options (final_url_suffix, tracking_url_template, url_custom_parameters) unless a child sets its own. "
-        "EXCLUDE stops a last group "
-        "serving; INCLUDE brings an excluded one back (with cpc_bid under Manual CPC). Find them with search on "
+        "and URL options (tracking_template, final_url_suffix, custom_parameters [{key, value}]) unless a child sets its own. "
+        "UNSPLIT turns a split group back into one group, removing the groups under it (cpc_bid under Manual CPC). "
+        "EXCLUDE stops a last group serving; INCLUDE brings an excluded one back (with cpc_bid under Manual CPC). "
+        "REPLACE_TREE {ad_group_id | asset_group_id, tree} replaces the whole tree in one request: tree null is one group "
+        "of all products, else {dimension, children: [{value (null: Everything else, exactly one per split), bid?, "
+        "excluded?, dimension?, children?, status?, URL options?}]}, under Manual CPC a group without bid takes the ad "
+        "group's default bid; send it alone for that group. Find them with search on "
         "ad_group_criterion where type = LISTING_GROUP, or on asset_group_listing_group_filter." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -54,7 +63,8 @@ TOOL = Tool(
                         "action": {"type": "string", "enum": list(ACTIONS)},
                         "cpc_bid": {"type": "number"},
                         "split": {"type": "object", "description": "SPLIT only: {dimension, children: [{value, bid?, excluded?, status?, "
-                                  "final_url_suffix?, tracking_url_template?, url_custom_parameters?}]}."},
+                                  "tracking_template?, final_url_suffix?, custom_parameters?}]}."},
+                        "tree": {"type": ["object", "null"], "description": "REPLACE_TREE only: the whole new tree."},
                     },
                 },
             },
@@ -85,20 +95,26 @@ def _bid(client: Any, cid: str, item: dict[str, Any], seen: dict[str, tuple[str,
     return change
 
 
-def _node(cid: str, item: dict[str, Any]) -> tuple[str, str, str]:
-    """(owner key, node key, the refusal when the node isn't in its owner's tree) of one item."""
+def _owner(cid: str, item: dict[str, Any]) -> str:
+    """The Shopping ad group or Performance Max asset group whose tree an item changes."""
     if item.get("asset_group_id") is not None and item.get("ad_group_id") is not None:
         raise ValueError("Give ad_group_id (a Shopping product group) or asset_group_id (a Performance Max product "
                          "filter), not both.")
     if item.get("asset_group_id") is not None:
-        group = _area.digits(item.get("asset_group_id"), "asset_group_id")
+        return f"customers/{cid}/assetGroups/{_area.digits(item.get('asset_group_id'), 'asset_group_id')}"
+    return f"customers/{cid}/adGroups/{_area.digits(item.get('ad_group_id'), 'ad_group_id')}"
+
+
+def _node(cid: str, item: dict[str, Any]) -> tuple[str, str, str]:
+    """(owner key, node key, the refusal when the node isn't in its owner's tree) of one item."""
+    owner = _owner(cid, item)
+    group = owner.rsplit("/", 1)[-1]
+    if "/assetGroups/" in owner:
         node = _area.digits(item.get("filter_id"), "filter_id")
-        return (f"customers/{cid}/assetGroups/{group}", f"customers/{cid}/assetGroupListingGroupFilters/{group}~{node}",
+        return (owner, f"customers/{cid}/assetGroupListingGroupFilters/{group}~{node}",
                 f"Product filter {node} was not found in asset group {group}.")
-    ad_group = _area.digits(item.get("ad_group_id"), "ad_group_id")
     node = _area.digits(item.get("criterion_id"), "criterion_id")
-    return (f"customers/{cid}/adGroups/{ad_group}", f"customers/{cid}/adGroupCriteria/{ad_group}~{node}",
-            f"Product group {node} was not found in ad group {ad_group}.")
+    return (owner, f"customers/{cid}/adGroupCriteria/{group}~{node}", f"Product group {node} was not found in ad group {group}.")
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
@@ -111,6 +127,11 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         action = str(item.get("action") or "BID").upper()
         if action not in ACTIONS:
             raise ValueError(f"action must be one of {', '.join(ACTIONS)}.")
+        if action == "REPLACE_TREE":
+            if "tree" not in item:
+                raise ValueError("REPLACE_TREE needs tree: the whole new tree (null for one group of all products).")
+            trees.setdefault(_owner(cid, item), []).append({**item, "action": action})
+            continue
         owner, node, _ = _node(cid, item)
         if "/assetGroups/" in owner and (action == "BID" or item.get("cpc_bid") is not None):
             raise ValueError("Performance Max product filters take no bids.")
@@ -141,6 +162,13 @@ def _rebuilt(client: Any, cid: str, trees: dict[str, list[dict[str, Any]]], seen
     for owner, items in trees.items():
         tree = listing_groups.read_tree(client, cid, owner)
         manual = "/adGroups/" in owner and _area.bidding_of(client, cid, ad_group=owner, seen=seen)[0] in _area.USES_BIDS
+        if any(item["action"] == "REPLACE_TREE" for item in items):
+            if len(items) > 1:
+                raise ValueError("REPLACE_TREE replaces the whole tree; send it alone for that ad group or asset group.")
+            default = int(_area.current(client, cid, "ad_group", owner, ["cpc_bid_micros"]).get("cpc_bid_micros") or 0) if manual else 0
+            out += listing_groups.replace_items(cid, ids, owner, tree, items[0]["tree"], manual_cpc=manual,
+                                                default_bid_micros=default or None)
+            continue
         changed = set()
         for item in items:
             _, node, missing = _node(cid, item)

@@ -6,9 +6,10 @@ else". A node without a ``dimension`` splits along its parent's. Items come out 
 with temporary ids from ``_Ids``, so the same tree always gives the same request.
 
 A tree read from Google (``read_tree``) has the same shape, with each node's resource name as ``id`` (the root too: a
-root with no children is the single group "All products"). ``change`` applies SPLIT / EXCLUDE / INCLUDE to it and
-``rebuild_items`` removes each changed node and recreates it, with its new children, in one request: listing groups are
-immutable (research/03 §2.11, research/02 §3.4).
+root with no children is the single group "All products"). ``change`` applies SPLIT / EXCLUDE / INCLUDE / UNSPLIT to it
+and ``rebuild_items`` removes each changed node (and, for UNSPLIT, everything under it, children first) and recreates it,
+with its new children, in one request; ``replace_items`` removes a whole tree and builds a new one in one request.
+Remove-and-rebuild is Google's way to change listing groups (research/03 §2.11, research/02 §3.4).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import settings
 from ..tools import _engine, _planning
 from ..tools._area import micros, status
 from ..tools._engine import ItemChange
@@ -262,9 +264,9 @@ def _read_node(obj: Any, prefix: str, parent_field: str) -> tuple[dict[str, Any]
     node["bid_micros"] = int(getattr(obj, "cpc_bid_micros", 0) or 0)
     if prefix:
         state = _engine._plain(obj.status)
-        node["keep"] = _kept({"status": state if state in ("ENABLED", "PAUSED") else None, "final_url_suffix": obj.final_url_suffix,
-                              "tracking_url_template": obj.tracking_url_template,
-                              "url_custom_parameters": [{"key": p.key, "value": p.value} for p in obj.url_custom_parameters]},
+        node["keep"] = _kept({"status": state if state in ("ENABLED", "PAUSED") else None,
+                              "final_url_suffix": obj.final_url_suffix or None, "tracking_template": obj.tracking_url_template or None,
+                              "custom_parameters": [{"key": p.key, "value": p.value} for p in obj.url_custom_parameters] or None},
                              "A product group")
     return node, _engine._get(obj, parent_field) or ""
 
@@ -326,19 +328,14 @@ def _new(node: dict[str, Any]) -> dict[str, Any]:
 
 
 def _kept(given: dict[str, Any], where: str) -> dict[str, Any]:
-    """The status and URL options set in ``given``, in Google's shape."""
-    out: dict[str, Any] = {}
-    if given.get("status"):
-        out["status"] = status(given["status"])
-    for key in ("final_url_suffix", "tracking_url_template"):
-        if given.get(key):
-            out[key] = str(given[key])
-    params = given.get("url_custom_parameters")
-    if params:
-        if not isinstance(params, list) or not all(isinstance(p, dict) and p.get("key") for p in params):
-            raise ValueError(f"{where}: url_custom_parameters is a list of {{key, value}}.")
-        out["url_custom_parameters"] = [{"key": str(p["key"]), "value": str(p.get("value") or "")} for p in params]
-    return out
+    """The status and URL options set in ``given`` (the launch's keys: tracking_template, final_url_suffix,
+    custom_parameters), in Google's shape, built by ``settings.url_options``; an empty one sets nothing."""
+    out: dict[str, Any] = {"status": status(given["status"])} if given.get("status") else {}
+    try:
+        built = settings.url_options(given)[0]
+    except ValueError as error:
+        raise ValueError(f"{where}: {error}") from None
+    return {**out, **{path: value for path, value in built.items() if value}}
 
 
 def _inherit(node: dict[str, Any], keep: dict[str, Any], where: str) -> None:
@@ -348,14 +345,35 @@ def _inherit(node: dict[str, Any], keep: dict[str, Any], where: str) -> None:
         _inherit(child, node["keep"], where)
 
 
+def _children_first(node: dict[str, Any]) -> list[str]:
+    """The ids of a read node and everything under it, every child before its parent."""
+    return [*(rn for child in node.get("children") or [] for rn in _children_first(child)), node["id"]]
+
+
 def change(tree: dict[str, Any], node_id: str, action: str, *, split: Any = None, bid: float | None = None,
            manual_cpc: bool = False) -> None:
-    """Apply one SPLIT, EXCLUDE or INCLUDE to a read tree, refusing in words what Google would refuse, naming the node
-    by its path. SPLIT makes a last group a split one with ``split``'s groups plus an "Everything else" group; under
-    Manual CPC its new groups take ``bid``, else the split group's own bid. INCLUDE under Manual CPC needs ``bid``."""
-    n = next(n for n in _flatten(tree) if n.id == node_id)
+    """Apply one SPLIT, EXCLUDE, INCLUDE or UNSPLIT to a read tree, refusing in words what Google would refuse, naming
+    the node by its path. SPLIT makes a last group a split one with ``split``'s groups plus an "Everything else" group;
+    under Manual CPC its new groups take ``bid``, else the split group's own bid. INCLUDE under Manual CPC needs
+    ``bid``. UNSPLIT turns a split group back into one group (``bid`` under Manual CPC); what was under it is kept as
+    ``dropped`` for ``rebuild_items`` to remove first."""
+    flat = _flatten(tree)
+    n = next(n for n in flat if n.id == node_id)
     source = find(tree, node_id)
     where = n.path[:1].upper() + n.path[1:]
+    if action == "UNSPLIT":
+        if n.leaf:
+            raise ValueError(f"{where} isn't split.")
+        if manual_cpc and bid is None:
+            raise ValueError(f"{where}: under Manual CPC the merged product group needs its bid; give cpc_bid.")
+        if not manual_cpc and bid is not None:
+            raise ValueError(f"{where}: bids on product groups apply only with Manual CPC bidding; leave cpc_bid out.")
+        paths = {x.id: x.path for x in flat}
+        source["dropped"] = [(rn, paths[rn]) for rn in _children_first(source)[:-1]]
+        source["children"], source["excluded"], source["bid"] = [], False, bid
+        if n.parent is None:
+            source["dimension"] = None
+        return
     if not n.leaf:
         raise ValueError(f"{where} is split into groups; {action.lower()} one of its last groups instead.")
     if action == "SPLIT":
@@ -416,12 +434,38 @@ def rebuild_items(cid: str, ids: _Ids, owner_key: str, tree: dict[str, Any], cha
         if n.id and n.id not in changed:
             continue
         if n.id:
-            word = "product group" if shopping else "product filter"
-            removes.append(ItemChange(resource=resource, key=n.id, operation="REMOVE", entity=word.capitalize(),
-                                      name=f"{word} {n.path}", reads=["status"] if shopping else []))
+            for rn, path in [*(find(tree, n.id).get("dropped") or []), (n.id, n.path)]:  # what was under it first
+                removes.append(_remove(resource, rn, path))
         parent = keys[n.parent] if n.parent is not None else None
         creates.append(_criterion(n, keys[i], parent, owner_key, manual_cpc, None) if shopping
                        else _filter(n, keys[i], parent, owner_key))
+    return removes + creates
+
+
+def _remove(resource: str, rn: str, path: str) -> ItemChange:
+    shopping = resource == "ad_group_criterion"
+    word = "product group" if shopping else "product filter"
+    return ItemChange(resource=resource, key=rn, operation="REMOVE", entity=word.capitalize(), name=f"{word} {path}",
+                      reads=["status"] if shopping else [])
+
+
+def replace_items(cid: str, ids: _Ids, owner_key: str, old: dict[str, Any] | None, new: Any, *, manual_cpc: bool,
+                  default_bid_micros: int | None = None) -> list[ItemChange]:
+    """One request replacing a whole tree: every node of ``old`` (a read tree, or None) removed, every child before its
+    parent, then ``new`` (a tree as at launch, None for one group of all products) checked and created as at launch.
+    A new Shopping group may set its status and URL options, and passes them to the groups under it."""
+    if new is not None and not isinstance(new, dict):
+        raise ValueError("tree is null (one group of all products) or {dimension, children: [{value, ...}]}.")
+    resource = _TREES[owner_key.split("/")[2]][0]
+    removes = []
+    if old is not None:
+        paths = {n.id: n.path for n in _flatten(old)}
+        removes = [_remove(resource, rn, paths[rn]) for rn in _children_first(old)]
+    if new is not None:
+        new = _new(new)
+        _inherit(new, {}, "The new product groups")
+    creates = (ad_group_items(cid, ids, owner_key, new, manual_cpc=manual_cpc, default_bid_micros=default_bid_micros)
+               if resource == "ad_group_criterion" else asset_group_items(cid, ids, owner_key, new))
     return removes + creates
 
 

@@ -556,6 +556,32 @@ class MediaRuleTests(unittest.TestCase):
             _call(manage_assets, ads, items=[{"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP",
                                               "asset_group_id": "5", "asset_id": "70"}])
 
+    def test_an_old_image_under_todays_minimum_can_be_removed(self):
+        small = {f"customers/{CID}/assets/73": ("asset", {"name": "old", "image_asset.full_size.width_pixels": 250,
+                                                          "image_asset.full_size.height_pixels": 250}),
+                 f"customers/{CID}/assetGroupAssets/5~73~SQUARE_MARKETING_IMAGE": ("asset_group_asset", {"status": "ENABLED"})}
+        ads = _MediaAds(_media_state(**small), group_links=[*FULL_GROUP, ("SQUARE_MARKETING_IMAGE", "73")])
+        _call(manage_assets, ads, items=[{"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP", "asset_group_id": "5",
+                                          "asset_id": "73"}])
+        self.assertEqual(_ops(ads), [{"asset_group_asset_operation": {
+            "remove": f"customers/{CID}/assetGroupAssets/5~73~SQUARE_MARKETING_IMAGE"}}])
+        with self.assertRaisesRegex(ValueError, "at least 300×300"):  # it still can't be placed again
+            _call(manage_assets, _MediaAds(_media_state(**small), group_links=FULL_GROUP), items=[
+                {"kind": "IMAGE", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5", "asset_id": "73"}])
+
+    def test_a_feed_only_asset_group_can_drop_its_last_image(self):
+        state = _media_state(**_square("70"), **{
+            GROUP: ("asset_group", {"name": "Spring PMax", "campaign": PMAX}),
+            PMAX: ("campaign", {"name": "Spring", "advertising_channel_type": "PERFORMANCE_MAX", "brand_guidelines_enabled": True,
+                                "shopping_setting.merchant_id": 123}),
+            f"customers/{CID}/assetGroupAssets/5~70~SQUARE_MARKETING_IMAGE": ("asset_group_asset", {"status": "ENABLED"})})
+        item = {"kind": "IMAGE", "action": "REMOVE", "level": "ASSET_GROUP", "asset_group_id": "5", "asset_id": "70"}
+        out = _call(manage_assets, _MediaAds(state, group_links=[("SQUARE_MARKETING_IMAGE", "70")]), items=[item])
+        self.assertEqual(out["status"], "PROPOSED")
+        state[PMAX][1]["shopping_setting.merchant_id"] = 0  # not retail: the group needs its square image
+        with self.assertRaisesRegex(ValueError, "no square image"):
+            _call(manage_assets, _MediaAds(state, group_links=[("SQUARE_MARKETING_IMAGE", "70")]), items=[item])
+
     def test_replacing_the_only_square_image_in_one_call_is_allowed_and_kept_together(self):
         ads = _MediaAds(_media_state(**_square("70"), **{
             f"customers/{CID}/assetGroupAssets/5~70~SQUARE_MARKETING_IMAGE": ("asset_group_asset", {"status": "ENABLED"})}),

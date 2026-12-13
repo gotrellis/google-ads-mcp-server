@@ -32,7 +32,8 @@ class _GroupAds(FakeAds):
 
     def __init__(self, texts=FULL_TEXT, themes=0, brand_guidelines=False, audiences=0):
         state = {
-            GROUP: ("asset_group", {"name": "Spring PMax", "status": "ENABLED", "campaign": CAMPAIGN}),
+            GROUP: ("asset_group", {"name": "Spring PMax", "status": "ENABLED", "campaign": CAMPAIGN,
+                                    "final_urls": ["https://rugs.example/spring"], "path1": "", "path2": ""}),
             CAMPAIGN: ("campaign", {"name": "PMax", "brand_guidelines_enabled": brand_guidelines}),
             **{_link(ft, a): ("asset_group_asset", {"status": "ENABLED"}) for ft, a, _ in texts},
             **{f"customers/{CID}/assetGroupSignals/5~{900 + i}": ("asset_group_signal", {"search_theme.text": f"theme {i}"})
@@ -45,6 +46,8 @@ class _GroupAds(FakeAds):
         self.texts, self.themes = list(texts), themes
 
     def search(self, customer_id, query):
+        if "FROM asset_group_asset WHERE asset_group.resource_name" in query:  # what removing the group stops
+            return [NS(asset_group_asset=NS(resource_name=_link(ft, a))) for ft, a, _ in self.texts]
         if "asset_group_asset.asset_group =" in query:
             return [NS(asset_group_asset=NS(field_type=NS(name=ft), asset=f"customers/{CID}/assets/{a}"),
                        asset=NS(text_asset=NS(text=text))) for ft, a, text in self.texts]
@@ -81,6 +84,48 @@ class StatusTests(unittest.TestCase):
     def test_placing_an_existing_asset_still_points_to_manage_assets(self):
         with self.assertRaisesRegex(ValueError, "manage_assets \\(level ASSET_GROUP\\)"):
             _call(_GroupAds(), items=[{"asset_group_id": "5", "add_asset_id": "77", "field_type": "HEADLINE"}])
+
+
+class EditTests(unittest.TestCase):
+    def test_rename_asset_group_and_url(self):
+        ads = _GroupAds()
+        out = _call(ads, items=[{"asset_group_id": "5", "name": "Summer PMax", "final_urls": ["https://rugs.example/summer"],
+                                 "path1": "rugs", "path2": "summer", "tracking_template": "{lpurl}?src=pmax"}])
+        op = _ops(ads)[0]["asset_group_operation"]
+        self.assertEqual(op["update"], {"resource_name": GROUP, "name": "Summer PMax", "final_urls": ["https://rugs.example/summer"],
+                                        "path1": "rugs", "path2": "summer", "tracking_url_template": "{lpurl}?src=pmax"})
+        self.assertEqual(sorted(op["update_mask"]["paths"]), ["final_urls", "name", "path1", "path2", "tracking_url_template"])
+        lines = {line["field_readable"]: line for line in out["change_items"]}
+        self.assertEqual((lines["name"]["original_value_readable"], lines["name"]["value_readable"]), ("Spring PMax", "Summer PMax"))
+
+    def test_path2_needs_path1_and_urls_are_checked(self):
+        for item, message in (({"path2": "summer"}, "path 2 needs path 1"),
+                              ({"final_urls": ["rugs.example"]}, "http"),
+                              ({"name": "x" * 129}, "the most is 128"),
+                              ({"path1": "x" * 16}, "the most is 15")):
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, message):
+                _call(_GroupAds(), items=[{"asset_group_id": "5", **item}])
+
+    def test_remove_asset_group(self):
+        ads = _GroupAds()
+        out = _call(ads, items=[{"asset_group_id": "5", "status": "REMOVED"}])
+        self.assertEqual(_ops(ads), [{"asset_group_operation": {"remove": GROUP}}])
+        warnings = out["change_items"][0]["warnings"]
+        self.assertIn("Removing this asset group is permanent: Google can't restore it.", warnings)
+        self.assertIn(f"It also stops {len(FULL_TEXT)} assets.", warnings)
+        with self.assertRaisesRegex(ValueError, "takes no other change"):
+            _call(_GroupAds(), items=[{"asset_group_id": "5", "status": "REMOVED", "name": "Gone"}])
+
+    def test_pause_and_enable_one_asset_link(self):
+        ads = _GroupAds()
+        out = _call(ads, items=[{"asset_group_id": "5", "action": "PAUSE", "asset_id": "61", "field_type": "HEADLINE"}])
+        self.assertEqual(_ops(ads), [{"asset_group_asset_operation": {
+            "update": {"resource_name": _link("HEADLINE", "61"), "status": "PAUSED"}, "update_mask": {"paths": ["status"]}}}])
+        line = out["change_items"][0]
+        self.assertEqual((line["original_value_readable"], line["value_readable"]), ("Enabled", "Paused"))
+        self.assertEqual(line["primary_key_readable"], 'Asset 61 (headline) in asset group "Spring PMax"')
+        with self.assertRaisesRegex(ValueError, "field_type"):
+            _call(_GroupAds(), items=[{"asset_group_id": "5", "action": "ENABLE", "asset_id": "61"}])
 
 
 class TextTests(unittest.TestCase):

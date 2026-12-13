@@ -149,31 +149,14 @@ Asset:
   promotion_asset.promotion_qr_code_info: "out on purpose: an in-store QR code to redeem the promotion; ecommerce promotions use a code (promotion_code) or a minimum order"
 
 AssetGroup:
-  final_mobile_urls: "pending: F10"
-  final_url_suffix: "pending: F10"
-  final_urls: "pending: F10"
   google_local_services_info: "out of scope: Local Services campaigns (D61)"
-  name: "pending: F10"
-  path1: "pending: F10"
-  path2: "pending: F10"
-  tracking_url_template: "pending: F10"
-  url_custom_parameters.key: "pending: F10"
-  url_custom_parameters.value: "pending: F10"
 
 AssetGroupAsset:
-  field_type: "pending: F10"
-  status: "pending: F10"
+  field_type: "an asset's place is part of the link's resource name (asset group~asset~field type), so a move is a new link: remove it and add it as the other kind (manage_assets kind ASSET, or manage_asset_groups for text), which keeps each kind's minimums checked"
 
 AssetGroupListingGroupFilter:
-  case_value.product_brand: "pending: F10"
-  case_value.product_category: "pending: F10"
-  case_value.product_channel: "pending: F10"
-  case_value.product_condition: "pending: F10"
-  case_value.product_custom_attribute: "pending: F10"
-  case_value.product_item_id: "pending: F10"
-  case_value.product_type: "pending: F10"
-  case_value.retail_filter_bundle: "pending: F10"
-  case_value.webpage: "pending: F10"
+  case_value.retail_filter_bundle: "Google: retail filter bundles (Retail Product Tags) are for allowlisted accounts only, as at launch (launch exclusions)"
+  case_value.webpage: "out on purpose: a URL filter on a page feed (listing_source WEBPAGE) for a non-retail Performance Max asset group; Qore's product filters are Merchant Center listings (SHOPPING), and a page feed's pages and labels change with manage_assets PAGE_FEED"
 
 UserList:
   account_user_list_status: "pending: F11"

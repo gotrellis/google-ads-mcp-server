@@ -122,15 +122,17 @@ def shape_name(width: int, height: int) -> str:
     return next((name for target, name in NAMED_SHAPES if abs(ratio - target) <= target * RATIO_TOLERANCE), OTHER_SHAPE)
 
 
-def field_type_for(kind: str, place: str, width: int, height: int) -> str:
-    """Google's field type for an image of this size at this place; refuses a shape or size Google does not take."""
+def field_type_for(kind: str, place: str, width: int, height: int, *, minimum: bool = True) -> str:
+    """Google's field type for an image of this size at this place; refuses a shape or size Google does not take.
+    ``minimum=False`` (a link being removed or paused) skips the size check: an image placed before today's minimums
+    can still be taken out."""
     shapes = SHAPES.get((place, kind))
     if not shapes:
         raise ValueError(f"A {kind.lower()} cannot go there.")
     ratio = width / height if height else 0
     for target, shape, field_type, min_width, min_height in shapes:
         if abs(ratio - target) <= target * RATIO_TOLERANCE:
-            if width < min_width or height < min_height:
+            if minimum and (width < min_width or height < min_height):
                 raise ValueError(
                     f"A {shape} {SHAPE_WORDS[field_type]} must be at least {min_width}×{min_height}; this one is "
                     f"{width}×{height}."
@@ -157,18 +159,20 @@ def check_field_type(field_type: str, width: int, height: int) -> None:
 
 
 def youtube_id(value: str) -> str:
-    """The 11-character video id from an id or a YouTube link (watch, youtu.be, shorts)."""
+    """The 11-character video id from an id or a YouTube link (watch, youtu.be, shorts, embed, live, v), with or
+    without https://."""
     text = str(value or "").strip()
     if _YOUTUBE_ID.fullmatch(text):
         return text
-    parts = urlsplit(text)
+    parts = urlsplit(text if "://" in text else f"https://{text}")
     host = (parts.hostname or "").lower()
     candidate = ""
+    segments = parts.path.split("/")
     if host == "youtu.be":
-        candidate = parts.path.strip("/").split("/")[0]
+        candidate = segments[1] if len(segments) > 1 else ""
     elif host in _YOUTUBE_HOSTS:
-        if parts.path.startswith("/shorts/"):
-            candidate = parts.path.split("/")[2]
+        if len(segments) > 2 and segments[1] in ("shorts", "embed", "live", "v"):
+            candidate = segments[2]
         else:
             candidate = (parse_qs(parts.query).get("v") or [""])[0]
     if parts.scheme in ("http", "https") and _YOUTUBE_ID.fullmatch(candidate):

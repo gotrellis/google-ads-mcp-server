@@ -44,7 +44,8 @@ ACTIONS = ("ADD", "REMOVE", "UPDATE", "PAUSE", "ENABLE")
 REPLACE = "replace it: add a new one and remove the old link"
 #: Inputs that would change what an image or video is (Google never does).
 MEDIA_CONTENT = ("image_base64", "image_upload_id", "youtube_video_id")
-GROUP_PAUSE = "To pause an asset in an asset group, use manage_asset_groups; here it can only be removed."
+GROUP_PAUSE = ("To pause an asset in an asset group, use manage_asset_groups (action PAUSE or ENABLE with asset_id and "
+               "field_type); here it can only be removed.")
 MAX_IMAGE_BYTES, CHAT_ONLY = _media.MAX_IMAGE_BYTES, _media.CHAT_ONLY
 #: An asset group's image and logo field types, and what a person calls the ones it must keep (brand guidelines off).
 GROUP_IMAGES = ("MARKETING_IMAGE", "SQUARE_MARKETING_IMAGE", "PORTRAIT_MARKETING_IMAGE")
@@ -326,14 +327,14 @@ class _Reads:
         service = self.client.get_service("GoogleAdsService")
         return list(_planning.with_retry(lambda: service.search(customer_id=self.cid, query=query)))
 
-    def group_campaign(self, group: str) -> tuple[str, bool]:
-        """(the asset group's campaign, whether that campaign uses brand guidelines)."""
+    def group_campaign(self, group: str) -> tuple[str, bool, bool]:
+        """(the asset group's campaign, whether that campaign uses brand guidelines, whether it is retail)."""
         key = ("group", group)
         if key not in self.seen:
             campaign = str(_area.current(self.client, self.cid, "asset_group", group, ["campaign"]).get("campaign") or "")
-            on = campaign and _area.current(self.client, self.cid, "campaign", campaign, ["brand_guidelines_enabled"]).get(
-                "brand_guidelines_enabled")
-            self.seen[key] = (campaign, bool(on))
+            now = _area.current(self.client, self.cid, "campaign", campaign,
+                                ["brand_guidelines_enabled", "shopping_setting.merchant_id"]) if campaign else {}
+            self.seen[key] = (campaign, bool(now.get("brand_guidelines_enabled")), bool(now.get("shopping_setting.merchant_id")))
         return self.seen[key]
 
     def group_counts(self, group: str) -> Counter:
@@ -454,13 +455,14 @@ def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: s
     else:
         width = int(info.get("image_asset.full_size.width_pixels") or 0)
         height = int(info.get("image_asset.full_size.height_pixels") or 0)
-        field_type = _media.field_type_for(kind, _place(kind, level, item, cid, reads), width, height)
+        # An image placed before today's minimums can still be taken out or paused.
+        field_type = _media.field_type_for(kind, _place(kind, level, item, cid, reads), width, height, minimum=action == "ADD")
         shape = f" ({_shape_word(width, height)})"
     link_resource, parent, segment, place = _parent(cid, item, level)
     where = " in " if level == "ASSET_GROUP" else " on "
     warnings = []
     if kind == "LOGO" and level == "ASSET_GROUP":
-        campaign, brand_guidelines = reads.group_campaign(parent["asset_group"])
+        campaign, brand_guidelines, _ = reads.group_campaign(parent["asset_group"])
         if brand_guidelines:
             link_resource, parent, place, where = "campaign_asset", {"campaign": campaign}, (campaign, "campaign"), " on "
             segment, warnings = f"campaignAssets/{campaign.rsplit('/', 1)[-1]}~", [BRAND_LOGO]
@@ -542,9 +544,11 @@ def _check_rules(reads: _Reads, cid: str, changes: list[ItemChange]) -> bool:
         after = Counter(before)
         for operation, field_type in operations:
             after[field_type] += 1 if operation == "CREATE" else -1
-        brand_guidelines = reads.group_campaign(group)[1]
+        _, brand_guidelines, retail = reads.group_campaign(group)
         named = f"Asset group {group.rsplit('/', 1)[-1]}"
-        for field_type, word in GROUP_MINIMUMS.items():
+        # A retail group left with no asset of its own is feed-only: Google's minimums apply only to a group with assets.
+        feed_only = retail and not any(count > 0 for count in after.values())
+        for field_type, word in ({} if feed_only else GROUP_MINIMUMS).items():
             if field_type == "LOGO" and brand_guidelines:
                 continue
             if after[field_type] < 1 and after[field_type] < before[field_type]:
