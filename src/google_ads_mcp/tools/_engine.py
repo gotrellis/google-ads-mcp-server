@@ -861,6 +861,32 @@ def stale(customer_id: str, reason: str = "") -> dict[str, Any]:
     }
 
 
+_ASSET_RN = re.compile(r"customers/\d+/assets/[\w~-]+")
+
+
+def _name_assets(client: Any, customer_id: str, items: list[ItemChange], current: dict[str, dict]) -> None:
+    """An ad's lines name its images, logos, videos and cards (current and new) instead of their resource names: one
+    read for the existing ones; an asset made in the same request is "new image (file name)". A read that fails
+    leaves the resource name: a name is never worth a refusal."""
+    ads = [i for i in items if i.resource in ("ad", "ad_group_ad")]
+    refs = list(dict.fromkeys(
+        _ASSET_RN.findall(json.dumps([[i.fields for i in ads], [current.get(i.key) for i in ads]], default=str))))
+    if not refs:
+        return
+    from . import _area  # _area imports this module
+
+    found = _area.names(client, customer_id, refs)
+    for item in items:
+        if item.resource == "asset" and item.temp_id and item.key in refs:
+            what = item.entity or "asset"
+            what = what if what.startswith("YouTube") else what.lower()
+            file = next((item.fields[p] for p in ("name", "youtube_video_asset.youtube_video_id",
+                                                  "demand_gen_carousel_card_asset.headline") if item.fields.get(p)), "")
+            found.setdefault(item.key, f"new {what} ({file})" if file else f"new {what}")
+    for item in ads:
+        item.shown_as = {**{rn: found[rn] for rn in refs if rn in found}, **item.shown_as}
+
+
 def run(
     client: Any,
     customer_id: str,
@@ -896,6 +922,7 @@ def run(
     expected = globals()["checksum"](customer_id, operations, current)
 
     if validate_only:
+        _name_assets(client, customer_id, items, current)
         state = read_state(client, customer_id, _state_keys(items))
         for item in items:
             note = _not_running(item, state)

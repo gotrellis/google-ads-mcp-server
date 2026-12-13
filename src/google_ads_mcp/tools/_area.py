@@ -62,7 +62,7 @@ NAMED = {
     "customConversionGoals": ("custom_conversion_goal", ("name",)),
     "assetGroups": ("asset_group", ("name",)),
     "assets": ("asset", ("youtube_video_asset.youtube_video_title", "name", "text_asset.text", "sitelink_asset.link_text", "callout_asset.callout_text",
-                         "structured_snippet_asset.header", "promotion_asset.promotion_target", "call_asset.phone_number",
+                         "structured_snippet_asset.header", "promotion_asset.promotion_target", "call_asset.phone_number", "demand_gen_carousel_card_asset.headline",
                          "lead_form_asset.headline", "page_feed_asset.page_url")),
     "assetSets": ("asset_set", ("name",)),
     "conversionActions": ("conversion_action", ("name",)),

@@ -198,6 +198,33 @@ class DemandGenAdTests(unittest.TestCase):
         self.assertEqual((line["field_readable"], line["original_value_readable"], line["value_readable"]),
                          ("headlines", "Old", "New one | New two"))
 
+    def test_demand_gen_update_lines_name_assets(self):
+        state = {**_dg_state(), _asset(1): ("asset", {"name": "Hero shot"}), _asset(5): ("asset", {"name": "Sale banner"})}
+        out = _call(manage_ads, KeywordFake(state), items=[{"ad_group_id": "7", "ad_id": "98", "landscape_images": [{"asset_id": "5"}]}])
+        line = out["change_items"][0]
+        self.assertEqual((line["original_value_readable"], line["value_readable"]), ("Hero shot", "Sale banner"))
+
+    def test_demand_gen_create_lines_name_assets(self):
+        state = {**_dg_state(), _asset(4): ("asset", {"name": "Acme logo"})}
+        out = _call(manage_ads, KeywordFake(state), operation="CREATE", items=[{
+            "ad_group_id": "7", "ad_type": "DEMAND_GEN_VIDEO", "business_name": "Acme", "logos": [{"asset_id": "4"}],
+            "videos": ["abcdefghijk"], "final_urls": ["https://a.com"]}])
+        shown = {line["field_readable"]: line["value_readable"] for line in out["change_items"]}
+        self.assertEqual(shown["logos"], "Acme logo")
+        self.assertEqual(shown["videos"], "new YouTube video (abcdefghijk)")
+
+    def test_failed_name_read_keeps_resource_names(self):
+        class NoAssetNames(KeywordFake):
+            def search(self, customer_id, query):
+                if "FROM asset" in query:
+                    raise RuntimeError("quota")
+                return super().search(customer_id, query)
+
+        state = {**_dg_state(), _asset(1): ("asset", {"name": "Hero shot"})}
+        out = _call(manage_ads, NoAssetNames(state), items=[{"ad_group_id": "7", "ad_id": "98", "landscape_images": [{"asset_id": "5"}]}])
+        line = out["change_items"][0]
+        self.assertEqual((line["original_value_readable"], line["value_readable"]), (_asset(1), _asset(5)))
+
     def test_image_ad_limits(self):
         with self.assertRaisesRegex(ValueError, "give 1 to 5 headlines"):
             _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98", "headlines": list("abcdef")}])
