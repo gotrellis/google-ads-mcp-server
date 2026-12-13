@@ -428,28 +428,47 @@ def _member_lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
     return lines
 
 
-def _member_send(client: Any, cid: str, plan: dict[str, Any]) -> dict[str, Any]:
-    """Send one item's members, read the status of every batch, and settle it: applied once Google accepted it (still
-    matching included), not_applied when Google refused it, unknown only when the send itself lost its answer."""
-    creds, login = client.credentials, getattr(client, "login_customer_id", None)
+def _batches(n: int) -> str:
+    return "no batch" if n == 0 else "1 batch" if n == 1 else f"{n:,} batches"
+
+
+def _member_send(client: Any, http: Any, cid: str, plan: dict[str, Any]) -> dict[str, Any]:
+    """Send one item's members on the call's session, read the status of every batch, and settle it: applied once
+    Google accepted it (still matching included, or some batches taken before Google refused one), not_applied when
+    Google refused it all, unknown only when the send lost its answer."""
+    login = getattr(client, "login_customer_id", None)
     base = {"item_key": plan["key"], "name": plan["name"], "operation": "UPDATE", "customers": len(plan["built"])}
-    try:
-        if plan["add"]:
-            sent = datamanager.ingest(creds, cid, plan["list_id"], plan["members"], plan["consent"], login_customer_id=login)
-        else:
-            sent = datamanager.remove(creds, cid, plan["list_id"], plan["members"], login_customer_id=login)
-    except datamanager.SendFailed as exc:
-        if not exc.sent and not exc.unsure:
-            return {**base, "outcome": "not_applied", "reason": str(exc)}
-        return {**base, "outcome": "unknown", "request_ids": exc.sent, "reason": f"{exc} {len(exc.sent)} batches reached "
-                "Google before that; check the list's size in Google Ads before sending again."}
-    base |= sent
-    try:
-        answers = [datamanager.status(creds, request_id) for request_id in sent["request_ids"]]
-    except Exception:
-        return {**base, "outcome": "applied", "reason": datamanager.MATCHING}  # accepted; its status isn't readable yet
     total = len(plan["built"])
     sizes = [min(datamanager.MAX_MEMBERS, total - start) for start in range(0, total, datamanager.MAX_MEMBERS)]
+    try:
+        if plan["add"]:
+            sent = datamanager.ingest(http, cid, plan["list_id"], plan["members"], plan["consent"], login_customer_id=login)
+        else:
+            sent = datamanager.remove(http, cid, plan["list_id"], plan["members"], login_customer_id=login)
+    except datamanager.SendFailed as exc:
+        taken = len(exc.sent)
+        if not taken and not exc.unsure:
+            return {**base, "outcome": "not_applied", "reason": str(exc)}
+        if exc.unsure:
+            before = f" Before it, Google took {_batches(taken)} of {len(sizes)}." if len(sizes) > 1 else ""
+            return {**base, "outcome": "unknown", "request_ids": exc.sent, "reason": f"{exc}{before} Check the list's "
+                    "size in Google Ads before sending again."}
+        # Google answered every batch it was sent: the ones before took, this one it refused, the rest never went.
+        rest = len(sizes) - taken - 1
+        return {**base, "outcome": "applied", "request_ids": exc.sent, "reason": (
+            f"Google took {'batch 1' if taken == 1 else f'batches 1-{taken}'} of {len(sizes)} "
+            f"({_plural(sum(sizes[:taken]), 'customer')}); batch {taken + 1} was refused: {exc}"
+            + (f" {_batches(rest).capitalize()} after it {'was' if rest == 1 else 'were'} not sent." if rest else ""))}
+    except Exception as exc:  # anything else (a token that won't refresh): this item only, the others keep their results
+        return {**base, "outcome": "unknown", "reason": f"No clear answer from Google ({type(exc).__name__}). Check the "
+                "list's size in Google Ads before sending again."}
+    base |= sent
+    if not all(sent["request_ids"]):  # a batch taken whose request id was unreadable: its status can't be asked
+        return {**base, "outcome": "applied", "reason": datamanager.MATCHING}
+    try:
+        answers = [datamanager.status(http, request_id) for request_id in sent["request_ids"]]
+    except Exception:
+        return {**base, "outcome": "applied", "reason": datamanager.MATCHING}  # accepted; its status isn't readable yet
     outcome, reason = datamanager.outcome(answers, sizes)
     return {**base, "outcome": outcome, **({"reason": reason} if reason else {})}
 
@@ -458,7 +477,7 @@ def _members(client: Any, cid: str, arguments: dict[str, Any], items: list[dict[
     """Customer Match members, through Google's Data Manager API. Google has no dry run, so the preview is the counts
     and the consent line; the confirm sends, then reads each request's status."""
     plans = [_member_plan(client, cid, item, f"Item {i + 1}") for i, item in enumerate(items)]
-    datamanager.authorize(client.credentials)  # a connection without the scope is refused before any card
+    http = datamanager.session(client.credentials)  # one token refresh; without the scope, refused before any card
     expected = _engine.checksum(cid, [{k: p[k] for k in ("key", "add", "built", "consent")} for p in plans],
                                 {p["key"]: {"name": p["name"]} for p in plans})
     if arguments.get("validate_only", True) is not False:
@@ -471,12 +490,12 @@ def _members(client: Any, cid: str, arguments: dict[str, Any], items: list[dict[
     elif str(arguments["checksum"]).strip().lower() != expected:
         answer = _engine.stale(cid)
     else:
-        results = [_member_send(client, cid, p) for p in plans]
+        results = [_member_send(client, http, cid, p) for p in plans]
         outcomes = {r["outcome"] for r in results}
         status = ("UNKNOWN" if "unknown" in outcomes else "APPLIED" if outcomes == {"applied"}
                   else "PARTIAL" if "applied" in outcomes else "NOT_APPLIED")
         answer = {"status": status, "customer_id": cid, "results": results}
-    return [TextContent(type="text", text=json.dumps(answer))]
+    return [TextContent(type="text", text=json.dumps(_engine.compact(answer) if arguments.get("compact") else answer))]
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:

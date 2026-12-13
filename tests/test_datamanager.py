@@ -45,10 +45,11 @@ class _Response:
 class FakeHttp:
     """Stands in for AuthorizedSession: ingest/remove answer a request id (or ``refuse``), status answers ``states``."""
 
-    def __init__(self, states=("SUCCESS",), refuse: int | None = None, errors=(), lose=False, status_down=False):
+    def __init__(self, states=("SUCCESS",), refuse: int | None = None, errors=(), lose=False, status_down=False,
+                 at: int = 1, garbled=False):
         self.calls: list[tuple[str, str, dict]] = []
         self.states, self.refuse, self.errors = list(states), refuse, list(errors)
-        self.lose, self.status_down = lose, status_down
+        self.lose, self.status_down, self.at, self.garbled = lose, status_down, at, garbled  # at: the batch it fails on
 
     def __call__(self, credentials):  # AuthorizedSession(credentials)
         self.credentials = credentials
@@ -56,10 +57,13 @@ class FakeHttp:
 
     def post(self, url, json=None, timeout=None):
         self.calls.append(("POST", url, json))
-        if self.lose:  # the connection drops mid-send: Google may or may not have the batch
+        failing = len(self.calls) >= self.at
+        if self.lose and failing:  # the connection drops mid-send: Google may or may not have the batch
             raise ConnectionError("connection reset")
-        if self.refuse:
+        if self.refuse and failing:
             return _Response(self.refuse, {"error": {"code": self.refuse, "message": "The caller does not have permission"}})
+        if self.garbled:  # taken (200), but the answer is not JSON
+            return SimpleNamespace(status_code=200, json=lambda: json.loads("<html>"))
         return _Response(200, {"requestId": f"req-{len(self.calls)}"})
 
     def get(self, url, params=None, timeout=None):
@@ -94,7 +98,8 @@ class DataManagerTests(unittest.TestCase):
         with mock.patch.object(datamanager, "AuthorizedSession", http), \
                 mock.patch.object(datamanager, "_refresh", lambda credentials: None), \
                 self.assertLogs("google_ads_mcp.datamanager", "INFO") as logs:
-            sent = datamanager.ingest(_client().credentials, CID, "77", [member], True, login_customer_id="1112223333")
+            sent = datamanager.ingest(datamanager.session(_client().credentials), CID, "77", [member], True,
+                                      login_customer_id="1112223333")
         method, url, body = http.calls[0]
         self.assertEqual((method, url), ("POST", "https://datamanager.googleapis.com/v1/audienceMembers:ingest"))
         self.assertEqual(body["destinations"], [{"operatingAccount": {"accountType": "GOOGLE_ADS", "accountId": CID},
@@ -112,8 +117,9 @@ class DataManagerTests(unittest.TestCase):
         http = FakeHttp()
         with mock.patch.object(datamanager, "AuthorizedSession", http), \
                 mock.patch.object(datamanager, "_refresh", lambda credentials: None):
-            sent = datamanager.ingest(_client().credentials, CID, "77", [{"email_sha256": EMAIL}] * 10_001, False)
-            datamanager.remove(_client().credentials, CID, "77", [{"email_sha256": EMAIL}])
+            sent = datamanager.ingest(datamanager.session(_client().credentials), CID, "77", [{"email_sha256": EMAIL}] * 10_001,
+                                      False)
+            datamanager.remove(datamanager.session(_client().credentials), CID, "77", [{"email_sha256": EMAIL}])
         self.assertEqual(sent["batches"], 2)  # Google takes at most 10,000 members per request
         self.assertEqual([len(c[2]["audienceMembers"]) for c in http.calls], [10_000, 1, 1])
         self.assertNotIn("consent", http.calls[0][2])  # not given: left unspecified, never denied
@@ -231,8 +237,76 @@ class DataManagerTests(unittest.TestCase):
         self.assertEqual(stale["status"], "STALE")
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+class BatchSettleTests(unittest.TestCase):
+    """How a multi-batch send settles when one batch goes wrong (10,001 customers: two batches)."""
+
+    MEMBERS = [{"email_sha256": EMAIL}] * 10_001
+
+    def _send(self, http, refresh=None):
+        client = _client()
+        preview = _members_call(client, FakeHttp(), item={"members": self.MEMBERS})
+        return _members_call(client, http, refresh, validate_only=False, checksum=preview["checksum"],
+                             item={"members": self.MEMBERS})
+
+    def test_a_batch_refused_after_one_taken_is_known(self):
+        result, = self._send(FakeHttp(refuse=400, at=2))["results"]
+        self.assertEqual(result["outcome"], "applied")
+        self.assertEqual(result["reason"], "Google took batch 1 of 2 (10,000 customers); batch 2 was refused: Google "
+                                           "refused it: The caller does not have permission")
+        self.assertEqual(result["request_ids"], ["req-1"])
+
+    def test_a_lost_batch_says_how_many_were_taken_in_words(self):
+        self.assertIn("Before it, Google took 1 batch of 2.", self._send(FakeHttp(lose=True, at=2))["results"][0]["reason"])
+        self.assertIn("Before it, Google took no batch of 2.", self._send(FakeHttp(lose=True))["results"][0]["reason"])
+
+    def test_the_status_reads_name_each_batch_by_its_size(self):
+        b = {"requestStatusPerDestination": [{"requestStatus": "FAILED"}]}
+        with mock.patch.object(datamanager, "status", side_effect=[{"requestStatusPerDestination": [
+                {"requestStatus": "SUCCESS"}]}, b]):
+            result, = self._send(FakeHttp())["results"]
+        self.assertEqual(result["reason"], "Google took the rest; batch 2 of 2 (1 customer) refused: no reason given.")
+
+    def test_one_token_refresh_for_the_send_and_its_status_reads(self):
+        refreshes = []
+        http = FakeHttp()
+        self._send(http, refresh=lambda credentials: refreshes.append(1))
+        self.assertEqual([c[0] for c in http.calls], ["POST", "POST", "GET", "GET"])
+        self.assertEqual(len(refreshes), 1)
+
+    def test_an_unexpected_error_settles_its_item_only(self):
+        client = _client()
+        items = [{"kind": "CUSTOMER_LIST", "action": "ADD_MEMBERS", "user_list_id": "77",
+                  "members": [{"email_sha256": EMAIL}], "consent_given": True}] * 2
+        calls = []
+
+        def ingest(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("token refresh failed")
+            return {"request_ids": ["req-1"], "batches": 1}
+
+        with mock.patch.object(datamanager, "AuthorizedSession", FakeHttp()), \
+                mock.patch.object(datamanager, "_refresh", lambda credentials: None), \
+                mock.patch.object(datamanager, "ingest", ingest):
+            args = {"customer_id": CID, "items": items}
+            preview = json.loads(manage_audiences.call(client, args)[0].text)
+            out = json.loads(manage_audiences.call(client, {**args, "validate_only": False,
+                                                            "checksum": preview["checksum"]})[0].text)
+        self.assertEqual([r["outcome"] for r in out["results"]], ["applied", "unknown"])
+        self.assertEqual(out["status"], "UNKNOWN")
+
+    def test_a_taken_batch_with_an_unreadable_answer_is_applied(self):
+        client = _client()
+        preview = _members_call(client, FakeHttp())
+        out = _members_call(client, FakeHttp(garbled=True), validate_only=False, checksum=preview["checksum"])
+        self.assertEqual((out["results"][0]["outcome"], out["results"][0]["reason"]), ("applied", MATCHING))
+
+    def test_compact_is_honoured(self):
+        client = _client()
+        preview = _members_call(client, FakeHttp())
+        out = _members_call(client, FakeHttp(), validate_only=False, checksum=preview["checksum"], compact=True)
+        self.assertEqual(set(out["results"][0]), {"item_key", "name", "outcome"})
 
 
 class OutcomeTests(unittest.TestCase):
@@ -256,3 +330,7 @@ class OutcomeTests(unittest.TestCase):
                          ("not_applied", "Google refused them (no reason given)."))
         self.assertEqual(datamanager.outcome([b("PARTIAL_SUCCESS", [{"recordCount": "3", "reason": "INVALID_EMAIL"}])], [9]),
                          ("applied", "Google took the rest; 3 refused: invalid email."))
+
+
+if __name__ == "__main__":
+    unittest.main()

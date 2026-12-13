@@ -93,6 +93,12 @@ def authorize(credentials: Any) -> Any:
     return scoped
 
 
+def session(credentials: Any) -> Any:
+    """One authorized session (one token refresh) for a call's sends and status reads; refused in words when the
+    connection never allowed customer lists."""
+    return AuthorizedSession(authorize(credentials))
+
+
 def _google_message(response: Any) -> str:
     try:
         message = str(response.json().get("error", {}).get("message") or "")
@@ -102,21 +108,28 @@ def _google_message(response: Any) -> str:
     return re.sub(r"[0-9a-fA-F]{64}", "(hidden)", message)[:300] or f"HTTP {response.status_code}"
 
 
-def _send(path: str, credentials: Any, customer_id: str, list_id: str, members: list[dict], extra: dict[str, Any],
+def _request_id(response: Any) -> str:
+    """The request id of a batch Google took (200); "" when its answer isn't readable JSON (taken all the same)."""
+    try:
+        return str(response.json().get("requestId") or "")
+    except (ValueError, AttributeError):  # not JSON, or not an object: the batch was taken, only its id is lost
+        return ""
+
+
+def _send(path: str, http: Any, customer_id: str, list_id: str, members: list[dict], extra: dict[str, Any],
           login_customer_id: str | None) -> dict[str, Any]:
     built = [member(m, f"Customer {i + 1}") for i, m in enumerate(members)]
     destination: dict[str, Any] = {"operatingAccount": {"accountType": "GOOGLE_ADS", "accountId": customer_id}}
     if login_customer_id and login_customer_id != customer_id:  # reached through a manager account
         destination["loginAccount"] = {"accountType": "GOOGLE_ADS", "accountId": login_customer_id}
     destination["productDestinationId"] = list_id
-    session = AuthorizedSession(authorize(credentials))
     batches = [built[i:i + MAX_MEMBERS] for i in range(0, len(built), MAX_MEMBERS)]
     logger.info("Data Manager %s: %d members in %d batches", path, len(built), len(batches))
     sent: list[str] = []
     for batch in batches:
         body = {"destinations": [destination], "audienceMembers": batch, "encoding": "HEX", **extra}
         try:
-            response = session.post(f"{BASE}/{path}", json=body, timeout=TIMEOUT)
+            response = http.post(f"{BASE}/{path}", json=body, timeout=TIMEOUT)
         except Exception as exc:  # transport: the batch may or may not have arrived
             raise SendFailed(f"No answer from Google ({type(exc).__name__}).", sent, unsure=True) from None
         if response.status_code == 403:
@@ -125,30 +138,29 @@ def _send(path: str, credentials: Any, customer_id: str, list_id: str, members: 
             raise SendFailed(f"No answer from Google ({_google_message(response)}).", sent, unsure=True)
         if response.status_code >= 400:
             raise SendFailed(f"Google refused it: {_google_message(response)}", sent, unsure=False)
-        sent.append(str(response.json().get("requestId") or ""))
+        sent.append(_request_id(response))
     return {"request_ids": sent, "batches": len(batches)}
 
 
-def ingest(credentials: Any, customer_id: str, list_id: str, members: list[dict], consent_given: bool, *,
+def ingest(http: Any, customer_id: str, list_id: str, members: list[dict], consent_given: bool, *,
            login_customer_id: str | None = None) -> dict[str, Any]:
-    """Add members to a customer list. Consent given: both kinds granted; not given: left unspecified (never denied),
-    and Google uses only the customers outside Europe."""
+    """Add members to a customer list (``http``: a ``session``). Consent given: both kinds granted; not given: left
+    unspecified (never denied), and Google uses only the customers outside Europe."""
     extra: dict[str, Any] = {"termsOfService": {"customerMatchTermsOfServiceStatus": "ACCEPTED"}}
     if consent_given:
         extra["consent"] = {"adUserData": "CONSENT_GRANTED", "adPersonalization": "CONSENT_GRANTED"}
-    return _send("audienceMembers:ingest", credentials, customer_id, list_id, members, extra, login_customer_id)
+    return _send("audienceMembers:ingest", http, customer_id, list_id, members, extra, login_customer_id)
 
 
-def remove(credentials: Any, customer_id: str, list_id: str, members: list[dict], *,
+def remove(http: Any, customer_id: str, list_id: str, members: list[dict], *,
            login_customer_id: str | None = None) -> dict[str, Any]:
-    """Take members off a customer list."""
-    return _send("audienceMembers:remove", credentials, customer_id, list_id, members, {}, login_customer_id)
+    """Take members off a customer list (``http``: a ``session``)."""
+    return _send("audienceMembers:remove", http, customer_id, list_id, members, {}, login_customer_id)
 
 
-def status(credentials: Any, request_id: str) -> dict[str, Any]:
-    """Google's processing status of one request (``requestStatus:retrieve``)."""
-    response = AuthorizedSession(authorize(credentials)).get(
-        f"{BASE}/requestStatus:retrieve", params={"requestId": request_id}, timeout=TIMEOUT)
+def status(http: Any, request_id: str) -> dict[str, Any]:
+    """Google's processing status of one request (``requestStatus:retrieve``), on the call's ``session``."""
+    response = http.get(f"{BASE}/requestStatus:retrieve", params={"requestId": request_id}, timeout=TIMEOUT)
     if response.status_code >= 400:
         raise RuntimeError(_google_message(response))
     return response.json()
