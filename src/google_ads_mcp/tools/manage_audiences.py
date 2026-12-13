@@ -430,7 +430,9 @@ def _member_send(client: Any, cid: str, plan: dict[str, Any]) -> dict[str, Any]:
         answers = [datamanager.status(creds, request_id) for request_id in sent["request_ids"]]
     except Exception:
         return {**base, "outcome": "applied", "reason": datamanager.MATCHING}  # accepted; its status isn't readable yet
-    outcome, reason = datamanager.outcome(answers)
+    total = len(plan["built"])
+    sizes = [min(datamanager.MAX_MEMBERS, total - start) for start in range(0, total, datamanager.MAX_MEMBERS)]
+    outcome, reason = datamanager.outcome(answers, sizes)
     return {**base, "outcome": outcome, **({"reason": reason} if reason else {})}
 
 

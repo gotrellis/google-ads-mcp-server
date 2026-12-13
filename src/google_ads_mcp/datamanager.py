@@ -40,6 +40,8 @@ HASHED = {"email_sha256": "emailAddress", "phone_sha256": "phoneNumber",
           "first_name_sha256": "givenName", "last_name_sha256": "familyName"}
 ADDRESS = ("first_name_sha256", "last_name_sha256", "country_code", "postal_code")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
+#: Postal and country codes go to Google unhashed, so anything else (a mis-mapped email or name column) is refused.
+_POSTAL = re.compile(r"[A-Za-z0-9 -]{1,16}")
 
 
 class SendFailed(Exception):
@@ -59,9 +61,13 @@ def member(entry: Any, where: str) -> dict[str, Any]:
     given = {k: str(v).strip() for k, v in entry.items() if v not in (None, "")}
     if any(k in HASHED and not _HEX64.fullmatch(v) for k, v in given.items()):
         raise ValueError(UNHASHED)
+    if "postal_code" in given and not _POSTAL.fullmatch(given["postal_code"]):
+        raise ValueError(f"{where}: A postal code must be letters, digits, spaces or hyphens.")
+    if "country_code" in given and not re.fullmatch(r"[A-Za-z]{2}", given["country_code"]):
+        raise ValueError(f"{where}: A country code is 2 letters.")
     ids: list[dict[str, Any]] = [{HASHED[k]: given[k]} for k in ("email_sha256", "phone_sha256") if k in given]
     if any(k in given for k in ADDRESS):
-        if not all(k in given for k in ADDRESS) or not re.fullmatch(r"[A-Za-z]{2}", given["country_code"]):
+        if not all(k in given for k in ADDRESS):
             raise ValueError(f"{where}: an address needs first_name_sha256, last_name_sha256, country_code (2 letters) "
                              "and postal_code.")
         ids.append({"address": {"givenName": given["first_name_sha256"], "familyName": given["last_name_sha256"],
@@ -152,20 +158,30 @@ def _words(reason: str) -> str:
     return re.sub(r"^PROCESSING_(ERROR|WARNING)_REASON_", "", reason).lower().replace("_", " ")
 
 
-def outcome(answers: list[dict[str, Any]]) -> tuple[str, str]:
-    """(applied | not_applied, reason) from each batch's status: every batch failed is not applied, with Google's
-    reasons (counts only); otherwise applied, with what Google refused, if any, and the matching note while a batch is
-    still processing."""
-    states, refused = [], {}
-    for answer in answers:
+def outcome(answers: list[dict[str, Any]], sizes: list[int] | tuple = ()) -> tuple[str, str]:
+    """(applied | not_applied, reason) from each batch's status (``sizes``: customers per batch): every batch failed
+    is not applied, with Google's reasons (counts only); otherwise applied, with what Google refused, and the matching
+    note while a batch is still processing. Google may leave a refusal's counts out: the batch is named instead."""
+    states, refused, unexplained = [], {}, []
+    for i, answer in enumerate(answers):
+        size = sizes[i] if i < len(sizes) else 0
+        batch = f"batch {i + 1} of {len(answers)}" + (f" ({size:,} customer{'' if size == 1 else 's'})" if size else "")
         for destination in answer.get("requestStatusPerDestination") or [{}]:
-            states.append(destination.get("requestStatus") or "REQUEST_STATUS_UNKNOWN")
-            for count in (destination.get("errorInfo") or {}).get("errorCounts") or []:
+            state = destination.get("requestStatus") or "REQUEST_STATUS_UNKNOWN"
+            states.append(state)
+            counts = (destination.get("errorInfo") or {}).get("errorCounts") or []
+            for count in counts:
                 reason = _words(str(count.get("reason") or "unknown"))
                 refused[reason] = refused.get(reason, 0) + int(count.get("recordCount") or 0)
-    shown = "; ".join(f"{n:,} refused: {reason}" for reason, n in refused.items())
+            if not counts and state == "FAILED":
+                unexplained.append(f"{batch} refused: no reason given")
+            elif not counts and state == "PARTIAL_SUCCESS":
+                whole = batch if len(answers) > 1 else f"the {size:,} customers" if size else "the customers"
+                unexplained.append(f"some of {whole} refused: no reason given")
+    counted = [f"{n:,} refused: {reason}" for reason, n in refused.items()]
     if all(s == "FAILED" for s in states):
-        return "not_applied", f"Google refused them ({shown or 'no reason given'})."
+        return "not_applied", f"Google refused them ({'; '.join(counted) or 'no reason given'})."
+    shown = "; ".join(counted + unexplained)
     notes = [f"Google took the rest; {shown}."] if shown else []
     if any(s not in ("SUCCESS", "PARTIAL_SUCCESS", "FAILED") for s in states):
         notes.append(MATCHING)

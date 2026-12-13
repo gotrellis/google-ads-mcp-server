@@ -132,6 +132,20 @@ class DataManagerTests(unittest.TestCase):
             self.assertEqual(http.calls, [])
         with self.assertRaisesRegex(ValueError, "address needs"):
             _members_call(_client(), FakeHttp(), item={"members": [{"first_name_sha256": _h("ana")}]})
+        # Postal and country codes go unhashed: a mis-mapped column (an email, a name) must never go out in the clear.
+        address = {"first_name_sha256": _h("ana"), "last_name_sha256": _h("diaz"), "country_code": "US", "postal_code": "94043"}
+        for key, value, words in (("postal_code", "ana@example.com", "A postal code must be letters, digits, spaces or hyphens."),
+                                  ("postal_code", "Ana Maria Diaz-Lopez", "A postal code must be letters, digits, spaces or hyphens."),
+                                  ("country_code", "USA", "A country code is 2 letters."),
+                                  ("country_code", "a@", "A country code is 2 letters.")):
+            http = FakeHttp()
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError) as caught:
+                _members_call(_client(), http, item={"members": [{**address, key: value}]})
+            self.assertIn(words, str(caught.exception))
+            self.assertNotIn(value, str(caught.exception))
+            self.assertEqual(http.calls, [])
+        for postal in ("SW1A 1AA", "10115", "K1A-0B1"):
+            _members_call(_client(), FakeHttp(), item={"members": [{**address, "postal_code": postal}]})
 
     def test_missing_scope_refused_in_words(self):
         client = _client()
@@ -219,3 +233,26 @@ class DataManagerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OutcomeTests(unittest.TestCase):
+    """A refused batch never disappears from the result, even when Google gives no counts for it."""
+
+    @staticmethod
+    def _batch(state, counts=()):
+        return {"requestStatusPerDestination": [
+            {"requestStatus": state, **({"errorInfo": {"errorCounts": list(counts)}} if counts else {})}]}
+
+    def test_a_refused_batch_without_counts_is_named(self):
+        b = self._batch
+        self.assertEqual(datamanager.outcome([b("FAILED"), b("SUCCESS")], [10_000, 400]),
+                         ("applied", "Google took the rest; batch 1 of 2 (10,000 customers) refused: no reason given."))
+        self.assertEqual(datamanager.outcome([b("SUCCESS"), b("FAILED"), b("PROCESSING")], [10_000, 10_000, 5]),
+                         ("applied", "Google took the rest; batch 2 of 3 (10,000 customers) refused: no reason given. "
+                          "Google is still matching these customers; the list's size updates within 24 hours."))
+        self.assertEqual(datamanager.outcome([b("PARTIAL_SUCCESS")], [1_240]),
+                         ("applied", "Google took the rest; some of the 1,240 customers refused: no reason given."))
+        self.assertEqual(datamanager.outcome([b("FAILED"), b("FAILED")], [10_000, 3]),
+                         ("not_applied", "Google refused them (no reason given)."))
+        self.assertEqual(datamanager.outcome([b("PARTIAL_SUCCESS", [{"recordCount": "3", "reason": "INVALID_EMAIL"}])], [9]),
+                         ("applied", "Google took the rest; 3 refused: invalid email."))
