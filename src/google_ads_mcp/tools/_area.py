@@ -240,8 +240,23 @@ def bid_note(strategy: str) -> str | None:
     """The card's warning for a max CPC bid Google won't use under ``strategy``."""
     if not strategy or strategy in USES_BIDS:
         return None
-    return (f"Google ignores this bid while the campaign bids with {strategy}; switch the campaign to MANUAL_CPC "
-            "(manage_campaigns) for bids to count.")
+    return (f"Google ignores this bid while the campaign bids with {_engine._enum_words(strategy)}; switch the campaign "
+            "to Manual CPC (manage_campaigns) for bids to count.")
+
+
+#: An ad group's own target -> the campaign strategies that use it (Google ignores it under any other).
+TARGET_USERS = {"target_cpa_micros": ("TARGET_CPA", "MAXIMIZE_CONVERSIONS"),
+                "target_roas": ("TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"), "target_cpm_micros": ("TARGET_CPM",),
+                "target_cpc_micros": ("TARGET_CPC",), "target_cpv_micros": ("TARGET_CPV",)}
+
+
+def target_note(path: str, strategy: str) -> str | None:
+    """The card's warning for an ad group target Google won't use under the campaign's ``strategy``."""
+    users = TARGET_USERS[path]
+    if not strategy or strategy in users:
+        return None
+    return (f"Google ignores this target while the campaign bids with {_engine._enum_words(strategy)}; it counts under "
+            f"{' or '.join(_engine._enum_words(s) for s in users)}.")
 
 
 def adjustment_note(kind: str, value: float, strategy: str, target_cpa: int) -> str | None:
@@ -254,7 +269,7 @@ def adjustment_note(kind: str, value: float, strategy: str, target_cpa: int) -> 
         used = strategy in USES_ADJUSTMENTS
     if used:
         return None
-    return (f"Google ignores this adjustment while the campaign bids with {strategy}"
+    return (f"Google ignores this adjustment while the campaign bids with {_engine._enum_words(strategy)}"
             + ("; only excluding the device (0) counts." if kind == "DEVICE" else "; only Manual CPC and Maximize clicks use it."))
 
 

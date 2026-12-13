@@ -65,6 +65,21 @@ class BidsIgnoredUnderAutomatedBiddingTests(unittest.TestCase):
         self.assertEqual(_warnings(out), [])
 
 
+    def test_an_ad_group_target_the_strategy_ignores_says_so(self):
+        out = _call(manage_ad_groups, _state("MANUAL_CPC"), items=[{"ad_group_id": "5", "target_cpa": 20}])
+        self.assertIn("Google ignores this target while the campaign bids with Manual CPC; it counts under Target CPA or "
+                      "Maximize conversions.", _warnings(out))
+        out = _call(manage_ad_groups, _state("TARGET_CPA"), items=[{"ad_group_id": "5", "target_cpm": 4}])
+        self.assertIn("Google ignores this target", " ".join(_warnings(out)))
+        for kind, item in (("MAXIMIZE_CONVERSIONS", {"target_cpa": 20}), ("TARGET_CPM", {"target_cpm": 4})):
+            with self.subTest(kind=kind):
+                self.assertEqual(_warnings(_call(manage_ad_groups, _state(kind), items=[{"ad_group_id": "5", **item}])), [])
+
+    def test_a_bid_note_names_the_strategy_in_words(self):
+        out = _call(manage_ad_groups, _state("TARGET_SPEND"), items=[{"ad_group_id": "5", "cpc_bid": 1.5}])
+        self.assertIn("bids with Maximize clicks; switch the campaign to Manual CPC", " ".join(_warnings(out)))
+
+
 class AdjustmentsIgnoredTests(unittest.TestCase):
     def test_a_location_adjustment_under_maximize_conversions_says_google_ignores_it(self):
         out = _call(manage_targeting, _state("MAXIMIZE_CONVERSIONS"), items=[

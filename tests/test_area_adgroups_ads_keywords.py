@@ -62,6 +62,41 @@ class AdGroupTests(unittest.TestCase):
                       [(line["field_readable"], line["original_value_readable"], line["value_readable"]) for line in out["change_items"]])
 
 
+    def test_audience_mode_keeps_the_other_dimensions(self):
+        state = _state()
+        state[AG][1]["targeting_setting.target_restrictions"] = [{"targeting_dimension": "TOPIC", "bid_only": True},
+                                                                 {"targeting_dimension": "AUDIENCE", "bid_only": False}]
+        ads = KeywordFake(state)
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "audience_mode": "OBSERVATION"}])
+        self.assertEqual(_op(ads, "ad_group_operation")["update"]["targeting_setting"]["target_restrictions"],
+                         [{"targeting_dimension": "TOPIC", "bid_only": True}, {"targeting_dimension": "AUDIENCE", "bid_only": True}])
+
+    def test_ai_max_search_term_matching_is_the_inverse_of_googles_switch(self):
+        for on, disabled in ((False, True), (True, False)):
+            ads = KeywordFake(_state())
+            _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "ai_max_search_term_matching": on}])
+            op = _op(ads, "ad_group_operation")
+            self.assertEqual((op["update"]["ai_max_ad_group_setting"]["disable_search_term_matching"],
+                              op["update_mask"]["paths"]), (disabled, ["ai_max_ad_group_setting.disable_search_term_matching"]))
+
+    def test_custom_parameters_empty_list_clears_them(self):
+        state = _state()
+        state[AG][1]["url_custom_parameters"] = [{"key": "season", "value": "winter"}]
+        ads = KeywordFake(state)
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "custom_parameters": []}])
+        op = _op(ads, "ad_group_operation")
+        self.assertEqual((op["update"]["url_custom_parameters"], op["update_mask"]["paths"]), ([], ["url_custom_parameters"]))
+        self.assertEqual([(line["original_value_readable"], line["value_readable"]) for line in out["change_items"]],
+                         [("season=winter", "none")])
+
+    def test_targets_go_in_micros(self):
+        ads = KeywordFake(_state())
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "target_cpa": 12.5, "target_cpm": 3}])
+        update = _op(ads, "ad_group_operation")["update"]
+        self.assertEqual((update["target_cpa_micros"], update["target_cpm_micros"]), (12_500_000, 3_000_000))
+        self.assertIn(("target CPA", "12.50 USD"), [(line["field_readable"], line["value_readable"]) for line in out["change_items"]])
+
+
 class AdTests(unittest.TestCase):
     def test_new_headlines_update_the_ad_in_place(self):
         ads = KeywordFake(_state())
@@ -464,6 +499,14 @@ class ManageAdsF6Tests(unittest.TestCase):
         self.assertEqual(line["warnings"][0], "Removing this ad is permanent: Google can't restore it.")
         with self.assertRaisesRegex(ValueError, "takes no other change"):
             _call(manage_ads, KeywordFake(_dg_state()), operation="REMOVE", items=[{"ad_group_id": "7", "ad_id": "99", "status": "PAUSED"}])
+        ads = KeywordFake(_dg_state())  # a key sent as null is not given
+        _call(manage_ads, ads, operation="REMOVE", items=[{"ad_group_id": "7", "ad_id": "99", "status": None, "final_urls": None}])
+        self.assertEqual(_op(ads, "ad_group_ad_operation"), {"remove": AGAD})
+
+    def test_landing_pages_are_checked_by_the_launch_builder(self):
+        for item in ({"final_urls": ["a.com"]}, {"mobile_final_urls": ["m.a.com"]}):
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, "needs a final URL starting with http"):
+                _call(manage_ads, KeywordFake(_state()), items=[{"ad_group_id": "7", "ad_id": "99", **item}])
 
     def test_update_with_exemption(self):
         self.assertIn("exempt_policy_keys", manage_ads.TOOL.input_schema["properties"])

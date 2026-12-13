@@ -234,13 +234,6 @@ def _texts(values: Any, what: str, low: int, high: int, limit: int, pins: dict[s
     return out
 
 
-def _urls(values: Any, what: str = "final_urls") -> list[str]:
-    urls = [str(u).strip() for u in values or [] if str(u).strip()]
-    if not urls or not all(u.startswith(("http://", "https://")) for u in urls):
-        raise ValueError(f"{what} must be full web addresses (https://...).")
-    return urls
-
-
 def _read_ads(client: Any, cid: str, ads: list[str]) -> dict[str, dict[str, Any]]:
     """Per ad, one query for all: its type, each pinned headline's or description's text -> its pin (HEADLINE_1...),
     its landing page, and an image or display ad's image count per answer. A read that fails refuses the call: sent
@@ -383,9 +376,9 @@ def _url_fields(item: dict[str, Any]) -> dict[str, Any]:
     """Any ad's landing pages and URL options (the launch's own URL option builders, settings.py)."""
     fields: dict[str, Any] = {}
     if item.get("final_urls") is not None:
-        fields["final_urls"] = _urls(item["final_urls"])
+        fields["final_urls"] = settings.urls(item["final_urls"], "final_urls")
     if item.get("mobile_final_urls") is not None:  # [] clears them
-        fields["final_mobile_urls"] = _urls(item["mobile_final_urls"], "mobile_final_urls") if item["mobile_final_urls"] else []
+        fields["final_mobile_urls"] = settings.urls(item["mobile_final_urls"], "mobile_final_urls") if item["mobile_final_urls"] else []
     if item.get("final_app_urls") is not None:  # [] clears them
         links = []
         for i, link in enumerate(item["final_app_urls"], 1):
@@ -477,7 +470,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         key = f"customers/{cid}/adGroupAds/{ad_group_id}~{ad_id}"
         named: _area.Parts = [f"Ad {ad_id} in ", (group, "ad group")]
         if operation == "REMOVE":
-            if set(item) - {"ad_group_id", "ad_id"}:
+            if {k for k, v in item.items() if v is not None} - {"ad_group_id", "ad_id"}:  # null is "not given"
                 raise ValueError(f"Ad {ad_id}: an ad being removed takes no other change.")
             changes.append(_area.removal(client, cid, key, "ad"))
             pending.append((changes[-1], named))

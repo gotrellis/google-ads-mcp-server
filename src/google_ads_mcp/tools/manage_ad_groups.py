@@ -208,11 +208,14 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             fields.update(channels)
         if not fields:
             raise ValueError(f"Ad group {ad_group_id}: nothing to change.")
-        note = _area.bid_note(_area.bidding_of(client, cid, ad_group=key, seen=seen)[0]) if any(
-            p in fields for p in BIDS.values()) else None
+        if any(p in fields for p in (*BIDS.values(), *_area.TARGET_USERS)):
+            strategy = _area.bidding_of(client, cid, ad_group=key, seen=seen)[0]
+            notes = [_area.bid_note(strategy)] if any(p in fields for p in BIDS.values()) else []
+            notes += [_area.target_note(p, strategy) for p in _area.TARGET_USERS if p in fields]
+            warnings += [n for n in dict.fromkeys(notes) if n]
         changes.append(
             ItemChange(resource="ad_group", key=key, operation="UPDATE",
                        fields=fields, entity="Ad group", name_field="name", labels=LABELS, shown_as={**ROTATION, **DIMENSIONS},
-                       warnings=warnings + ([note] if note else []))
+                       warnings=warnings)
         )
     return _area.respond(client, arguments, cid, changes)
