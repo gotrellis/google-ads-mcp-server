@@ -19,11 +19,14 @@ from ._engine import ItemChange
 CONTROLS = "demand_gen_ad_group_settings.channel_controls"
 STRATEGIES = ("ALL_CHANNELS", "ALL_OWNED_AND_OPERATED_CHANNELS")
 ROTATION = {"OPTIMIZE": "Optimize: prefer best performing ads", "ROTATE_FOREVER": "Do not optimize: rotate ads indefinitely"}
+DIMENSIONS = {d: d.replace("_", " ").lower() for d in (
+    "KEYWORD", "AUDIENCE", "TOPIC", "GENDER", "AGE_RANGE", "PLACEMENT", "PARENTAL_STATUS", "INCOME_RANGE")}
 STATUSES = ("ENABLED", "PAUSED", "REMOVED")
 URL_LABELS = {"tracking_url_template": "Tracking template", "final_url_suffix": "Final URL suffix",
               "url_custom_parameters": "Custom parameters"}
 LABELS = {"cpc_bid_micros": "default max CPC", "cpm_bid_micros": "max CPM", "cpv_bid_micros": "max CPV",
-          "target_cpa_micros": "target CPA", "target_cpm_micros": "target CPM", "target_roas": "target ROAS",
+          "target_cpa_micros": "target CPA", "target_cpm_micros": "target CPM", "target_cpc_micros": "target CPC",
+          "target_cpv_micros": "target CPV", "display_custom_bid_dimension": "Display bid applies to", "target_roas": "target ROAS",
           "ad_rotation_mode": "ad rotation", **URL_LABELS, "optimized_targeting_enabled": "optimized targeting",
           "exclude_demographic_expansion": "keep optimized targeting within age and gender",
           "ai_max_ad_group_setting.disable_search_term_matching": "AI Max search term matching switched off",
@@ -34,6 +37,7 @@ LABELS = {"cpc_bid_micros": "default max CPC", "cpm_bid_micros": "max CPM", "cpv
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
 CHANGES: dict[str, frozenset[str]] = {"AdGroup": frozenset({
     "status", "name", "cpc_bid_micros", "cpm_bid_micros", "cpv_bid_micros", "target_cpa_micros", "target_cpm_micros",
+    "target_cpc_micros", "target_cpv_micros", "display_custom_bid_dimension",
     "target_roas", "ad_rotation_mode", "tracking_url_template", "final_url_suffix", "url_custom_parameters",
     "optimized_targeting_enabled", "exclude_demographic_expansion", "ai_max_ad_group_setting.disable_search_term_matching",
     "excluded_parent_asset_field_types", "targeting_setting.target_restrictions", CONTROLS})}
@@ -45,7 +49,7 @@ TOOL = Tool(
     description=(
         "Change ad groups: status (ENABLED/PAUSED, or REMOVED: permanent, alone), name, bids in the account's currency "
         "(cpc_bid default max CPC; cpm_bid and cpv_bid for Display and Video ad groups; counted only under manual "
-        "bidding, the card warns otherwise), target_cpa, target_roas (percent: 400 means 400%), target_cpm, ad_rotation "
+        "bidding, the card warns otherwise), target_cpa, target_roas (percent: 400 means 400%), target_cpm, target_cpc, target_cpv (Display/Video/Demand Gen ad groups), display_bid_dimension (KEYWORD, AUDIENCE, TOPIC, GENDER, AGE_RANGE, PLACEMENT, PARENTAL_STATUS or INCOME_RANGE: what a Display ad group's bid applies to), ad_rotation "
         "(OPTIMIZE/ROTATE_FOREVER), tracking_template, final_url_suffix, custom_parameters [{key, value}] (\"\" or [] "
         "clears), optimized_targeting and exclude_demographic_expansion (true/false), ai_max_search_term_matching "
         "(true/false), excluded_parent_assets (list of asset types the ad group should not use, e.g. SITELINK, CALLOUT; "
@@ -73,6 +77,9 @@ TOOL = Tool(
                         "target_cpa": {"type": "number"},
                         "target_roas": {"type": "number", "description": "percent: 400 means 400%"},
                         "target_cpm": {"type": "number"},
+                        "target_cpc": {"type": "number"},
+                        "target_cpv": {"type": "number"},
+                        "display_bid_dimension": {"type": "string", "enum": list(DIMENSIONS)},
                         "ad_rotation": {"type": "string", "enum": list(ROTATION)},
                         "tracking_template": {"type": "string"},
                         "final_url_suffix": {"type": "string"},
@@ -141,11 +148,17 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
 def _settings(client: Any, cid: str, key: str, item: dict[str, Any], where: str) -> dict[str, Any]:
     """The fields of every setting the item names, through the launch's builders (settings.py)."""
     fields: dict[str, Any] = {}
-    for given, path in (("target_cpa", "target_cpa_micros"), ("target_cpm", "target_cpm_micros"), *BIDS.items()):
+    for given, path in (("target_cpa", "target_cpa_micros"), ("target_cpm", "target_cpm_micros"),
+                        ("target_cpc", "target_cpc_micros"), ("target_cpv", "target_cpv_micros"), *BIDS.items()):
         if item.get(given) is not None:
             fields[path] = _area.micros(item[given], given)
     if item.get("target_roas") is not None:
         fields.update(settings.fields(["target_roas_override"], {"target_roas_override": item["target_roas"]}, cid)[0])
+    if item.get("display_bid_dimension") is not None:
+        dimension = str(item["display_bid_dimension"]).upper()
+        if dimension not in DIMENSIONS:
+            raise ValueError(f"{where}: display_bid_dimension is one of {', '.join(DIMENSIONS)}.")
+        fields["display_custom_bid_dimension"] = dimension
     if item.get("ad_rotation") is not None:
         rotation = str(item["ad_rotation"]).upper()
         if rotation not in ROTATION:
@@ -197,7 +210,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             p in fields for p in BIDS.values()) else None
         changes.append(
             ItemChange(resource="ad_group", key=key, operation="UPDATE",
-                       fields=fields, entity="Ad group", name_field="name", labels=LABELS, shown_as=ROTATION,
+                       fields=fields, entity="Ad group", name_field="name", labels=LABELS, shown_as={**ROTATION, **DIMENSIONS},
                        warnings=warnings + ([note] if note else []))
         )
     return _area.respond(client, arguments, cid, changes)

@@ -69,12 +69,9 @@ CampaignConversionGoal:
   origin: "part of the goal's own name (campaignConversionGoals/{campaign}~{category}~{origin}, v26): one goal per category and origin; only biddable changes"
 
 AdGroup:
-  display_custom_bid_dimension: "out by decision: a Display setting for choosing which targeting dimension a bid is for; Display tuning here is bids and targeting settings (research/16 B)"
   excluded_parent_asset_set_types: "Google takes only LOCATION_SYNC here (Business Profile locations, v26); location groups are parked (D32, D38)"
   fixed_cpm_micros: "Fixed CPM is the bid of reservation Video buys booked with Google, not a self-serve bid (unproven live; Part L)"
   percent_cpc_bid_micros: "out of scope: travel campaigns (D61); percent CPC bidding is for hotel campaigns"
-  target_cpc_micros: "out by decision: a Demand Gen target CPC is set on the campaign (target_cpc in manage_campaigns); ad-group level bidding there is unproven live (Part L)"
-  target_cpv_micros: "out by decision: Video target CPV is a Video-campaign bid and Video campaigns are only tuned by cpv_bid here (unproven live; Part L)"
   targeting_setting.target_restriction_operations: "an update helper Google offers beside target_restrictions; the tool sends target_restrictions, as the launch does"
   vertical_ads_format_setting: "out of scope: travel campaigns (D61); Google: needs a travel feed"
   video_ad_group_settings.video_ad_sequence: "out of scope: Video ad sequences need Video campaigns, which Qore does not create (creating Display or Video campaigns is out)"

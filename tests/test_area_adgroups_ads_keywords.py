@@ -330,10 +330,6 @@ class ChannelTests(unittest.TestCase):
                   items=[{"ad_group_id": "7", "channels": "SOME"}])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AdGroupSettingTests(unittest.TestCase):
     def _lines(self, out):
         return {line["field_readable"]: line for line in out["change_items"]}
@@ -382,11 +378,40 @@ class AdGroupSettingTests(unittest.TestCase):
                                                                    "exclude_demographic_expansion": True}])
 
     def test_remove_ad_group_counts_ads_and_keywords(self):
-        ads = KeywordFake(_state())
+        class Counting(KeywordFake):
+            def search(self, customer_id, query):
+                if "FROM ad_group_ad" in query:
+                    return [_row("ad_group_ad", f"{AGAD}{i}", {}) for i in range(2)]
+                if "FROM ad_group_criterion" in query:
+                    return [_row("ad_group_criterion", f"{KW}{i}", {}) for i in range(3)]
+                return super().search(customer_id, query)
+
+        ads = Counting(_state())
         out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "status": "REMOVED"}])
         line = out["change_items"][0]
         self.assertEqual((line["operation"], line.get("permanent")), ("REMOVE", True))
         self.assertIn("permanent", line["warnings"][0])
+        self.assertEqual(line["warnings"][1], "It also stops 2 ads and 3 keywords.")
         self.assertEqual(_op(ads, "ad_group_operation"), {"remove": AG})
         with self.assertRaisesRegex(ValueError, "takes no other change"):
             _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "status": "REMOVED", "name": "x"}])
+
+    def test_target_cpc_and_cpv(self):
+        ads = KeywordFake(_state())
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "target_cpc": 1.25, "target_cpv": 0.04}])
+        update = _op(ads, "ad_group_operation")["update"]
+        self.assertEqual((update["target_cpc_micros"], update["target_cpv_micros"]), (1_250_000, 40_000))
+        lines = self._lines(out)
+        self.assertEqual((lines["target CPC"]["value_readable"], lines["target CPV"]["value_readable"]), ("1.25 USD", "0.04 USD"))
+
+    def test_display_bid_dimension(self):
+        ads = KeywordFake(_state())
+        out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "display_bid_dimension": "AGE_RANGE"}])
+        self.assertEqual(_op(ads, "ad_group_operation")["update"]["display_custom_bid_dimension"], "AGE_RANGE")
+        self.assertEqual(self._lines(out)["Display bid applies to"]["value_readable"], "age range")
+        with self.assertRaisesRegex(ValueError, "display_bid_dimension"):
+            _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "display_bid_dimension": "x"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
