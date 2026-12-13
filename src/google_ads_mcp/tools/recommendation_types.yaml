@@ -120,7 +120,7 @@ UPGRADE_LOCAL_CAMPAIGN_TO_PERFORMANCE_MAX:
   creates: true
 RAISE_TARGET_CPA_BID_TOO_LOW:
   applies: true
-  reason: Multiplies every target CPA in the campaign (the campaign's and each ad group's own) by Google's factor; Google finishes it over a few minutes. Refused on a portfolio strategy (manage_bid_strategies). (unproven live; Part L)
+  reason: Multiplies every target CPA in the campaign (the campaign's and each ad group's own) by Google's factor; Google finishes it over a few minutes, so Google accepting it settles it. Refused on a portfolio strategy (manage_bid_strategies). (unproven live; Part L)
   reads: [campaign target CPA, ad_group.target_cpa_micros (every ad group with its own)]
   creates: false
 FORECASTING_SET_TARGET_ROAS:
@@ -304,7 +304,7 @@ RAISE_BUDGET_PERFORMANCE_TOO_LOW:
   reads: [campaign_budget.amount_micros]
   creates: false
 OPTIMIZE_FOR_NEW_CUSTOMERS:
-  applies: false
-  reason: Google writes the new-customer value onto the account's or campaign's customer acquisition goal and may make or link the goal, which a read can't show in full beforehand (seen live 2026-12-13, Abani Rugs). Point the campaign at new customers with manage_customer_goals; set the value in Google Ads.
-  reads: []
+  applies: true
+  reason: Turns on bidding for new customers and sets the account's value of a new customer to Google's figure, setting up the account's new customer acquisition goal if it has none. No read shows the goal, so Google accepting the apply settles it. Seen live 2026-12-13 (Abani Rugs, 119.90 USD), previewed; what Google links beyond the value (unproven live; Part L).
+  reads: [recommendation.optimize_for_new_customers_recommendation.recommended_incremental_conversion_value, campaign.name]
   creates: true

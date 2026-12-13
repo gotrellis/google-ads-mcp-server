@@ -50,6 +50,10 @@ ASSET_LABELS = {"callout_asset.callout_text": "callout", "sitelink_asset.link_te
                 "final_urls": "landing page"}
 RSA_LABELS = {"responsive_search_ad.headlines": "headlines", "responsive_search_ad.descriptions": "descriptions"}
 TARGET_LABEL = {"cpa": "Target CPA", "roas": "Target ROAS"}
+#: The result note on something an apply made that no read finds (its ad, asset, a goal): Google accepting it settles it.
+ADDED = "Google added it; it shows in the account within a few minutes."
+#: The result note on a change Google finishes after it answers.
+FINISHING = "Google finishes this change within a few minutes; read it again then."
 AD_GROUP_TARGET = {"cpa": "target_cpa_micros", "roas": "target_roas"}
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
@@ -245,7 +249,7 @@ def _plan_multiplier(client: Any, cid: str, rec: Any, item: dict[str, Any], kind
     path, now = _campaign_target(client, cid, campaign, which)
     note = f"Google multiplies every {TARGET_LABEL[which]} in the campaign by {multiplier}."
     if kind == "RAISE_TARGET_CPA_BID_TOO_LOW":
-        note += " Google finishes this over a few minutes; a target read back unchanged straight after may still change."
+        note += " Google finishes this over a few minutes."
     tolerance = 10_000 if which == "cpa" else 0.01  # Google applies the multiplier itself and may round
     changes = []
     if now:
@@ -263,6 +267,8 @@ def _plan_multiplier(client: Any, cid: str, rec: Any, item: dict[str, Any], kind
     for change in changes:
         change.labels = {**change.labels, path: TARGET_LABEL[which], field: TARGET_LABEL[which]}
         change.tolerance = dict.fromkeys(change.fields, tolerance)
+        if kind == "RAISE_TARGET_CPA_BID_TOO_LOW":  # asynchronous at Google: a read straight after can't settle it
+            change.accepted_note = FINISHING
     return changes, {kind.lower(): {param: multiplier}}
 
 
@@ -395,7 +401,7 @@ def _plan_rsa(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, 
         raise ValueError("Google's suggested ad came back empty; it can't be shown, so it isn't applied.")
     change = ItemChange(resource="ad_group_ad", key=f"{rec.resource_name}/ad", operation="CREATE", fields=fields, entity="Responsive search ad",
                         name="Google's suggested ad", labels={f"ad.{p}": label for p, label in RSA_LABELS.items()},
-                        warnings=["Google adds it enabled, so it can serve at once."])
+                        warnings=["Google adds it enabled, so it can serve at once."], accepted_note=ADDED)
     return [change], {"responsive_search_ad": {"ad": ad}}
 
 
@@ -415,8 +421,26 @@ def _plan_assets(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
         fields = {p: v for p in paths if (v := _engine._get(asset, p))}
         changes.append(ItemChange(resource="asset", key=f"customers/{cid}/assets/-{n}", operation="CREATE", fields=fields,
                                   entity=word.capitalize(), name=str(next(iter(fields.values()), "")), labels=ASSET_LABELS,
-                                  warnings=[f"Added to {where}; it can serve at once."]))
+                                  warnings=[f"Added to {where}; it can serve at once."], accepted_note=ADDED))
     return changes, {kind.lower(): {"ad_asset_apply_parameters": {"new_assets": assets, "scope": scope}}}
+
+
+def _plan_new_customers(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
+    value = float(getattr(_block(client, cid, rec), "recommended_incremental_conversion_value", 0) or 0)
+    campaign = str(rec.campaign or "")
+    if not value or not campaign:
+        raise ValueError("Google's recommendation shows no value for a new customer, so it isn't applied.")
+    name = _area.names(client, cid, [campaign]).get(campaign, "the campaign")
+    change = ItemChange(
+        resource="campaign", key=f"{campaign}/newCustomers", operation="CREATE", entity="New customer acquisition", name=name,
+        fields={"new_customer_bidding": "on: bids higher for new customers",
+                "new_customer_value_micros": round(value * 1_000_000)},
+        labels={"new_customer_bidding": "bidding for new customers",
+                "new_customer_value_micros": "value of a new customer (added to each new customer's conversion value)"},
+        warnings=["Turns on bidding for new customers and sets up the account's new customer acquisition goal if it has "
+                  "none; the value is the account's default for every campaign bidding for new customers."],
+        accepted_note=ADDED)
+    return [change], {"optimize_for_new_customers": {"account_default_incremental_conversion_value": value}}
 
 
 #: Type -> how its preview is read and what the apply passes. Exactly the types recommendation_types.yaml applies.
@@ -431,6 +455,7 @@ PLANS: dict[str, Callable[..., Plan]] = {
     "KEYWORD": _plan_keyword, "USE_BROAD_MATCH_KEYWORD": _plan_broad_match,
     "RESPONSIVE_SEARCH_AD": _plan_rsa, "RESPONSIVE_SEARCH_AD_ASSET": _plan_rsa_update,
     "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH": _plan_rsa_update, **dict.fromkeys(ASSETS, _plan_assets),
+    "OPTIMIZE_FOR_NEW_CUSTOMERS": _plan_new_customers,
 }
 
 
@@ -441,6 +466,22 @@ def _apply_plan(client: Any, cid: str, rec: Any, item: dict[str, Any], currency:
         row = recommendation_types.load().get(kind) or {"reason": "Qore doesn't know this type yet."}
         raise ValueError(f"{kind} recommendations aren't applied here: {row['reason']} You can dismiss it.")
     return plan(client, cid, rec, item, kind, currency)
+
+
+def _confirm_taken(client: Any, cid: str, settled: list[tuple[str, ItemChange]]) -> None:
+    """Adds to the note of each change settled by Google's answer whether Google still offers its recommendation: one
+    applied is gone (or dismissed). A failed read changes nothing; the answer already settles it."""
+    if not settled:
+        return
+    names = ", ".join(sorted({f"'{rn}'" for rn, _ in settled}))
+    query = f"SELECT recommendation.resource_name, recommendation.dismissed FROM recommendation WHERE recommendation.resource_name IN ({names})"
+    try:
+        offered = {str(r.recommendation.resource_name) for r in _search(client, cid, query) if not r.recommendation.dismissed}
+    except Exception:
+        return
+    for rn, change in settled:
+        if rn not in offered:
+            change.accepted_note += " Google no longer offers the recommendation."
 
 
 def _made_keyword(client: Any, cid: str, change: ItemChange) -> SimpleNamespace:
@@ -489,9 +530,15 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             raise RuntimeError(loose)
         results = list(getattr(response, "results", []) or [])
         failed = {i: failed_ops[o] for i, o in enumerate(owner) if o in failed_ops}
-        # A keyword it added is found and read back; other creates settle unknown (no read finds them reliably).
-        return failed, [_made_keyword(client, cid, change) if change.resource == "ad_group_criterion" and i not in failed
-                        else results[o] if o < len(results) else None for i, (o, change) in enumerate(zip(owner, changes))]
+        out = [results[o] if o < len(results) else None for o in owner]
+        for i, change in enumerate(changes):
+            if change.resource == "ad_group_criterion" and i not in failed:  # a keyword it added: found and read back,
+                out[i] = _made_keyword(client, cid, change)
+                if not out[i].resource_name:  # or, not found yet, settled by Google accepting it
+                    change.accepted_note = ADDED
+        _confirm_taken(client, cid, [(str(operations[o]["resource_name"]), change) for i, (o, change)
+                                     in enumerate(zip(owner, changes)) if change.accepted_note and i not in failed])
+        return failed, out
 
     answer = _engine.run(client, cid, changes, validate_only=arguments.get("validate_only", True) is not False,
                          checksum=arguments.get("checksum"), currency=currency,

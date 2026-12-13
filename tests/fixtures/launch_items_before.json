@@ -1,6 +1,7 @@
 {
  "demand_gen": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -30,6 +31,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -63,6 +65,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -91,6 +94,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -120,6 +124,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -149,6 +154,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -202,6 +208,7 @@
  ],
  "demand_gen_target_cpa": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -231,6 +238,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -262,6 +270,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -290,6 +299,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -319,6 +329,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -348,6 +359,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -401,6 +413,7 @@
  ],
  "demand_gen_target_cpc": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -430,6 +443,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -461,6 +475,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -489,6 +504,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -518,6 +534,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -547,6 +564,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -600,6 +618,7 @@
  ],
  "demand_gen_target_roas": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -656,6 +675,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -697,6 +717,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -725,6 +746,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -751,6 +773,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -780,6 +803,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -809,6 +833,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -862,6 +887,7 @@
  ],
  "performance_max": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -891,6 +917,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -914,6 +941,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -943,6 +971,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -966,6 +995,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -989,6 +1019,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1012,6 +1043,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1035,6 +1067,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1058,6 +1091,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1081,6 +1115,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -1110,6 +1145,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -1139,6 +1175,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1195,6 +1232,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1220,6 +1258,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1245,6 +1284,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1270,6 +1310,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1298,6 +1339,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1323,6 +1365,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1348,6 +1391,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1373,6 +1417,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1398,6 +1443,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1423,6 +1469,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1448,6 +1495,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1473,6 +1521,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1500,6 +1549,7 @@
  ],
  "performance_max_rich": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1556,6 +1606,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1579,6 +1630,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -1608,6 +1660,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1631,6 +1684,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1654,6 +1708,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1677,6 +1732,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1700,6 +1756,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1723,6 +1780,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Text",
    "expect": {},
    "fields": {
@@ -1746,6 +1804,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -1775,6 +1834,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "Image",
    "expect": {},
    "fields": {
@@ -1804,6 +1864,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1868,6 +1929,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1893,6 +1955,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1918,6 +1981,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1943,6 +2007,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1967,6 +2032,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -1995,6 +2061,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2020,6 +2087,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2048,6 +2116,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2073,6 +2142,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2098,6 +2168,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2123,6 +2194,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2148,6 +2220,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2173,6 +2246,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2198,6 +2272,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2223,6 +2298,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2250,6 +2326,7 @@
  ],
  "search": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2279,6 +2356,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2332,6 +2410,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2357,6 +2436,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2384,6 +2464,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2410,6 +2491,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2458,6 +2540,7 @@
  ],
  "search_conversion_value_plain": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2487,6 +2570,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2541,6 +2625,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2566,6 +2651,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2593,6 +2679,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2619,6 +2706,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2667,6 +2755,7 @@
  ],
  "search_existing_campaign": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2694,6 +2783,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2720,6 +2810,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2768,6 +2859,7 @@
  ],
  "search_impression_share": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2797,6 +2889,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2852,6 +2945,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2877,6 +2971,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2904,6 +2999,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2930,6 +3026,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -2978,6 +3075,7 @@
  ],
  "search_manual_cpc": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3007,6 +3105,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3061,6 +3160,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3086,6 +3186,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3113,6 +3214,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3139,6 +3241,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3187,6 +3290,7 @@
  ],
  "search_maximize_conversions_plain": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3216,6 +3320,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3270,6 +3375,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3295,6 +3401,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3322,6 +3429,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3348,6 +3456,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3396,6 +3505,7 @@
  ],
  "search_rich": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3452,6 +3562,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3529,6 +3640,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3554,6 +3666,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3579,6 +3692,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3606,6 +3720,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3633,6 +3748,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3658,6 +3774,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3682,6 +3799,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3707,6 +3825,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3732,6 +3851,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3758,6 +3878,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3783,6 +3904,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3817,6 +3939,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3846,6 +3969,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3871,6 +3995,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3899,6 +4024,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3924,6 +4050,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3947,6 +4074,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -3972,6 +4100,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4000,6 +4129,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4025,6 +4155,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4076,6 +4207,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4106,6 +4238,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4133,6 +4266,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4158,6 +4292,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4184,6 +4319,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4218,6 +4354,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4243,6 +4380,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4294,6 +4432,7 @@
  ],
  "search_target_spend": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4323,6 +4462,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4376,6 +4516,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4401,6 +4542,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4428,6 +4570,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4454,6 +4597,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4502,6 +4646,7 @@
  ],
  "search_target_spend_plain": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4531,6 +4676,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4585,6 +4731,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4610,6 +4757,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4637,6 +4785,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4663,6 +4812,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4711,6 +4861,7 @@
  ],
  "search_total_budget": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4740,6 +4891,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4795,6 +4947,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4820,6 +4973,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4847,6 +5001,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4873,6 +5028,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4921,6 +5077,7 @@
  ],
  "shopping": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4950,6 +5107,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -4988,6 +5146,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5013,6 +5172,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5040,6 +5200,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5067,6 +5228,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5095,6 +5257,7 @@
  ],
  "shopping_conversion_value": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5124,6 +5287,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5160,6 +5324,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5185,6 +5350,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5211,6 +5377,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5238,6 +5405,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5265,6 +5433,7 @@
  ],
  "shopping_target_roas": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5294,6 +5463,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5340,6 +5510,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5365,6 +5536,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5391,6 +5563,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5418,6 +5591,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5445,6 +5619,7 @@
  ],
  "shopping_target_spend": [
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5474,6 +5649,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5510,6 +5686,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5535,6 +5712,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5561,6 +5739,7 @@
    "write_only": []
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {
@@ -5588,6 +5767,7 @@
    ]
   },
   {
+   "accepted_note": "",
    "entity": "",
    "expect": {},
    "fields": {

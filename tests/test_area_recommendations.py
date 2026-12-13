@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest import mock
 from types import SimpleNamespace as NS
 
 from google.ads.googleads.v26.enums.types.recommendation_type import RecommendationTypeEnum
@@ -24,10 +25,11 @@ class RecFake(FakeAds):
     def __init__(self, state, rec):
         super().__init__(state)
         self.rec = rec
+        self.gone = False  # the recommendation, once applied, is no longer offered
 
     def search(self, customer_id, query):
         if "FROM recommendation" in query:
-            return [NS(recommendation=self.rec)]
+            return [] if self.gone else [NS(recommendation=self.rec)]
         if "ad_group_criterion.keyword.text =" in query:  # the read that finds a keyword an apply added
             return [_row(res, rn, v) for rn, (res, v) in self.state.items() if res == "ad_group_criterion"
                     and f"'{v['ad_group']}'" in query and f"'{v['keyword.text']}'" in query and f"= {v['keyword.match_type']} " in query]
@@ -86,6 +88,7 @@ def _confirm(ads, out, changes):
 
     def apply(request):
         recs.applied.append(request)
+        ads.gone = True
         for rn, (res, values) in changes.items():
             ads.state.setdefault(rn, (res, {}))[1].update(values)
         return NS(results=[NS(resource_name=REC)], partial_failure_error=None)
@@ -391,6 +394,73 @@ class RecommendationTests(unittest.TestCase):
         out = _call(RecFake({REC: ("recommendation", {"dismissed": False})}, rec), RecService(), operation="DISMISS",
                     items=[{"recommendation_id": "9"}])
         self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]], [("dismissed", "True")])
+
+    def test_a_created_ad_settles_applied_on_googles_answer(self):
+        ad = NS(responsive_search_ad=NS(headlines=[NS(text="Shoes", pinned_field=None)], descriptions=[NS(text="Run", pinned_field=None)]))
+        ads = RecFake(_state(), _rec("RESPONSIVE_SEARCH_AD", NS(ad=ad), ad_group=AG1))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        done, op = _confirm(ads, out, {})
+        self.assertEqual((done["status"], op), ("APPLIED", {"resource_name": REC, "responsive_search_ad": {"ad": ad}}))
+        self.assertEqual(done["results"][0]["note"], f"{manage_recommendations.ADDED} Google no longer offers the recommendation.")
+
+    def test_added_callouts_settle_applied_even_while_the_recommendation_is_still_offered(self):
+        callouts = [NS(callout_asset=NS(callout_text="Free shipping"))]
+        ads = RecFake(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts, recommended_customer_callout_assets=[])))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        recs = RecService()  # Google accepts; the recommendation still reads back as offered
+        done = _call(ads, recs, operation="APPLY", items=[{"recommendation_id": "9"}], validate_only=False, checksum=out["checksum"])
+        self.assertEqual(done["status"], "APPLIED")
+        self.assertEqual(done["results"][0]["note"], manage_recommendations.ADDED)
+
+    def test_a_lost_send_is_unknown(self):
+        callouts = [NS(callout_asset=NS(callout_text="Free shipping"))]
+        ads = RecFake(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts, recommended_customer_callout_assets=[])))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        recs = RecService()
+
+        def lost(request):
+            raise ConnectionError("connection reset")
+
+        recs.apply_recommendation = lost
+        done = _call(ads, recs, operation="APPLY", items=[{"recommendation_id": "9"}], validate_only=False, checksum=out["checksum"])
+        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("UNKNOWN", "unknown"))
+
+    def test_a_refused_apply_is_not_applied(self):
+        callouts = [NS(callout_asset=NS(callout_text="Free shipping"))]
+        ads = RecFake(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts, recommended_customer_callout_assets=[])))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        refused = RecService()
+        refused.apply_recommendation = lambda request: NS(results=[], partial_failure_error=None)
+        with mock.patch.object(manage_recommendations._engine, "_partial_failures", return_value=({0: "Google refused it."}, "")):
+            done = _call(ads, refused, operation="APPLY", items=[{"recommendation_id": "9"}], validate_only=False, checksum=out["checksum"])
+        self.assertEqual((done["status"], done["results"][0]["reason"]), ("NOT_APPLIED", "Google refused it."))
+
+    def test_bid_too_low_settles_applied_while_google_finishes_it(self):
+        ads = RecFake(_state(), _rec("RAISE_TARGET_CPA_BID_TOO_LOW", NS(recommended_target_multiplier=1.5)))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        done, _ = _confirm(ads, out, {})  # the target still reads 80: Google hasn't finished
+        self.assertEqual((done["status"], done["results"][0]["note"]),
+                         ("APPLIED", f"{manage_recommendations.FINISHING} Google no longer offers the recommendation."))
+
+    def test_a_keyword_not_found_yet_settles_applied_with_the_note(self):
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
+        ads = RecFake(state, _rec("KEYWORD", NS(keyword=_kw("trail shoes", "PHRASE")), ad_group=AG1))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        done, _ = _confirm(ads, out, {})
+        self.assertEqual((done["status"], done["results"][0]["note"]), ("APPLIED", f"{manage_recommendations.ADDED} Google no longer offers the recommendation."))
+
+    def test_optimize_for_new_customers(self):
+        ads = RecFake(_state(), _rec("OPTIMIZE_FOR_NEW_CUSTOMERS", NS(recommended_incremental_conversion_value=119.90155758210959)))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual([(line["primary_key_readable"], line["field_readable"], line["value_readable"]) for line in out["change_items"]],
+                         [("Brand", "bidding for new customers", "on: bids higher for new customers"),
+                          ("Brand", "value of a new customer (added to each new customer's conversion value)", "119.90 USD")])
+        self.assertIn("sets up the account's new customer acquisition goal if it has none", out["change_items"][0]["warnings"][0])
+        self.assertTrue(recommendation_types.load()["OPTIMIZE_FOR_NEW_CUSTOMERS"]["creates"])
+        done, op = _confirm(ads, out, {})
+        self.assertEqual(op, {"resource_name": REC, "optimize_for_new_customers": {"account_default_incremental_conversion_value": 119.90155758210959}})
+        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("APPLIED", "applied"))
 
 
 if __name__ == "__main__":

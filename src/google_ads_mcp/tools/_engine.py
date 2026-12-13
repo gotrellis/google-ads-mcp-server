@@ -89,6 +89,10 @@ class ItemChange:
     ref: str = ""
     #: A removal Google can't undo (``_area.removal``): its change line says ``"permanent": true``.
     permanent: bool = False
+    #: A change Google confirms by accepting it, not by a read (an applied recommendation's new ad or asset, which no read
+    #: finds; a change Google finishes minutes later): accepted, it settles applied with this note; only a send whose
+    #: outcome is lost settles unknown.
+    accepted_note: str = ""
 
 
 def _plain(value: Any) -> Any:
@@ -357,7 +361,7 @@ def _field_label(path: str) -> str:
 
 
 #: What a compact answer keeps of each result: enough for a caller that ties results to its own rows.
-COMPACT_RESULT_KEYS = ("ref", "item_key", "id", "name", "outcome", "reason", "status_corrected", "status_found")
+COMPACT_RESULT_KEYS = ("ref", "item_key", "id", "name", "outcome", "reason", "note", "status_corrected", "status_found")
 
 
 def compact(answer: dict[str, Any]) -> dict[str, Any]:
@@ -785,6 +789,8 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
             **({"ref": item.ref} if item.ref else {})}
     if index in failed:
         return {**base, "outcome": "not_applied", "reason": failed[index]}
+    if item.accepted_note and not lost:
+        return {**base, "outcome": "applied", "note": item.accepted_note}
     if item.operation == "CREATE" or item.on_new:
         if made and index in made:
             return _settle_create(base, made[index], (probes or {}).get(index), created_now, currency)
