@@ -454,23 +454,32 @@ def _member_send(client: Any, http: Any, cid: str, plan: dict[str, Any]) -> dict
             return {**base, "outcome": "unknown", "request_ids": exc.sent, "reason": f"{exc}{before} Check the list's "
                     "size in Google Ads before sending again."}
         # Google answered every batch it was sent: the ones before took, this one it refused, the rest never went.
+        # The taken ones settle as on success, from their status.
         rest = len(sizes) - taken - 1
-        return {**base, "outcome": "applied", "request_ids": exc.sent, "reason": (
-            f"Google took {'batch 1' if taken == 1 else f'batches 1-{taken}'} of {len(sizes)} "
-            f"({_plural(sum(sizes[:taken]), 'customer')}); batch {taken + 1} was refused: {exc}"
-            + (f" {_batches(rest).capitalize()} after it {'was' if rest == 1 else 'were'} not sent." if rest else ""))}
+        head = (f"Google took {'batch 1' if taken == 1 else f'batches 1-{taken}'} of {len(sizes)} "
+                f"({_plural(sum(sizes[:taken]), 'customer')}); batch {taken + 1} was refused: "
+                f"{str(exc).removeprefix(datamanager.REFUSED).rstrip('.')}."
+                + (f" {_batches(rest).capitalize()} after it {'was' if rest == 1 else 'were'} not sent." if rest else ""))
+        outcome, reason = _settled(http, exc.sent, sizes[:taken], len(sizes))
+        return {**base, "outcome": outcome, "request_ids": exc.sent, "reason": f"{head} {reason}".strip()}
     except Exception as exc:  # anything else (a token that won't refresh): this item only, the others keep their results
         return {**base, "outcome": "unknown", "reason": f"No clear answer from Google ({type(exc).__name__}). Check the "
                 "list's size in Google Ads before sending again."}
     base |= sent
-    if not all(sent["request_ids"]):  # a batch taken whose request id was unreadable: its status can't be asked
-        return {**base, "outcome": "applied", "reason": datamanager.MATCHING}
-    try:
-        answers = [datamanager.status(http, request_id) for request_id in sent["request_ids"]]
-    except Exception:
-        return {**base, "outcome": "applied", "reason": datamanager.MATCHING}  # accepted; its status isn't readable yet
-    outcome, reason = datamanager.outcome(answers, sizes)
+    outcome, reason = _settled(http, sent["request_ids"], sizes, len(sizes))
     return {**base, "outcome": outcome, **({"reason": reason} if reason else {})}
+
+
+def _settled(http: Any, request_ids: list[str], sizes: list[int], total: int) -> tuple[str, str]:
+    """(outcome, reason) of the batches Google took, from their status reads; still matching when one can't be read
+    (a request id lost to an unreadable answer, a status not ready yet)."""
+    if not all(request_ids):
+        return "applied", datamanager.MATCHING
+    try:
+        answers = [datamanager.status(http, request_id) for request_id in request_ids]
+    except Exception:
+        return "applied", datamanager.MATCHING  # accepted; its status isn't readable yet
+    return datamanager.outcome(answers, sizes, total)
 
 
 def _members(client: Any, cid: str, arguments: dict[str, Any], items: list[dict[str, Any]]) -> list[TextContent]:

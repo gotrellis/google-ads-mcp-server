@@ -114,7 +114,7 @@ def budget_change(client: Any, cid: str, budget: str, item: dict[str, Any]) -> I
         if not item["shared"]:
             raise ValueError("Google can't make a shared budget unshared.")
         fields["explicitly_shared"], labels["explicitly_shared"] = True, "shared by several campaigns"
-        shown["True"] = "yes"
+        shown |= {"True": "yes", "False": "no"}
     campaigns = _campaigns_on(client, cid, budget) if (item.get("channel_prioritization") is not None or int(now.get("reference_count") or 0) > 1) else []
     if item.get("channel_prioritization") is not None:
         channel = str(item.get("channel_type") or next((t for _, t in campaigns if t), "")).upper()
@@ -124,7 +124,7 @@ def budget_change(client: Any, cid: str, budget: str, item: dict[str, Any]) -> I
     if not fields:
         raise ValueError("Nothing to change: give amount, name, delivery_method, shared or channel_prioritization.")
     change = ItemChange(resource="campaign_budget", key=budget, operation="UPDATE", fields=fields, entity="Campaign budget",
-                        name_field="name", labels=labels, write_only=hidden)
+                        name_field="name", labels=labels, write_only=hidden, shown_as=shown)
     if int(now.get("reference_count") or 0) > 1:
         names = [n for n, _ in campaigns]
         change.warnings.append(f"Shared by {len(names)} campaigns, all affected: {', '.join(names)}.")

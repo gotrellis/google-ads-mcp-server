@@ -252,8 +252,15 @@ class BatchSettleTests(unittest.TestCase):
     def test_a_batch_refused_after_one_taken_is_known(self):
         result, = self._send(FakeHttp(refuse=400, at=2))["results"]
         self.assertEqual(result["outcome"], "applied")
-        self.assertEqual(result["reason"], "Google took batch 1 of 2 (10,000 customers); batch 2 was refused: Google "
-                                           "refused it: The caller does not have permission")
+        self.assertEqual(result["reason"], "Google took batch 1 of 2 (10,000 customers); batch 2 was refused: The caller "
+                                           "does not have permission.")
+        b = {"requestStatusPerDestination": [{"requestStatus": "FAILED", "errorInfo": {"errorCounts": [
+            {"recordCount": "10000", "reason": "PROCESSING_ERROR_REASON_INVALID_EMAIL"}]}}]}
+        with mock.patch.object(datamanager, "status", return_value=b):  # the taken batch settles from its status
+            result, = self._send(FakeHttp(refuse=400, at=2))["results"]
+        self.assertEqual((result["outcome"], result["reason"]), (
+            "not_applied", "Google took batch 1 of 2 (10,000 customers); batch 2 was refused: The caller does not have "
+            "permission. Google refused them (10,000 refused: invalid email)."))
         self.assertEqual(result["request_ids"], ["req-1"])
 
     def test_a_lost_batch_says_how_many_were_taken_in_words(self):

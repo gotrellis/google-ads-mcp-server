@@ -92,12 +92,13 @@ def _add_brands(client: Any, cid: str, rn: str, shared: str, item: dict[str, Any
     if kind != "BRANDS":
         raise ValueError(f"List {shared} is a {TYPE_WORDS.get(kind, kind.lower().replace('_', ' '))} list; brands go only in "
                          "a brand list (CREATE type BRAND).")
-    there, out = set(_brands_in(client, cid, rn)), []
+    there, given, out = set(_brands_in(client, cid, rn)), set(), []
     for brand_id, name in _brands(item):
-        if brand_id in there:
-            skipped.append({"shared_set_id": shared, "brand_id": brand_id, "name": name, "reason": "already in the list"})
+        if brand_id in there or brand_id in given:
+            skipped.append({"shared_set_id": shared, "brand_id": brand_id, "name": name,
+                            "reason": "already in the list" if brand_id in there else "given twice"})
             continue
-        there.add(brand_id)
+        given.add(brand_id)
         out.append(_brand_member(cid, rn, shared, brand_id, name, start + len(out)))
     return out
 

@@ -206,6 +206,317 @@
    ]
   }
  ],
+ "demand_gen_audiences": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Demand Gen budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "name": "budget for 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "DEMAND_GEN",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "demand_gen_campaign_settings.upgraded_targeting": true,
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions": {},
+    "name": "Shoes - Demand Gen",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "name": "campaign 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "maximize_conversions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "demand_gen_ad_group_settings.channel_controls.channel_strategy": "ALL_CHANNELS",
+    "exclude_demographic_expansion": false,
+    "name": "Runners",
+    "optimized_targeting_enabled": true,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroups/-3",
+   "labels": {},
+   "name": "ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "ENABLED",
+    "user_list.user_list": "customers/6584437513/userLists/77"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-4",
+   "labels": {},
+   "name": "audience user list 77 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "ENABLED",
+    "user_interest.user_interest_category": "customers/6584437513/userInterests/80432"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-5",
+   "labels": {},
+   "name": "audience user interest 80432 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[1]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "custom_audience.custom_audience": "customers/6584437513/customAudiences/88",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-6",
+   "labels": {},
+   "name": "audience custom audience 88 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[2]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "ENABLED",
+    "user_list.user_list": "customers/6584437513/userLists/78"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-7",
+   "labels": {},
+   "name": "audience user list 78 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[3]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-8",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-9",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.demand_gen_multi_asset_ad.business_name": "Acme Shoes",
+    "ad.demand_gen_multi_asset_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.headlines": [
+     {
+      "text": "Running shoes"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.logo_images": [
+     {
+      "asset": "customers/6584437513/assets/-8"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.marketing_images": [
+     {
+      "asset": "customers/6584437513/assets/-9"
+     }
+    ],
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/-3~-10",
+   "labels": {},
+   "name": "ad 1 in ad group 'Runners' (image)",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.demand_gen_multi_asset_ad.logo_images",
+    "ad.demand_gen_multi_asset_ad.marketing_images"
+   ]
+  }
+ ],
  "demand_gen_target_cpa": [
   {
    "accepted_note": "",

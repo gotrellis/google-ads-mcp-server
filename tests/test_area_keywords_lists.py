@@ -175,7 +175,7 @@ class BrandTests(unittest.TestCase):
         out = _call(manage_shared_negative_lists, ads, operation="ADD_BRANDS", items=[{"shared_set_id": "44", "brands": [
             {"id": "13", "name": "Beta"}, {"id": "14", "name": "Gamma"}, {"id": "14", "name": "Gamma"}]}])
         self.assertEqual(_ops(ads), [{"create": {"shared_set": SET, "brand": {"entity_id": "14"}}}])  # Beta there, Gamma once
-        self.assertEqual([s["name"] for s in out["skipped"]], ["Beta", "Gamma"])
+        self.assertEqual([(s["name"], s["reason"]) for s in out["skipped"]], [("Beta", "already in the list"), ("Gamma", "given twice")])
         for kind, message in (("NEGATIVE_KEYWORDS", "is a negative keyword list; brands go only in a brand list"),
                               ("", "was not found")):
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, message):

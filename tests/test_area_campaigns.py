@@ -246,6 +246,8 @@ class EveryCampaignSettingTests(unittest.TestCase):
                           update["update_mask"]["paths"]), ("#ffffff", True))
         with self.assertRaisesRegex(ValueError, "#rrggbb"):
             _change(ads, main_color="red")
+        with self.assertRaisesRegex(ValueError, "nothing to change; the brand colours are already those"):
+            _change(ads, main_color="#000000")
 
     def test_colours_are_read_only_when_a_colour_is_given(self):
         ads = SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX"}))
@@ -257,7 +259,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
 
     def test_a_setting_sent_as_null_is_not_given(self):
         ads = SharedFake(_state({"ai_max_setting.enable_ai_max": True}))
-        out = _change(ads, ai_max=None, name="Runners 2")
+        out = _change(ads, ai_max=None, bidding_strategy=None, brand_guidelines=None, inventory_filter=None, name="Runners 2")
         self.assertEqual([line["field_readable"] for line in out["change_items"]], ["name"])
         self.assertEqual(_update(ads)["update_mask"]["paths"], ["name"])
         with self.assertRaisesRegex(ValueError, "nothing to change"):
@@ -422,9 +424,11 @@ class ManageBudgetsTests(unittest.TestCase):
 
     def test_share_a_launch_budget(self):
         ads = SharedFake(_state())
-        _call(manage_budgets, ads, items=[{"budget_id": "22", "shared": True}])
+        ads.state[BUDGET][1]["explicitly_shared"] = False
+        out = _call(manage_budgets, ads, items=[{"budget_id": "22", "shared": True}])
         op = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]
         self.assertEqual(op["update"], {"resource_name": BUDGET, "explicitly_shared": True})
+        self.assertEqual(_lines(out), [("shared by several campaigns", "no", "yes")])
 
     def test_unshare_refused(self):
         with self.assertRaisesRegex(ValueError, "Google can't make a shared budget unshared."):

@@ -196,6 +196,17 @@ class AdGroupTests(unittest.TestCase):
         self.assertIn(f"customers/{CID}/customAudiences/88", [c.get("custom_audience.custom_audience") for c in criteria])
         self.assertTrue(any(c.get("age_range.type_") == "AGE_RANGE_18_24" and c.get("negative") for c in criteria))
 
+    def test_audiences_built_by_the_shared_builder(self):
+        group = _group(audiences=[{"user_interest": "80432"}, {"user_list": "78", "bid_modifier": 1.2}])
+        criteria = _by(_build(_tree(None, group)), "ad_group_criterion")
+        self.assertEqual([(c.name, c.fields.get("user_interest.user_interest_category") or c.fields.get("user_list.user_list"))
+                          for c in criteria], [
+            ("audience user interest 80432 in ad group 'Runners'", f"customers/{CID}/userInterests/80432"),
+            ("audience user list 78 in ad group 'Runners'", f"customers/{CID}/userLists/78")])
+        self.assertNotIn("bid_modifier", criteria[1].fields)  # Demand Gen takes no audience bid adjustment
+        with self.assertRaisesRegex(ValueError, "^user_list must be digits"):
+            _build(_tree(None, _group(audiences=[{"user_list": "abc"}])))
+
     def test_radius_at_ad_group_level_refused(self):
         group = _group(locations=[{"radius": 10, "latitude": 40.7, "longitude": -74.0}])
         with self.assertRaisesRegex(ValueError, "radius targeting is campaign level only"):

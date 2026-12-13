@@ -310,6 +310,11 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(_engine._readable("lead_form_asset.fields", fields, "USD"), "full name, email")
         self.assertNotEqual(_engine._readable("fields", fields, "USD"), "full name, email")
 
+    def test_product_names_keep_googles_casing(self):
+        self.assertEqual(_engine._enum_words("PERFORMANCE_MAX_OPT_IN"), "Performance Max opt in")
+        self.assertEqual([_engine.lower_words(v) for v in ("PERFORMANCE_MAX", "DEMAND_GEN", "SEARCH", "YOUTUBE_VIDEO")],
+                         ["Performance Max", "Demand Gen", "search", "YouTube video"])
+
     def test_maximize_clicks_is_named_as_google_names_it(self):
         self.assertEqual(_engine._readable("bidding_strategy_type", "TARGET_SPEND", "USD"), "Maximize clicks")
 

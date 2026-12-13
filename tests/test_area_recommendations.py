@@ -172,7 +172,7 @@ class RecommendationTests(unittest.TestCase):
             _preview(_state(), _rec("PERFORMANCE_MAX_OPT_IN", NS()))
         self.assertIn(reason, str(caught.exception))
         self.assertIn("dismiss", str(caught.exception))
-        self.assertTrue(str(caught.exception).startswith("Performance max opt in recommendations aren't applied here"))
+        self.assertTrue(str(caught.exception).startswith("Performance Max opt in recommendations aren't applied here"))
 
     def test_sitelinks_google_lists_none_of_are_refused(self):
         rec = _rec("SITELINK_ASSET", NS(recommended_campaign_sitelink_assets=[], recommended_customer_sitelink_assets=[]))
@@ -263,6 +263,12 @@ class RecommendationTests(unittest.TestCase):
         _, op = _confirm(RecFake(_state(), rec), out, {CAMP: ("campaign", {"maximize_conversions.target_cpa_micros": 90_000_000})})
         self.assertEqual(op["forecasting_set_target_cpa"], {"target_cpa_micros": 90_000_000,
                                                             "campaign_budget_amount_micros": 40_000_000})  # kept as it is
+        state = _state()  # a total budget reads no daily amount: no zero budget is ever sent
+        state[BUDGET][1].update({"amount_micros": 0, "total_amount_micros": 900_000_000})
+        out = _preview(state, rec)
+        self.assertIn("total budget", " ".join(out["change_items"][0]["warnings"]))
+        _, op = _confirm(RecFake(state, rec), out, {CAMP: ("campaign", {"maximize_conversions.target_cpa_micros": 90_000_000})})
+        self.assertEqual(op["forecasting_set_target_cpa"], {"target_cpa_micros": 90_000_000})
 
     def test_forecasting_set_target_roas(self):
         state = _state()
@@ -401,7 +407,7 @@ class RecommendationTests(unittest.TestCase):
         out = _preview(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts,
                                                           recommended_customer_callout_assets=account)))
         self.assertEqual([line["value_readable"] for line in out["change_items"]], ["Free shipping"])
-        self.assertIn("Google also suggests 2 callouts for every campaign in the account ('Price match', 'Since 1990'); "
+        self.assertIn('Google also suggests 2 callouts for every campaign in the account ("Price match", "Since 1990"); '
                       "those aren't added here", " ".join(out["change_items"][0]["warnings"]))
 
     def test_a_strategy_opt_in_on_a_portfolio_campaign_is_refused(self):
@@ -451,7 +457,8 @@ class RecommendationTests(unittest.TestCase):
         rec = _rec("SITELINK_ASSET")
         out = _call(RecFake({REC: ("recommendation", {"dismissed": False})}, rec), RecService(), operation="DISMISS",
                     items=[{"recommendation_id": "9"}])
-        self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]], [("dismissed", "on")])
+        self.assertEqual([(line["field_readable"], line["original_value_readable"], line["value_readable"])
+                          for line in out["change_items"]], [("status", "active", "dismissed")])
 
     def test_a_created_ad_settles_applied_on_googles_answer(self):
         ad = NS(responsive_search_ad=NS(headlines=[NS(text="Shoes", pinned_field=None)], descriptions=[NS(text="Run", pinned_field=None)]))

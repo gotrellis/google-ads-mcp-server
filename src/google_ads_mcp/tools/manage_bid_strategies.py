@@ -207,7 +207,7 @@ def _attach(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:
     if offered and kind and kind not in _engine.UNSET_ENUMS and PORTFOLIO_AS.get(kind, kind) not in offered and kind not in offered:
         usable = sorted(k for k in settings.PORTFOLIO_TAKES if PORTFOLIO_AS.get(k, k) in offered or k in offered)
         raise ValueError(f'"{target["name"]}" is a {manage_campaigns.strategy_words(kind)} portfolio, which a '
-                         f"{_engine._enum_words(channel).lower()} campaign can't use"
+                         f"{_engine.lower_words(channel)} campaign can't use"
                          + (f"; choose a portfolio of {', '.join(manage_campaigns.strategy_words(k) for k in usable)}"
                             if usable else "") + ", or set the campaign's own strategy with manage_campaigns.")
     own = manage_campaigns.strategy_words(str(now.get("bidding_strategy_type") or ""))

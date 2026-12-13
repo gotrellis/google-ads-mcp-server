@@ -13,7 +13,7 @@ from mcp.types import TextContent, Tool
 
 from .. import settings
 from ..launch.demand_gen import CHANNELS
-from . import _area
+from . import _area, _engine
 from ._engine import ItemChange
 
 CONTROLS = "demand_gen_ad_group_settings.channel_controls"
@@ -116,7 +116,7 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
     kind = _area.current(client, cid, "campaign", campaign, ["advertising_channel_type"]).get(
         "advertising_channel_type") if campaign else None
     if kind and kind != "DEMAND_GEN":  # not found: the engine says so
-        raise ValueError(f"{where} is in a {str(kind).replace('_', ' ').lower()} campaign; channels are only for Demand "
+        raise ValueError(f"{where} is in a {_engine.lower_words(str(kind))} campaign; channels are only for Demand "
                          "Gen ad groups.")
     if item.get("channels") is not None:
         strategy = str(item["channels"]).upper()

@@ -32,6 +32,8 @@ UNHASHED = "Customer details must arrive hashed; attach the file in chat so Qore
 TERMS = "Sending this list accepts Google's Customer Match terms."
 #: An upload Google accepted that it hasn't finished (or whose status can't be read yet): applied, never unknown, so
 #: nobody previews and uploads it again.
+#: How a refused batch's message starts.
+REFUSED = "Google refused it: "
 MATCHING = "Google is still matching these customers; the list's size updates within 24 hours."
 
 #: Member key -> Google's identifier (address parts go in one ``address``). Country and postal code are sent as they
@@ -137,7 +139,7 @@ def _send(path: str, http: Any, customer_id: str, list_id: str, members: list[di
         if response.status_code >= 500:
             raise SendFailed(f"No answer from Google ({_google_message(response)}).", sent, unsure=True)
         if response.status_code >= 400:
-            raise SendFailed(f"Google refused it: {_google_message(response)}", sent, unsure=False)
+            raise SendFailed(f"{REFUSED}{_google_message(response)}", sent, unsure=False)
         sent.append(_request_id(response))
     return {"request_ids": sent, "batches": len(batches)}
 
@@ -170,14 +172,15 @@ def _words(reason: str) -> str:
     return re.sub(r"^PROCESSING_(ERROR|WARNING)_REASON_", "", reason).lower().replace("_", " ")
 
 
-def outcome(answers: list[dict[str, Any]], sizes: list[int] | tuple = ()) -> tuple[str, str]:
+def outcome(answers: list[dict[str, Any]], sizes: list[int] | tuple = (), total: int | None = None) -> tuple[str, str]:
     """(applied | not_applied, reason) from each batch's status (``sizes``: customers per batch): every batch failed
     is not applied, with Google's reasons (counts only); otherwise applied, with what Google refused, and the matching
-    note while a batch is still processing. Google may leave a refusal's counts out: the batch is named instead."""
+    note while a batch is still processing. Google may leave a refusal's counts out: the batch is named instead.
+    ``total``: how many batches the send had, when ``answers`` are only the first ones (the rest refused or unsent)."""
     states, refused, unexplained = [], {}, []
     for i, answer in enumerate(answers):
         size = sizes[i] if i < len(sizes) else 0
-        batch = f"batch {i + 1} of {len(answers)}" + (f" ({size:,} customer{'' if size == 1 else 's'})" if size else "")
+        batch = f"batch {i + 1} of {total or len(answers)}" + (f" ({size:,} customer{'' if size == 1 else 's'})" if size else "")
         for destination in answer.get("requestStatusPerDestination") or [{}]:
             state = destination.get("requestStatus") or "REQUEST_STATUS_UNKNOWN"
             states.append(state)
@@ -188,7 +191,7 @@ def outcome(answers: list[dict[str, Any]], sizes: list[int] | tuple = ()) -> tup
             if not counts and state == "FAILED":
                 unexplained.append(f"{batch} refused: no reason given")
             elif not counts and state == "PARTIAL_SUCCESS":
-                whole = batch if len(answers) > 1 else f"the {size:,} customers" if size else "the customers"
+                whole = batch if (total or len(answers)) > 1 else f"the {size:,} customers" if size else "the customers"
                 unexplained.append(f"some of {whole} refused: no reason given")
     counted = [f"{n:,} refused: {reason}" for reason, n in refused.items()]
     if all(s == "FAILED" for s in states):

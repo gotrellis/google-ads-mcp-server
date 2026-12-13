@@ -195,7 +195,7 @@ def _plan_budget(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
     budget, _ = _budget_of(client, cid, rec)
     param = {"CAMPAIGN_BUDGET": "campaign_budget", "RAISE_BUDGET_PERFORMANCE_TOO_LOW": "raise_budget_performance_too_low"}.get(kind)
     if item.get("amount") is not None and not param:
-        raise ValueError(f"Google applies its own amount for a {_engine._enum_words(kind).lower()} recommendation; to set another, change the budget with manage_budgets "
+        raise ValueError(f"Google applies its own amount for a {_engine.lower_words(kind)} recommendation; to set another, change the budget with manage_budgets "
                          "and dismiss this recommendation.")
     amount = _area.micros(item["amount"]) if item.get("amount") is not None else recommended
     if not amount:
@@ -220,8 +220,14 @@ def _plan_set_target(client: Any, cid: str, rec: Any, item: dict[str, Any], kind
         if start:  # a seasonal budget from a later date: a read now couldn't confirm it, so it is left to that day
             changes[0].warnings.append(f"Google also suggests a daily budget of {_engine.money(new_budget, currency)} from "
                                        f"{start}; that isn't applied here (change it then with manage_budgets).")
-            # Sent as it is now, so Google's apply can't move the budget unseen.
-            params["campaign_budget_amount_micros"] = _budget_of(client, cid, rec)[1]
+            # Sent as it is now, so Google's apply can't move the budget unseen. A total budget reads 0 as a daily
+            # amount, and the apply has no total field (v26): nothing is sent for it, never a zero budget.
+            today = _budget_of(client, cid, rec)[1]
+            if today > 0:
+                params["campaign_budget_amount_micros"] = today
+            else:
+                changes[0].warnings.append("The campaign's budget is a total budget, which this apply can't pin; check "
+                                           "the budget in Google Ads after applying.")
         else:
             budget = str(rec.campaign_budget or "") or str(_area.current(client, cid, "campaign", campaign, ["campaign_budget"]).get("campaign_budget"))
             changes.append(_budget(client, cid, budget, new_budget))
@@ -451,8 +457,9 @@ def _plan_assets(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
                                   warnings=[f"Added to {where}; it can serve at once."], accepted_note=ADDED))
     if on_campaign and on_account:  # an apply takes one scope: say what is left, never drop it unseen
         left = [str(next((v for p in paths if (v := _engine._get(a, p))), "")) for a in on_account]
+        quoted = ", ".join(f'"{t}"' for t in left)
         changes[0].warnings.append(f"Google also suggests {len(left)} {word}{'' if len(left) == 1 else 's'} for every campaign "
-                                   f"in the account ({', '.join(f'{t!r}' for t in left)}); those aren't added here (add them "
+                                   f"in the account ({quoted}); those aren't added here (add them "
                                    "with manage_assets, level ACCOUNT).")
     return changes, {kind.lower(): {"ad_asset_apply_parameters": {"new_assets": assets, "scope": scope}}}
 
@@ -574,7 +581,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         rec = _read(client, cid, rn)
         if operation == "DISMISS":
             planned = [ItemChange(resource="recommendation", key=rn, operation="UPDATE", fields={"dismissed": True},
-                                  entity="Recommendation", name=f"{_engine._enum_words(str(_engine._plain(rec.type_)))} recommendation")]
+                                  entity="Recommendation", name=f"{_engine._enum_words(str(_engine._plain(rec.type_)))} recommendation",
+                                  labels={"dismissed": "status"}, shown_as={"False": "active", "True": "dismissed"})]
             op: dict[str, Any] = {"resource_name": rn}
         else:
             planned, params = _apply_plan(client, cid, rec, item, currency)

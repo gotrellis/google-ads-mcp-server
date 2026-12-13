@@ -198,16 +198,25 @@ ENUM_FIELDS = ("scope", "status", "match_type", "bidding_strategy_type", "advert
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
 
 
-#: Enum values whose words aren't their name's (Google's own name for the strategy).
-NAMED_ENUMS = {"TARGET_SPEND": "Maximize clicks"}
+#: Enum values whose words aren't their name's (Google's own names: a strategy, product names), also at the start of a
+#: longer value (PERFORMANCE_MAX_OPT_IN reads "Performance Max opt in").
+NAMED_ENUMS = {"TARGET_SPEND": "Maximize clicks", "PERFORMANCE_MAX": "Performance Max", "DEMAND_GEN": "Demand Gen",
+               "AI_MAX": "AI Max", "YOUTUBE": "YouTube"}
 
 
 def _enum_words(value: str) -> str:
-    if value in NAMED_ENUMS:
-        return NAMED_ENUMS[value]
-    words = value.split("_")
-    text = " ".join(w if w in ACRONYMS else w.lower() for w in words)
+    named = next((k for k in NAMED_ENUMS if value == k or value.startswith(k + "_")), None)
+    words = value[len(named) + 1:].split("_") if named else value.split("_")
+    text = " ".join(w if w in ACRONYMS else w.lower() for w in words if w)
+    if named:
+        return f"{NAMED_ENUMS[named]} {text}".strip()
     return text[:1].upper() + text[1:]
+
+
+def lower_words(value: str) -> str:
+    """``_enum_words`` inside a sentence: lowercase, but names stay as Google writes them ("a Performance Max campaign")."""
+    text = _enum_words(value)
+    return text if any(value == k or value.startswith(k + "_") for k in NAMED_ENUMS) else text.lower()
 
 
 def _percent(number: float) -> str:
@@ -362,6 +371,8 @@ def _shown_as(item: ItemChange, path: str, value: Any, currency: str) -> str:
     named = item.shown_as
     if isinstance(value, str) and value in named:
         return named[value]
+    if isinstance(value, bool) and str(value) in named:  # a switch the item names its own way ("True": "dismissed")
+        return named[str(value)]
     if isinstance(value, list) and value and all(isinstance(v, str | int) and str(v) in named for v in value):
         return ", ".join(named[str(v)] for v in value)  # a list of ids (a lookalike's seed lists)
     text = _readable(path, value, currency)

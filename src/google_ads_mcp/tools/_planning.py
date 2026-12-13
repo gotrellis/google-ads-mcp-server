@@ -118,9 +118,12 @@ def location_resources(ids: Any) -> list[str]:
 
 
 def account_currency(client: Any, customer_id: str) -> str:
-    """The account's currency code, read from Google (one query)."""
-    rows = with_retry(lambda: list(client.get_service("GoogleAdsService").search(
-        customer_id=customer_id, query="SELECT customer.currency_code FROM customer")))
+    """The account's currency code, read from Google (one query); "" when Google won't say, so the answer still comes."""
+    try:
+        rows = with_retry(lambda: list(client.get_service("GoogleAdsService").search(
+            customer_id=customer_id, query="SELECT customer.currency_code FROM customer")))
+    except (GoogleAdsException, grpc.RpcError, RuntimeError):
+        return ""
     return str(rows[0].customer.currency_code) if rows else ""
 
 

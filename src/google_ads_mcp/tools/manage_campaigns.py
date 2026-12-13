@@ -325,13 +325,13 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
         raise ValueError(f"Campaign {campaign_id}: {', '.join(unknown)} is not a campaign setting this tool changes; the "
                          "keys are the launch questions' (see the tool description).")
     if item.get("status") is not None and _area.status(item["status"], STATUSES) == "REMOVED":
-        if set(item) - {"campaign_id", "status"}:
+        if {k for k, v in item.items() if v is not None} - {"campaign_id", "status"}:
             raise ValueError(f"Campaign {campaign_id}: a campaign being removed takes no other change.")
         return [_area.removal(client, cid, key, "campaign")]
-    if "brand_guidelines" in item:
+    if item.get("brand_guidelines") is not None:
         raise ValueError("Turning brand guidelines on is its own call: send it alone.")
 
-    bidding = "bidding_strategy" in item or any(item.get(k) is not None for k in settings.BID_KEYS)
+    bidding = item.get("bidding_strategy") is not None or any(item.get(k) is not None for k in settings.BID_KEYS)
     if item.get("feed_label") == "":
         raise ValueError(f"Campaign {campaign_id}: a feed label can't be emptied; give the feed label (up to 20 "
                          "characters) or leave feed_label out.")
@@ -363,6 +363,8 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
     fields.update(own)
     # Google takes both brand colours together: the one kept as it is goes in the request without a line of its own.
     change.write_only += [p for p in BRAND_COLOURS if p in fields and str(fields[p]).lower() == str(now.get(p) or "").lower()]
+    if fields and all(p in change.write_only and p in BRAND_COLOURS for p in fields):
+        raise ValueError(f"Campaign {campaign_id}: nothing to change; the brand colours are already those.")
     if item.get("campaign_budget_id"):
         fields["campaign_budget"] = f"customers/{cid}/campaignBudgets/{_area.digits(item['campaign_budget_id'], 'campaign_budget_id')}"
         change.warnings.append("Moves the campaign onto another budget; check who else uses it with manage_budgets.")
@@ -379,9 +381,9 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
             warnings=["Changes what the bid strategy optimises for; Google may relearn for up to 7 days."]))
     if "custom_conversion_goal_id" in item:
         out.append(_custom_goal(client, cid, campaign_id, item["custom_conversion_goal_id"]))
-    if "inventory_filter" in item:
+    if item.get("inventory_filter") is not None:
         out += _inventory_filter(client, cid, campaign_id, key, item["inventory_filter"])
-    if "brand_inclusions" in item:
+    if item.get("brand_inclusions") is not None:
         out += _brand_inclusions(client, cid, campaign_id, key, item["brand_inclusions"])
     if not out:
         raise ValueError(f"Campaign {campaign_id}: nothing to change.")
@@ -393,7 +395,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     if str(arguments.get("operation") or "UPDATE").upper() != "UPDATE":
         raise ValueError("This tool changes campaigns that exist; launch a new campaign with stage_google_structure.")
     items = _area.items_of(arguments)
-    if any("brand_guidelines" in item for item in items):
+    if any(item.get("brand_guidelines") is not None for item in items):
         return _brand_guidelines(client, arguments, cid, items)
     changes = [change for item in items for change in _campaign(client, cid, item)]
     # A filter (or set of brand inclusions) is replaced by removing the old and creating the new: both or neither, or

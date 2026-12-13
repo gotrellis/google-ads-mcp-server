@@ -93,6 +93,9 @@ def trees() -> dict[str, tuple[str, dict[str, Any]]]:
         "demand_gen": ("DEMAND_GEN", dg._tree()),
         "demand_gen_target_cpa": ("DEMAND_GEN", dg._tree(dg._campaign(bidding_strategy="TARGET_CPA", target_cpa=7.5))),
         "demand_gen_target_cpc": ("DEMAND_GEN", dg._tree(dg._campaign(bidding_strategy="TARGET_CPC", target_cpc=0.4))),
+        "demand_gen_audiences": ("DEMAND_GEN", dg._tree(None, dg._group(audiences=[
+            {"user_list": "77"}, {"user_interest": "80432"}, {"custom_audience": "88"},
+            {"user_list": "78", "bid_modifier": 1.2}]))),  # a Demand Gen audience takes no bid adjustment: dropped
         "demand_gen_target_roas": ("DEMAND_GEN", dg._tree(dg._campaign(
             bidding_strategy="TARGET_ROAS", target_roas=300, locations=["2840"],
             radius_targets=[{"radius": 3, "latitude": 51.5, "longitude": -0.1}], **URL_OPTIONS, **PRIORITIZATION),

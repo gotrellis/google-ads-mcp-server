@@ -93,6 +93,10 @@ class NewReadsTests(unittest.TestCase):
                                          {"customer_id": "1", "keywords": ["wool rug"], "max_cpc": 1.5}))
         self.assertEqual(out["currency"], "EUR")
         self.assertEqual(svc.generate_keyword_forecast_metrics.call_args.kwargs["request"]["currency_code"], "EUR")
+        ads.search.side_effect = RuntimeError("read failed")  # Google won't say: the forecast still answers
+        out = _out(keyword_forecast.call(_client(KeywordPlanIdeaService=svc, GoogleAdsService=ads),
+                                         {"customer_id": "1", "keywords": ["wool rug"], "max_cpc": 1.5}))
+        self.assertEqual((out["currency"], out["cost"]), ("", 1.0))
         with self.assertRaisesRegex(ValueError, "max_cpc"):
             keyword_forecast.call(
                 _client(), {"customer_id": "1", "keywords": ["a"], "max_cpc": 0}
