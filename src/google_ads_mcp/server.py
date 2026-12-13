@@ -36,8 +36,11 @@ from .tools import (
     find_brands,
     find_locations,
     gaql_search,
+    audience_insights,
+    keyword_forecast,
     keyword_ideas,
     keyword_volumes,
+    list_invoices,
     list_customers,
     list_media,
     manage_account,
@@ -85,6 +88,9 @@ TOOL_MODULES = [
     check_fields,
     keyword_ideas,
     keyword_volumes,
+    keyword_forecast,
+    audience_insights,
+    list_invoices,
     find_locations,
     find_brands,
     list_media,
@@ -115,7 +121,7 @@ TOOL_MODULES = [
 
 
 #: Tools that report money and need the account's currency, which only the account map knows.
-_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes, create_campaign_structure)
+_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes, keyword_forecast, create_campaign_structure)
 
 
 def _build_dispatch():

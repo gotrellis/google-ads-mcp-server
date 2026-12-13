@@ -7,13 +7,16 @@ surfaces every tool in one place. (``_errors`` is a shared helper, not a tool.)
 """
 
 from . import (
+    audience_insights,
     check_fields,
     create_campaign_structure,
     find_brands,
     find_locations,
     gaql_search,
+    keyword_forecast,
     keyword_ideas,
     keyword_volumes,
+    list_invoices,
     list_customers,
     list_media,
     manage_ad_groups,
@@ -39,13 +42,16 @@ from . import (
 )
 
 __all__ = [
+    "audience_insights",
     "check_fields",
     "create_campaign_structure",
     "find_brands",
     "find_locations",
     "gaql_search",
+    "keyword_forecast",
     "keyword_ideas",
     "keyword_volumes",
+    "list_invoices",
     "list_customers",
     "list_media",
     "manage_ad_groups",
