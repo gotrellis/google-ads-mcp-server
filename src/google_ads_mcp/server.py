@@ -40,6 +40,7 @@ from .tools import (
     keyword_volumes,
     list_customers,
     list_media,
+    manage_account,
     manage_ad_groups,
     manage_ads,
     manage_asset_groups,
@@ -90,6 +91,7 @@ TOOL_MODULES = [
     # Writes — area tools on the shared engine (preview, confirm, verify)
     manage_campaigns,
     manage_budgets,
+    manage_account,
     manage_ad_groups,
     manage_ads,
     manage_keywords,

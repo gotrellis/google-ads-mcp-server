@@ -46,7 +46,8 @@ STATE = ["status", "primary_status", "primary_status_reasons"]
 #: ``operations`` (each the body of the ``<resource>_operation``) and has no partial_failure or response_content_type.
 OWN_SERVICE = {"custom_audience": ("CustomAudienceService", "mutate_custom_audiences"),
                "campaign_goal_config": ("CampaignGoalConfigService", "mutate_campaign_goal_configs"),
-               "goal": ("GoalService", "mutate_goals")}
+               "goal": ("GoalService", "mutate_goals"),
+               "recommendation_subscription": ("RecommendationSubscriptionService", "mutate_recommendation_subscription")}
 NOT_RUNNING = {"PAUSED", "REMOVED", "ENDED", "PENDING", "NOT_ELIGIBLE", "MISCONFIGURED"}
 
 

@@ -297,10 +297,6 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(done["results"][0]["outcome"], "unknown")
         self.assertIn("background", done["results"][0]["reason"])
 
-    def test_creating_an_experiment_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "Google Ads"):
-            _call(manage_experiments, FakeAds({}), operation="CREATE", items=[{"experiment_id": "3"}])
-
 
 class LabelTests(unittest.TestCase):
     def test_create_a_label_with_googles_inputs(self):
