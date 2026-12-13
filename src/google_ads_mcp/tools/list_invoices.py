@@ -11,7 +11,20 @@ from mcp.types import TextContent, Tool
 from ._errors import google_ads_error_message
 
 MAX_INVOICES = 50
-_MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"]
+_MONTHS = [
+    "JANUARY",
+    "FEBRUARY",
+    "MARCH",
+    "APRIL",
+    "MAY",
+    "JUNE",
+    "JULY",
+    "AUGUST",
+    "SEPTEMBER",
+    "OCTOBER",
+    "NOVEMBER",
+    "DECEMBER",
+]
 
 TOOL = Tool(
     name="list_invoices",
@@ -25,8 +38,14 @@ TOOL = Tool(
     inputSchema={
         "type": "object",
         "properties": {
-            "customer_id": {"type": "string", "description": "Account id, digits, from list_accessible_customers."},
-            "billing_setup_id": {"type": "string", "description": "Billing setup id; default the account's approved one."},
+            "customer_id": {
+                "type": "string",
+                "description": "Account id, digits, from list_accessible_customers.",
+            },
+            "billing_setup_id": {
+                "type": "string",
+                "description": "Billing setup id; default the account's approved one.",
+            },
             "year": {"type": "integer", "description": "Issue year, 2019 or later."},
             "month": {"type": "integer", "description": "Issue month, 1 to 12."},
         },
@@ -45,6 +64,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     if year < 2019 or not 1 <= month <= 12:
         raise ValueError("year must be 2019 or later and month 1 to 12.")
     try:
+        used = None
         setup = str(arguments.get("billing_setup_id") or "").replace("-", "").strip()
         if not setup:
             rows = list(
@@ -54,8 +74,20 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 )
             )
             if not rows:
-                return [TextContent(type="text", text=json.dumps({"invoices": [], "note": "This account has no approved billing setup (it may pay by card or through a manager), so there are no invoices to list."}))]
+                return [
+                    TextContent(
+                        type="text",
+                        text=json.dumps(
+                            {
+                                "invoices": [],
+                                "note": "This account has no approved billing setup (it may pay by card or through a manager), so there are no invoices to list.",
+                            }
+                        ),
+                    )
+                ]
             setup = str(rows[0].billing_setup.id)
+            if len(rows) > 1:
+                used = f"The account has {len(rows)} approved billing setups; showing setup {setup}. Pass billing_setup_id for another."
         response = client.get_service("InvoiceService").list_invoices(
             request={
                 "customer_id": customer_id,
@@ -65,7 +97,10 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             }
         )
     except GoogleAdsException as exc:
-        raise RuntimeError(google_ads_error_message(exc) + " Invoices need billing access on the account.") from exc
+        raise RuntimeError(
+            google_ads_error_message(exc)
+            + " Invoices need billing access on the account."
+        ) from exc
     invoices = list(response.invoices)
     payload = {
         "issued": f"{year}-{month:02d}",
@@ -84,6 +119,10 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             for inv in invoices[:MAX_INVOICES]
         ],
     }
+    if used:
+        payload["billing_setup_note"] = used
     if len(invoices) > MAX_INVOICES:
-        payload["note"] = f"Showing the first {MAX_INVOICES} of {len(invoices)} invoices."
+        payload["note"] = (
+            f"Showing the first {MAX_INVOICES} of {len(invoices)} invoices."
+        )
     return [TextContent(type="text", text=json.dumps(payload))]

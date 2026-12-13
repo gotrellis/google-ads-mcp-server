@@ -24,6 +24,29 @@ DIMENSIONS = {
     "in_market": "IN_MARKET_USER_INTEREST",
 }
 _DEMOGRAPHIC = ("age_range", "gender", "parental_status", "income_range")
+_LABELS = {v: k for k, v in DIMENSIONS.items()}
+# Google's household income bands are percentile ranks of the country: 90_UP is the top tenth.
+_INCOME = {
+    "INCOME_RANGE_0_50": "Lower 50% of household incomes",
+    "INCOME_RANGE_50_60": "41-50% (middle)",
+    "INCOME_RANGE_60_70": "31-40%",
+    "INCOME_RANGE_70_80": "21-30%",
+    "INCOME_RANGE_80_90": "11-20%",
+    "INCOME_RANGE_90_UP": "Top 10% of household incomes",
+}
+
+
+def _word(enum_name: str) -> str:
+    if enum_name in _INCOME:
+        return _INCOME[enum_name]
+    if enum_name.startswith("AGE_RANGE_"):
+        age = enum_name[len("AGE_RANGE_") :]
+        if age.endswith("_UP"):
+            return age[:-3] + "+"
+        if age.replace("_", "").isdigit():
+            return age.replace("_", "-")
+    return enum_name.replace("_", " ").capitalize()
+
 
 TOOL = Tool(
     name="audience_insights",
@@ -38,9 +61,18 @@ TOOL = Tool(
     inputSchema={
         "type": "object",
         "properties": {
-            "customer_id": {"type": "string", "description": "Account id, digits, from list_accessible_customers."},
-            "dimensions": {"type": "array", "items": {"type": "string", "enum": list(DIMENSIONS)}},
-            "location": {"type": "string", "description": "Country Google location id, e.g. 2840."},
+            "customer_id": {
+                "type": "string",
+                "description": "Account id, digits, from list_accessible_customers.",
+            },
+            "dimensions": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(DIMENSIONS)},
+            },
+            "location": {
+                "type": "string",
+                "description": "Country Google location id, e.g. 2840.",
+            },
         },
         "required": ["customer_id", "location"],
     },
@@ -54,14 +86,18 @@ def _name(meta: Any) -> str:
         value = getattr(meta.attribute, field, None)
         kind = getattr(value, "type_", None)
         if kind is not None and getattr(kind, "name", "") not in ("", "UNSPECIFIED"):
-            return kind.name.replace("_", " ").title()
+            return _word(kind.name)
     return "(unnamed)"
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     customer_id = str(arguments["customer_id"]).replace("-", "").strip()
     (location,) = _planning.location_resources([arguments.get("location")])
-    words = [str(d).lower() for d in arguments.get("dimensions") or ["age", "gender", "interests", "in_market"]]
+    words = [
+        str(d).lower()
+        for d in arguments.get("dimensions")
+        or ["age", "gender", "interests", "in_market"]
+    ]
     for word in words:
         if word not in DIMENSIONS:
             raise ValueError(f"dimensions must be from: {', '.join(DIMENSIONS)}.")
@@ -71,23 +107,41 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         "dimensions": [DIMENSIONS[w] for w in words],
     }
     service = client.get_service("AudienceInsightsService")
-    response = _planning.with_retry(lambda: service.generate_audience_composition_insights(request=request))
+    response = _planning.with_retry(
+        lambda: service.generate_audience_composition_insights(request=request)
+    )
     sections = []
     for section in response.sections:
         attrs = list(section.top_attributes)
         sections.append(
             {
-                "dimension": section.dimension.name,
+                "dimension": _LABELS.get(
+                    section.dimension.name,
+                    section.dimension.name.replace("_", " ").lower(),
+                ),
                 "groups": [
                     {
                         "name": _name(a.attribute_metadata),
-                        "share_of_audience_pct": round(a.metrics.audience_share * 100, 1),
+                        "share_of_audience_pct": round(
+                            a.metrics.audience_share * 100, 1
+                        ),
                         "index": round(a.metrics.index),
                     }
                     for a in attrs[:MAX_PER_DIMENSION]
                 ],
-                **({"note": f"Top {MAX_PER_DIMENSION} of {len(attrs)} shown."} if len(attrs) > MAX_PER_DIMENSION else {}),
+                **(
+                    {"note": f"Top {MAX_PER_DIMENSION} of {len(attrs)} shown."}
+                    if len(attrs) > MAX_PER_DIMENSION
+                    else {}
+                ),
             }
         )
-    payload = {"settings": {"account": customer_id, "country": location.split("/")[-1], "level": "country-wide online audience"}, "sections": sections}
+    payload = {
+        "settings": {
+            "account": customer_id,
+            "country": _planning.location_names(client, customer_id, [location])[0],
+            "level": "country-wide online audience",
+        },
+        "sections": sections,
+    }
     return [TextContent(type="text", text=json.dumps(payload))]
