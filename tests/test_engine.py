@@ -195,7 +195,7 @@ class CommitTests(unittest.TestCase):
 
     def test_a_per_item_refusal_is_not_applied_with_googles_reason(self):
         ads = FakeAds(_budget_state())
-        with mock.patch.object(_engine, "_failed_indexes", return_value={0: "Too low."}):
+        with mock.patch.object(_engine, "_partial_failures", return_value=({0: "Too low."}, "")):
             out = self._propose_then(ads)
         self.assertEqual(out["results"][0]["outcome"], "not_applied")
         self.assertEqual(out["results"][0]["reason"], "Too low.")
@@ -222,6 +222,42 @@ class FailedIndexesTests(unittest.TestCase):
                        value=GoogleAdsFailure.serialize(failure))
         response = SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[detail]))
         self.assertEqual(_engine._failed_indexes(response), {1: "Too low."})
+
+    def test_an_error_tied_to_no_operation_is_reported_apart(self):
+        from google.ads.googleads.v26.errors.types.errors import GoogleAdsError, GoogleAdsFailure
+        from google.protobuf.any_pb2 import Any as AnyPb
+
+        failure = GoogleAdsFailure(errors=[GoogleAdsError(message="Request level.")])
+        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                       value=GoogleAdsFailure.serialize(failure))
+        response = SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[detail]))
+        self.assertEqual(_engine._partial_failures(response), ({}, "Request level."))
+        self.assertEqual(_engine._partial_failures(SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[], message="Bad."))),
+                         ({}, "Bad."))
+
+    def test_a_create_is_unknown_when_google_reports_an_error_it_cannot_place(self):
+        from google.ads.googleads.v26.errors.types.errors import GoogleAdsError, GoogleAdsFailure
+        from google.protobuf.any_pb2 import Any as AnyPb
+
+        class Loose(FakeAds):
+            def mutate(self, request):
+                out = super().mutate(request)
+                if request.get("validate_only"):
+                    return out
+                failure = GoogleAdsFailure(errors=[GoogleAdsError(message="Request level.")])
+                detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                               value=GoogleAdsFailure.serialize(failure))
+                out.partial_failure_error = SimpleNamespace(code=3, details=[detail])
+                return out
+
+        ads = Loose({})
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"name": "B", "amount_micros": 5_000_000}, entity="Campaign budget")
+        kw = dict(currency="USD")
+        preview = _engine.run(_client(ads), CID, [item], validate_only=True, checksum=None, **kw)
+        out = _engine.run(_client(ads), CID, [item], validate_only=False, checksum=preview["checksum"], **kw)
+        self.assertEqual(out["results"][0]["outcome"], "unknown")
+        self.assertIn("Request level.", out["results"][0]["reason"])
 
     def test_no_partial_failure_is_empty(self):
         self.assertEqual(_engine._failed_indexes(SimpleNamespace(partial_failure_error=None)), {})

@@ -289,6 +289,31 @@ class AdjustmentTests(unittest.TestCase):
         self.assertEqual(applied["results"][1]["reason"], "The order was not found.")
         self.assertEqual(applied["status"], "PARTIAL")
 
+    def test_an_error_tied_to_no_row_is_never_applied(self):
+        from google.ads.googleads.v26.errors.types.errors import GoogleAdsError, GoogleAdsFailure
+        from google.protobuf.any_pb2 import Any as AnyPb
+
+        fake = Fake()
+        failure = GoogleAdsFailure(errors=[GoogleAdsError(message="Something broke.")])
+        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                       value=GoogleAdsFailure.serialize(failure))
+        original = fake.upload_conversion_adjustments
+        fake.upload_conversion_adjustments = lambda request: SimpleNamespace(
+            **{**vars(original(request)), "partial_failure_error": SimpleNamespace(code=3, details=[detail])})
+        preview = _call(fake, items=self.ITEMS[:1])
+        out = _call(fake, items=self.ITEMS[:1], validate_only=False, checksum=preview["checksum"])
+        self.assertEqual((out["status"], out["results"][0]["outcome"]), ("UNKNOWN", "unknown"))
+        self.assertIn("Something broke.", out["results"][0]["reason"])
+
+    def test_an_empty_result_row_is_not_applied(self):
+        fake = Fake(failed=())
+        original = fake.upload_conversion_adjustments
+        fake.upload_conversion_adjustments = lambda request: SimpleNamespace(
+            results=[SimpleNamespace(order_id="", conversion_action="")], partial_failure_error=None) if original(request) else None
+        preview = _call(fake, items=self.ITEMS[:1])
+        out = _call(fake, items=self.ITEMS[:1], validate_only=False, checksum=preview["checksum"])
+        self.assertEqual(out["results"][0]["outcome"], "not_applied")
+
     def test_a_changed_list_is_stale(self):
         fake = Fake()
         preview = _call(fake, items=self.ITEMS[:1])

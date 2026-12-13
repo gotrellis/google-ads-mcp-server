@@ -563,13 +563,16 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
     return lines
 
 
-def _failed_indexes(response: Any) -> dict[int, str]:
-    """Operation index -> Google's message, from a partial-failure response."""
+def _partial_failures(response: Any) -> tuple[dict[int, str], str]:
+    """(operation index -> Google's message, the message of any error that can't be tied to an operation) from a
+    partial-failure response. The second part non-empty means a row not named in the first may still have failed."""
     status = getattr(response, "partial_failure_error", None)
     details = getattr(status, "details", None) if status else None
+    code = getattr(status, "code", 0) if status else 0
     if not details:
-        return {}
+        return {}, (str(getattr(status, "message", "") or f"Google reported an error (code {code}).") if code else "")
     out: dict[int, str] = {}
+    loose: list[str] = []
     for detail in details:
         # Each detail names its own API version (…/google.ads.googleads.v26.errors.GoogleAdsFailure),
         # so decoding follows whatever version the call used.
@@ -581,7 +584,14 @@ def _failed_indexes(response: Any) -> dict[int, str]:
             index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations", "conversion_adjustments")), None)
             if index is not None:
                 out.setdefault(int(index), explain(error))
-    return out
+            else:
+                loose.append(explain(error))
+    return out, "; ".join(dict.fromkeys(loose))
+
+
+def _failed_indexes(response: Any) -> dict[int, str]:
+    """Operation index -> Google's message, from a partial-failure response."""
+    return _partial_failures(response)[0]
 
 
 def _operation_index(error: Any) -> int | None:
@@ -893,8 +903,10 @@ def run(
                     }),
                 }
             )
-            failed = _failed_indexes(response)
+            failed, loose = _partial_failures(response)
             results = list(response.results if own else response.mutate_operation_responses)
+            if loose:  # an error Google tied to no operation: a create not named as failed can't be called made
+                lost, results = loose[:200], []
     except GoogleAdsException as exc:
         if _transient(exc):  # Google's own internal or transient error: the change may still have been made
             lost = google_ads_error_message(exc)[:200]

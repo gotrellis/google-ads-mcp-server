@@ -461,7 +461,9 @@ def _adjustments(client: Any, arguments: dict[str, Any], cid: str, items: list[d
     try:
         response = client.get_service("ConversionAdjustmentUploadService").upload_conversion_adjustments(
             request={"customer_id": cid, "conversion_adjustments": rows, "partial_failure": True})
-        failed, results = _engine._failed_indexes(response), list(response.results)
+        failed, loose = _engine._partial_failures(response)
+        results = list(response.results)
+        reason = loose[:200]
     except GoogleAdsException as exc:
         if _engine._transient(exc):
             reason = google_ads_error_message(exc)[:200]
@@ -474,8 +476,10 @@ def _adjustments(client: Any, arguments: dict[str, Any], cid: str, items: list[d
         base = {"item_key": line["item_key"], "name": row["order_id"], "operation": "ADJUST"}
         if i in failed:
             settled.append({**base, "outcome": "not_applied", "reason": failed[i]})
-        elif i < len(results):
+        elif i < len(results) and results[i].order_id and not reason:
             settled.append({**base, "outcome": "applied"})
+        elif i < len(results) and not results[i].order_id and not reason:
+            settled.append({**base, "outcome": "not_applied", "reason": "Google returned no result for this order."})
         else:
             settled.append({**base, "outcome": "unknown", "reason": f"No answer from Google ({reason}); check before sending again."})
     outcomes = {s["outcome"] for s in settled}

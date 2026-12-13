@@ -173,7 +173,7 @@ UserList:
 ConversionAction:
   app_id: "out of scope: App campaigns (D61)"
   include_in_conversions_metric: "Google's older switch for what primary_for_goal now decides (Primary or Secondary in Google Ads); Qore sets primary_for_goal (manage_conversions `primary`)"
-  phone_call_duration_seconds: "only for call conversions, which come from call tracking and offline call uploads: Offline sales uploads are out: ecommerce sales reach Google through the website tag (D75)"
+  phone_call_duration_seconds: "Call conversions need call tracking, which Qore doesn't set up; ecommerce sales come through the website tag."
 
 ConversionValueRule:
   itinerary_condition: "out of scope: travel campaigns (D61)"

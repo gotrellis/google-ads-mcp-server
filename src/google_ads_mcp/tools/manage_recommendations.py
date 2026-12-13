@@ -187,7 +187,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         service = client.get_service("RecommendationService")
         request = {"customer_id": cid, "operations": operations, "partial_failure": True}
         response = (service.dismiss_recommendation if operation == "DISMISS" else service.apply_recommendation)(request=request)
-        failed_ops = _engine._failed_indexes(response)
+        failed_ops, loose = _engine._partial_failures(response)
+        if loose:  # an error tied to no operation: the engine settles each item as unknown, with Google's message
+            raise RuntimeError(loose)
         results = list(getattr(response, "results", []) or [])
         return ({i: failed_ops[o] for i, o in enumerate(owner) if o in failed_ops},
                 [results[o] if o < len(results) else None for o in owner])
