@@ -307,6 +307,9 @@ class UnsplitAndReplaceTests(unittest.TestCase):
         ops = [op["ad_group_criterion_operation"] for op in _ops(ads)]
         self.assertEqual([op.get("remove") for op in ops[:3]], [_crit(2), _crit(3), _crit(1)])
         self.assertEqual(ops[3]["create"], {"ad_group": AG, "status": "ENABLED", "listing_group": {"type": "UNIT"}})
+        manual = _TreeAds(_brand_tree())  # Manual CPC: All products takes the bid given
+        _call(manual, items=[{"ad_group_id": "7", "criterion_id": "1", "action": "UNSPLIT", "cpc_bid": 0.5}])
+        self.assertEqual(_ops(manual)[3]["ad_group_criterion_operation"]["create"]["cpc_bid_micros"], 500_000)
 
     def test_replace_tree_one_request(self):
         ads = _TreeAds(_split_acme())

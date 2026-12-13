@@ -69,7 +69,8 @@ def _name(dimension: str, value: str | None) -> str:
 def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
     """The tree's nodes, parents before children, each checked on its own. Raises in words naming the node."""
     if tree is None or (tree.get("id") and not tree.get("children")):  # a read tree's root with no children
-        return [_Node("all products", None, None, None, None, None, False, None, True, (tree or {}).get("id"),
+        # A read root's bid is the one an UNSPLIT gave it (None otherwise).
+        return [_Node("all products", None, None, None, None, (tree or {}).get("bid"), False, None, True, (tree or {}).get("id"),
                       (tree or {}).get("keep") or {})]
     if not tree.get("children"):
         raise ValueError("The product groups split all products but list no groups.")
