@@ -460,6 +460,8 @@ class ManageBudgetsTests(unittest.TestCase):
     def test_remove_budget_in_use_refused(self):
         with self.assertRaisesRegex(ValueError, "Custom Runners"):
             _call(manage_budgets, SharedFake(_state()), operation="REMOVE", items=[{"budget_id": "22"}])
+        with self.assertRaisesRegex(ValueError, "REMOVE takes budget_id, not campaign_id"):
+            _call(manage_budgets, SharedFake(_state()), operation="REMOVE", items=[{"campaign_id": "11"}])
 
 
 if __name__ == "__main__":

@@ -172,7 +172,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if item.get("budget_id"):
             budget = f"customers/{cid}/campaignBudgets/{_area.digits(item['budget_id'], 'budget_id')}"
         elif operation == "REMOVE":
-            raise ValueError("REMOVE needs budget_id.")
+            raise ValueError("REMOVE takes budget_id, not campaign_id: a campaign's own budget is in use by it, and Google "
+                             "won't remove a budget a campaign uses. Move the campaign onto another budget first "
+                             "(manage_campaigns campaign_budget_id), then remove this one by its budget_id.")
         else:
             campaign = f"customers/{cid}/campaigns/{_area.digits(item.get('campaign_id'), 'campaign_id')}"
             budget = str(_area.current(client, cid, "campaign", campaign, ["campaign_budget"]).get("campaign_budget") or "")
