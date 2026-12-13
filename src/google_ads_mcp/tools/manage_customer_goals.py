@@ -33,6 +33,9 @@ MEANS = {
                                       "accounts).",
 }
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {"CampaignGoalConfig": frozenset({f"{setting}.target_option" for _, setting, *_ in GOALS.values()})}
+
 TOOL = Tool(
     name="manage_customer_goals",
     description=(

@@ -7,6 +7,9 @@ from typing import Any
 
 from mcp.types import TextContent
 
+# Re-exported: every area tool reads them as _area.digits / _area.micros.
+from ..settings import digits as digits
+from ..settings import micros as micros
 from . import _engine
 from ._engine import ItemChange
 
@@ -45,13 +48,6 @@ def customer_id(arguments: dict[str, Any]) -> str:
     if not value.isdigit():
         raise ValueError("customer_id must be the account's digits.")
     return value
-
-
-def digits(value: Any, what: str) -> str:
-    text = str(value or "").replace("-", "").strip()
-    if not text.isdigit():
-        raise ValueError(f"{what} must be digits.")
-    return text
 
 
 #: Resource-name segment -> (resource, the fields a person knows the item by; the first one set wins).
@@ -116,17 +112,6 @@ def resource_name(value: Any, cid: str, segment: str) -> str:
     if not re.fullmatch(rf"customers/{cid}/{re.escape(segment)}/[A-Za-z0-9_~-]+", text):
         raise ValueError(f"'{text[:60]}' is not a {segment} resource name of this account.")
     return text
-
-
-def micros(amount: Any, what: str = "amount") -> int:
-    """An amount in the account's currency (e.g. 25.50) as micros; must be more than 0."""
-    try:
-        value = float(amount)
-    except (TypeError, ValueError):
-        raise ValueError(f"{what} must be a number in the account's currency.") from None
-    if value <= 0:
-        raise ValueError(f"{what} must be more than 0.")
-    return round(value * 1_000_000)
 
 
 def items_of(arguments: dict[str, Any]) -> list[dict[str, Any]]:

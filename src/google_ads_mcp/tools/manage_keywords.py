@@ -18,6 +18,9 @@ MATCH_TYPES = ("EXACT", "PHRASE", "BROAD")
 LABELS = {"cpc_bid_micros": "max CPC", "final_urls": "landing page", "keyword.text": "keyword",
           "keyword.match_type": "match type", "ad_group": "ad group"}
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {"AdGroupCriterion": frozenset({"status", "cpc_bid_micros", "final_urls"})}
+
 TOOL = Tool(
     name="manage_keywords",
     description=(

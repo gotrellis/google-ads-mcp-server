@@ -27,6 +27,9 @@ MULTIPLIERS = {
     "RAISE_TARGET_CPA_BID_TOO_LOW": ("raise_target_cpa_bid_too_low_recommendation", "target_multiplier", "cpa"),
 }
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # applies or dismisses Google's recommendations, not settings a person picks
+
 TOOL = Tool(
     name="manage_recommendations",
     description=(

@@ -93,20 +93,38 @@ def _message_type(message_cls: type, name: str) -> type | None:
     return target if isinstance(target, type) and hasattr(target, "meta") else None
 
 
-def settable_paths(message_cls: type, depth: int = 2) -> set[str]:
-    """Every settable field of a v26 message as a dotted path, recursing into message fields up to ``depth``."""
+#: Google's "Immutable." opens the description of a field set only when the item is created (after "Required." or
+#: "Input only." when those apply: ``AdGroupAsset.asset`` is "Required. Immutable.").
+_IMMUTABLE = re.compile(r"(?:Required\.\s+|Input only\.\s+)?Immutable\b")
+
+
+def _immutable(entry: str) -> bool:
+    return bool(_IMMUTABLE.match(entry.split("\n", 1)[-1].strip()))
+
+
+def settable_paths(message_cls: type, depth: int = 2, *, mutable_only: bool = False) -> set[str]:
+    """Every settable field of a v26 message as a dotted path, recursing into message fields up to ``depth``.
+    ``mutable_only`` also leaves out the fields set only at create (and the fields inside them)."""
     out: set[str] = set()
     docs = _documented(message_cls)
     for name in message_cls.meta.fields:
-        if "Output only" in docs.get(name, ""):
+        if "Output only" in docs.get(name, "") or (mutable_only and _immutable(docs.get(name, ""))):
             continue
         inner = _message_type(message_cls, name)
         if inner is not None and depth > 1:
-            children = settable_paths(inner, depth - 1)
-            out |= {f"{name}.{child}" for child in children} if children else {name}
+            children = settable_paths(inner, depth - 1, mutable_only=mutable_only)
+            if children:
+                out |= {f"{name}.{child}" for child in children}
+            elif not (mutable_only and inner.meta.fields):  # a message whose every field is set at create can't change
+                out.add(name)
         else:
             out.add(name)
     return out
+
+
+def changeable_paths(resource_cls: type, depth: int = 2) -> set[str]:
+    """What can be changed on an item that exists: the settable fields less those Google marks "Immutable"."""
+    return settable_paths(resource_cls, depth, mutable_only=True)
 
 
 def _resource_class(module: str, resource: str) -> type:

@@ -19,6 +19,9 @@ STRATEGIES = ("ALL_CHANNELS", "ALL_OWNED_AND_OPERATED_CHANNELS")
 LABELS = {"cpc_bid_micros": "default max CPC", f"{CONTROLS}.channel_strategy": "channels",
           **{f"{CONTROLS}.selected_channels.{c}": f"channel: {c.replace('_', ' ')}" for c in CHANNELS}}
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {"AdGroup": frozenset({"status", "name", "cpc_bid_micros", CONTROLS})}
+
 TOOL = Tool(
     name="manage_ad_groups",
     description=(

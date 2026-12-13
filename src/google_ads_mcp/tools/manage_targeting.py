@@ -22,6 +22,9 @@ LABELS = {"bid_modifier": "bid adjustment", "negative": "excluded"}
 #: Fields a targeting line names in its title instead of showing one by one.
 _TITLED = ("location.", "ad_schedule.", "user_list.", "custom_audience.", "language.", "brand_list.")
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {name: frozenset({"bid_modifier"}) for name in ("CampaignCriterion", "AdGroupCriterion", "AdGroupBidModifier")}
+
 TOOL = Tool(
     name="manage_targeting",
     description=(

@@ -21,6 +21,9 @@ TYPES = {
 #: association_type -> what the label is on, in words.
 NOUNS = {"CAMPAIGN": "campaign", "AD_GROUP": "ad group", "AD_GROUP_CRITERION": "keyword"}
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # puts labels on items and takes them off
+
 TOOL = Tool(
     name="manage_label_associations",
     description=(

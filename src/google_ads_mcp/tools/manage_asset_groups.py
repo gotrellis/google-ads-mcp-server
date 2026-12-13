@@ -34,6 +34,9 @@ _TEXT_RULES = ", ".join(
     + (f", one <= {pmax.SHORT_DESCRIPTION_CHARS}" if ft == "DESCRIPTION" else "") + ")"
     for ft, (_, (lo, hi), chars) in TEXTS.items())
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {"AssetGroup": frozenset({"status"})}
+
 TOOL = Tool(
     name="manage_asset_groups",
     description=(

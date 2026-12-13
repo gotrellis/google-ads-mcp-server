@@ -49,6 +49,17 @@ _BIDDING_READ = [
     "target_spend.cpc_bid_ceiling_micros",
 ]
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {
+    "Campaign": frozenset({
+        "status", "name", "start_date_time", "end_date_time", "campaign_budget", "network_settings.target_search_network",
+        "network_settings.target_content_network", "contains_eu_political_advertising", "manual_cpc.enhanced_cpc_enabled",
+        "maximize_conversions.target_cpa_micros", "target_cpa.target_cpa_micros", "maximize_conversion_value.target_roas",
+        "target_roas.target_roas", "target_spend.cpc_bid_ceiling_micros",
+    }),
+    "CampaignConversionGoal": frozenset({"biddable"}),
+}
+
 TOOL = Tool(
     name="manage_campaigns",
     description=(

@@ -15,6 +15,9 @@ from mcp.types import TextContent, Tool
 from . import _area, _engine
 from ._engine import ItemChange
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # schedules, ends and promotes experiments: actions, not field changes
+
 TOOL = Tool(
     name="manage_experiments",
     description=(

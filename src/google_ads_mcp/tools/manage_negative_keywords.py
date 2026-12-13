@@ -24,6 +24,9 @@ LEVELS = {
     "SHARED_SET": ("shared_criterion", "shared_set", "sharedCriteria", "sharedSets"),
 }
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # adds and removes negatives
+
 TOOL = Tool(
     name="manage_negative_keywords",
     description=(

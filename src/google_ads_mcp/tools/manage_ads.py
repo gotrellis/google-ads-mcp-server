@@ -49,6 +49,22 @@ DG_LABELS = {"headlines": "headlines", "long_headlines": "long headlines", "desc
              "carousel_cards": "carousel cards",
              **{field: answer.replace("_", " ") for answer, (field, _type) in demand_gen.IMAGES.items()}}
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {
+    "AdGroupAd": frozenset({"status"}),
+    "Ad": frozenset({
+        "final_urls", *(f"responsive_search_ad.{f}" for f in ("headlines", "descriptions", "path1", "path2")),
+        *(f"demand_gen_multi_asset_ad.{f}" for f in (
+            "business_name", "call_to_action_text", "logo_images", "headlines", "descriptions", "marketing_images",
+            "square_marketing_images", "portrait_marketing_images", "tall_portrait_marketing_images")),
+        *(f"demand_gen_video_responsive_ad.{f}" for f in (
+            "business_name", "logo_images", "headlines", "long_headlines", "descriptions", "videos")),
+        *(f"demand_gen_carousel_ad.{f}" for f in (
+            "business_name", "call_to_action_text", "logo_image", "headline", "description", "carousel_cards")),
+        *(f"demand_gen_product_ad.{f}" for f in ("business_name", "logo_image", "headline", "description")),
+    }),
+}
+
 TOOL = Tool(
     name="manage_ads",
     description=(

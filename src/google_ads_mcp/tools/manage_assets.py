@@ -35,6 +35,9 @@ _ASSET_READS = ["name", "image_asset.full_size.url", "image_asset.full_size.widt
                 "image_asset.full_size.height_pixels", "youtube_video_asset.youtube_video_id",
                 "youtube_video_asset.youtube_video_title"]
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # creates assets and links them or takes them off; changes none in place yet
+
 TOOL = Tool(
     name="manage_assets",
     description=(

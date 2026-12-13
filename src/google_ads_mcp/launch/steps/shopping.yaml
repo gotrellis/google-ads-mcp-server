@@ -73,13 +73,13 @@ shopping_campaign:
         kind: number
         when: bidding_strategy == TARGET_ROAS
         required: true
-        limits: {min: 1, max: 100000}
+        limits: {min: 10, max: 100000}
       - key: target_roas
         path: campaign.maximize_conversion_value.target_roas
         text: Set a target return on ad spend, in percent? (optional; 350 = 350%)
         kind: number
         when: bidding_strategy == MAXIMIZE_CONVERSION_VALUE
-        limits: {min: 1, max: 100000}
+        limits: {min: 10, max: 100000}
       - key: customer_acquisition
         path: campaign_goal_config.campaign_new_customer_acquisition_settings.target_option
         text: Bid equally for new and existing customers, or only for new customers? (only new is set on the campaign

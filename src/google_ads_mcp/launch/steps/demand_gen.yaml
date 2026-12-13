@@ -150,7 +150,7 @@ demand_gen_campaign:
         kind: number
         when: bidding_strategy == TARGET_ROAS
         required: true
-        limits: {min: 1, max: 100000}
+        limits: {min: 10, max: 100000}
       - key: target_cpc
         path: campaign.target_cpc.target_cpc_micros
         text: What target cost per click?

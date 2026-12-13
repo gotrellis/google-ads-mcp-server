@@ -13,6 +13,9 @@ from mcp.types import TextContent, Tool
 from . import _area
 from ._engine import ItemChange
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {"CampaignBudget": frozenset({"amount_micros", "total_amount_micros"})}
+
 TOOL = Tool(
     name="manage_budgets",
     description=(

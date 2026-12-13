@@ -60,7 +60,7 @@ search_campaign:
         text: Set a target return on ad spend, in percent? (optional; 350 = 350%)
         kind: number
         when: bidding_strategy == MAXIMIZE_CONVERSION_VALUE
-        limits: {min: 1, max: 100000}
+        limits: {min: 10, max: 100000}
       - key: max_cpc_limit
         path: campaign.target_spend.cpc_bid_ceiling_micros
         text: Set a maximum cost-per-click bid limit? (optional)

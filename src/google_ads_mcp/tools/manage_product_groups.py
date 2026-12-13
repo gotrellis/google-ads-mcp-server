@@ -21,6 +21,9 @@ from ._engine import ItemChange
 
 ACTIONS = ("BID", "SPLIT", "EXCLUDE", "INCLUDE")
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {"AdGroupCriterion": frozenset({"cpc_bid_micros"})}
+
 TOOL = Tool(
     name="manage_product_groups",
     description=(

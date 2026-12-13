@@ -16,6 +16,9 @@ from . import _area
 from ._engine import ItemChange
 from ._planning import with_retry
 
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # creates custom segments only
+
 TOOL = Tool(
     name="manage_custom_segments",
     description=(
