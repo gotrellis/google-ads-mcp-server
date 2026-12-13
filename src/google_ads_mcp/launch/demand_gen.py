@@ -22,8 +22,7 @@ from .assets import Launch
 from .tree import (MAX_OPERATIONS, Refusals, _criterion, _require, _rn, _text, _urls, campaign_items, demographic,
                    operation_count, refuse_lifecycle, require_object)
 
-BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS", "TARGET_SPEND",
-                     "TARGET_CPC"})
+BIDDING = settings.BIDDING["DEMAND_GEN"]
 NAME_CHARS, BUSINESS_NAME_CHARS = 255, 25
 #: (fewest, most): an image ad's headlines and descriptions; a video ad's texts (Google requires none); logos of an
 #: image or video ad; videos; carousel cards
@@ -260,8 +259,9 @@ def _campaign(launch: Launch, answers: dict[str, Any]) -> tuple[list[ItemChange]
     fields["demand_gen_campaign_settings.upgraded_targeting"] = ad_group_level
     if feed:
         fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
-        if a.get("feed_label"):
-            fields["shopping_setting.feed_label"] = _text(a["feed_label"], "The feed label", 20)
+        fields.update(settings.fields(["feed_label"], a, launch.cid)[0])
+    if a.get("view_through_optimization") is not None:
+        fields.update(settings.fields(["view_through_optimization"], a, launch.cid)[0])
     return items, campaign_key, ad_group_level, feed
 
 

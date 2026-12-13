@@ -124,10 +124,29 @@ class TestTargetRoas(unittest.TestCase):
             settings.target_roas(4.0)
         self.assertEqual(str(caught.exception), "Target ROAS is a percent: 400 means 400%.")
 
+    def test_not_a_number_infinite_or_too_big_refused_in_words(self):
+        for value, words in (("abc", "must be a number"), (None, "must be a number"), (float("nan"), "must be a number"),
+                             (float("inf"), "must be a number"), (100_001, "at most 100000%")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, words):
+                settings.target_roas(value)
+        self.assertEqual(settings.target_roas(100_000), 1000.0)
+
     def test_launch_refuses_a_ratio(self):
         with self.assertRaisesRegex(ValueError, "Target ROAS is a percent"):
             launch_tree.build_tree("SEARCH", CID, search._tree(bidding_strategy="MAXIMIZE_CONVERSION_VALUE", target_cpa=None,
                                                                 target_roas=4))
+
+
+class TestBidding(unittest.TestCase):
+    def test_a_channel_limits_the_strategies(self):
+        with self.assertRaisesRegex(ValueError, "not offered for this campaign type"):
+            settings.fields(["bidding_strategy"], {"bidding_strategy": "MANUAL_CPC", "advertising_channel_type": "PERFORMANCE_MAX"}, CID)
+        self.assertEqual(settings.fields(["bidding_strategy"], {"bidding_strategy": "MANUAL_CPM", "advertising_channel_type": "DISPLAY"},
+                                         CID), ({"manual_cpm": {}}, ["manual_cpm"]))
+
+    def test_an_optional_target_of_zero_removes_it(self):
+        self.assertEqual(settings.bidding({"bidding_strategy": "TARGET_SPEND", "max_cpc_limit": 0}),
+                         ({"target_spend.cpc_bid_ceiling_micros": None}, []))
 
 
 class TestFields(unittest.TestCase):

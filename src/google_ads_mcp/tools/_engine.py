@@ -28,7 +28,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from google.ads.googleads.errors import GoogleAdsException
+from google.protobuf.json_format import MessageToDict
 
+from .. import settings
 from . import _limits, _planning
 from ._errors import explain, google_ads_error_message
 
@@ -68,8 +70,12 @@ class ItemChange:
     tolerance: dict[str, float] = field(default_factory=dict)
     #: Field path -> what people call it ("search partners"); defaults to the path in words.
     labels: dict[str, str] = field(default_factory=dict)
-    #: Paths a create sends but Google never returns (``image_asset.data``): not compared on the read-back.
+    #: Paths a create sends but Google never returns (``image_asset.data``): not compared on the read-back. On an update
+    #: (a switch to a strategy's empty message, ``manual_cpc``) also not read before nor shown: ``expect`` says it.
     write_only: list[str] = field(default_factory=list)
+    #: Read-only fields an update changes (a switch's ``bidding_strategy_type``): never sent, read before and after,
+    #: shown as a line and compared on the read-back.
+    expect: dict[str, Any] = field(default_factory=dict)
     #: An UPDATE on something Google makes along with a create in the same request (a new campaign's conversion goals,
     #: named by the campaign's temporary id): nothing to read before the send, read back under its real name after.
     on_new: bool = False
@@ -96,6 +102,8 @@ def _plain(value: Any) -> Any:
     name = getattr(value, "name", None)
     if isinstance(name, str):
         return name
+    if hasattr(type(value), "pb") and hasattr(type(value), "meta"):  # any other message, as asked: names, not numbers
+        return MessageToDict(type(value).pb(value), preserving_proto_field_name=True)
     if not isinstance(value, dict) and hasattr(value, "__iter__"):  # a repeated field
         return [_plain(v) for v in value]
     return value
@@ -175,7 +183,9 @@ def money(micros: Any, currency: str) -> str:
 
 
 #: Fields whose values are Google's enums: shown as words ("Target CPA", "Exact"), never a person's own text.
-ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type")
+ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type", "positive_geo_target_type",
+               "negative_geo_target_type", "location", "contains_eu_political_advertising", "goal_config_level",
+               "time_unit")
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
 
 
@@ -185,16 +195,52 @@ def _enum_words(value: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _percent(number: float) -> str:
+    return f"{number:g}%"
+
+
+def _cap(cap: dict[str, Any]) -> str:
+    key = cap.get("key") or {}
+    length, unit = int(key.get("time_length") or 1), str(key.get("time_unit") or "").lower()
+    event = str(key.get("event_type") or "").lower().replace("_", " ")
+    level = "" if key.get("level") in (None, "CAMPAIGN") else f" ({_enum_words(key['level']).lower()})"
+    return f"{cap.get('cap')} {event}s per {unit if length == 1 else f'{length} {unit}s'}{level}"
+
+
+#: The last part of a path -> its value in words, where Google's form isn't (the launch's words and units).
+_AUTOMATION_WORDS = {kind: key.replace("_", " ").replace("url", "URL") for key, kind in settings.AUTOMATION.items()}
+WORDS: dict[str, Callable[[Any], str]] = {
+    "target_roas": lambda v: _percent(v * 100),
+    "location_fraction_micros": lambda v: _percent(v / 10_000),
+    "target_roas_tolerance_percent_millis": lambda v: _percent(v / 1000),
+    "campaign_priority": lambda v: {0: "Low", 1: "Medium", 2: "High"}.get(v, str(v)),
+    "asset_automation_settings": lambda v: ", ".join(
+        f"{_AUTOMATION_WORDS.get(s.get('asset_automation_type'), s.get('asset_automation_type'))} "
+        f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none",
+    "url_custom_parameters": lambda v: ", ".join(f"{p.get('key')}={p.get('value')}" for p in v) or "none",
+    "frequency_caps": lambda v: ", ".join(_cap(c) for c in v) or "none",
+    "messaging_restrictions": lambda v: " | ".join(str(r.get("restriction_text")) for r in v) or "none",
+    "target_restrictions": lambda v: ", ".join(
+        f"{_enum_words(str(r.get('targeting_dimension')))}: {'observation' if r.get('bid_only') else 'targeting'}"
+        for r in v) or "none",
+}
+#: What a cleared field (sent empty, read back empty) means.
+CLEARED = {"end_date_time": "no end date"}
+
+
 def _readable(path: str, value: Any, currency: str) -> str:
     value = _comparable(value)
+    last = path.rsplit(".", 1)[-1]
     if value is None:
-        return ""
-    if path.rsplit(".", 1)[-1] in ENUM_FIELDS and isinstance(value, str) and value.isupper():
+        return CLEARED.get(last, "not set")
+    if last == "target_roas" and not value:
+        return "not set"
+    if last in WORDS and not isinstance(value, bool):
+        return WORDS[last](value)
+    if last in ENUM_FIELDS and isinstance(value, str) and value.isupper():
         return _enum_words(value)
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return " | ".join(value)
-    if path.endswith("target_roas") and isinstance(value, int | float) and not value:
-        return "not set"
     if path.endswith("_micros") and isinstance(value, int | float):
         return money(value, currency) if value else "not set"
     if isinstance(value, list | dict):
@@ -225,6 +271,14 @@ def gaql_path(path: str) -> str:
     return ".".join(part.removesuffix("_") for part in path.split("."))
 
 
+def _shown(item: ItemChange) -> dict[str, Any]:
+    """The fields a person sees change on an existing item, and that are read back: what it expects, then what it sends
+    less the write-only paths."""
+    if item.operation == "CREATE":
+        return item.fields
+    return {**item.expect, **{p: v for p, v in item.fields.items() if p not in item.write_only}}
+
+
 def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict[str, dict[str, Any]]:
     """Current values of the fields each existing item's change touches, one query per resource type."""
     by_resource: dict[str, list[ItemChange]] = {}
@@ -235,7 +289,7 @@ def read_current(client: Any, customer_id: str, items: list[ItemChange]) -> dict
     service = client.get_service("GoogleAdsService")
     for resource, group in by_resource.items():
         paths = sorted(
-            {p for item in group for p in item.fields}
+            {p for item in group for p in _shown(item)}
             | {item.name_field for item in group if item.name_field}
             | {p for item in group for p in item.reads}
         )
@@ -368,7 +422,7 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
             )
             continue
         shown_before = len(lines)
-        for path, value in item.fields.items():
+        for path, value in _shown(item).items():
             if item.operation == "CREATE" and isinstance(value, str) and value.startswith("customers/"):
                 continue  # a link to another item (its ad group, budget...): named by the item, not a change line
             if item.labels.get(path) == "":
@@ -381,7 +435,8 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "field_readable": item.labels.get(path) or _field_label(path),
                     "value_readable": _readable(path, value, currency),
                     "original_value_readable": (
-                        "none" if path.endswith("bid_modifier") and not now.get(path) and item.operation == "UPDATE"
+                        "" if item.operation == "CREATE" or item.on_new
+                        else "none" if path.endswith("bid_modifier") and not now.get(path)
                         else _readable(path, now.get(path), currency)
                     ),
                     "item_key": item.key,
@@ -528,8 +583,12 @@ def _result_name(result: Any) -> str:
 def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     """Whether what was read back is what was asked: numbers as numbers (0 == 0.0), within ``tolerance``."""
     asked, read = _comparable(asked), _comparable(read)
+    if asked is None:  # a cleared field reads back empty
+        return read in (None, "", 0, [], {})
     if isinstance(asked, int | float) and isinstance(read, int | float) and not isinstance(asked, bool):
         return math.isclose(asked, read, rel_tol=1e-9, abs_tol=max(tolerance, 1e-9))
+    if isinstance(asked, list | dict):  # a message as asked and as read
+        return json.dumps(asked, sort_keys=True, default=str) == json.dumps(read, sort_keys=True, default=str)
     return str(asked) == str(read)
 
 
@@ -538,6 +597,9 @@ def _same_field(path: str, asked: Any, read: Any, tolerance: float = 0.0) -> boo
     begins when it is created, so a start read back later the same day is the start that was asked for."""
     if path.endswith("start_date_time") and isinstance(asked, str) and isinstance(read, str):
         return read[:10] == asked[:10] and read >= asked
+    # ponytail: Google's old "no end" date; whether v26 reads a cleared end back empty or as this is unproven (Part L).
+    if path.endswith("end_date_time") and asked is None and str(read).startswith("2037-12-30"):
+        return True
     return _same(asked, read, tolerance)
 
 
@@ -606,9 +668,9 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
     if now is None:
         return {**base, "outcome": "unknown", "reason": "The item could not be found after the change."}
     # An asset made in the same request is named by its temporary id in the update and by its real one in Google.
-    kept = {p: v for p, v in item.fields.items()
-            if not _same(_swap(_comparable(v), real or {}), now.get(p), item.tolerance.get(p, 0.0))}
-    nows = "; ".join(_readable(p, now.get(p), currency) for p in item.fields)
+    kept = {p: v for p, v in _shown(item).items()
+            if not _same_field(p, _swap(_comparable(v), real or {}), now.get(p), item.tolerance.get(p, 0.0))}
+    nows = "; ".join(_readable(p, now.get(p), currency) for p in _shown(item))
     if not kept:
         return {**base, "outcome": "applied", "now": nows}
     shown = "; ".join(f"{_field_label(p)} {_readable(p, now.get(p), currency)}" for p in kept)

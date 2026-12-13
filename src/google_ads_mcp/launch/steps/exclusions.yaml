@@ -670,7 +670,6 @@ demand_gen:
       third_party_integration_partners: "third-party measurement partners: not part of the launch"
       vanity_pharma: "pharmaceutical display URL mode; not part of the Demand Gen flow"
       payment_mode: "pay-for-conversions is Display only"
-      view_through_conversion_optimization_enabled: "allowed for some Demand Gen accounts only (§2A.3): a later step"
       commission: "Hotel only, retired"
       manual_cpa: "not a Demand Gen bid strategy (§2A.3)"
       manual_cpc: "not a Demand Gen bid strategy (§2A.3)"

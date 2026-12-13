@@ -69,7 +69,7 @@ class RecommendationTests(unittest.TestCase):
         ads, recs = RecFake(_state(), rec), RecService()
         out = _call(ads, recs, operation="APPLY", items=[{"recommendation_id": "9"}])
         lines = [(l["field_readable"], l["original_value_readable"], l["value_readable"]) for l in out["change_items"]]
-        self.assertEqual(lines, [("target CPA", "80.00 USD", "87.00 USD"), ("daily budget", "40.00 USD", "52.00 USD")])
+        self.assertEqual(lines, [("Target CPA", "80.00 USD", "87.00 USD"), ("daily budget", "40.00 USD", "52.00 USD")])
         self.assertEqual(recs.applied, [])
         recs_apply = RecService()
 
@@ -95,7 +95,7 @@ class RecommendationTests(unittest.TestCase):
         state[CAMP][1].update({"bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "maximize_conversion_value.target_roas": 3.5})
         rec = _rec("LOWER_TARGET_ROAS", lower_target_roas_recommendation=NS(target_adjustment=NS(recommended_target_multiplier=0.8)))
         out = _call(RecFake(state, rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
-        self.assertEqual([(l["original_value_readable"], l["value_readable"]) for l in out["change_items"]], [("3.5", "2.8")])
+        self.assertEqual([(l["original_value_readable"], l["value_readable"]) for l in out["change_items"]], [("350%", "280%")])
 
     def test_googles_opaque_ids_and_resource_names_are_accepted(self):
         self.assertEqual(manage_recommendations._resource(CID, "AbC-12_x~9"), f"customers/{CID}/recommendations/AbC-12_x~9")

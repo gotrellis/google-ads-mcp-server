@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import settings
 from ..tools import _area
 from ..tools._area import micros
 from ..tools._engine import ItemChange
@@ -22,7 +23,7 @@ from . import images, listing_groups
 from .tree import (MAX_OPERATIONS, Refusals, _Ids, _require, _rn, _text, campaign_items, operation_count,
                    refuse_lifecycle, require_object)
 
-BIDDING = frozenset({"MANUAL_CPC", "TARGET_SPEND", "TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"})
+BIDDING = settings.BIDDING["SHOPPING"]
 #: Google changes the product-group trees of at most this many Shopping ad groups in one request
 #: (OPERATIONS_FOR_TOO_MANY_SHOPPING_ADGROUPS, research/03 §3).
 MAX_AD_GROUPS = 2
@@ -35,19 +36,13 @@ def _campaign(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[ItemCh
                                                 bidding=BIDDING, shared_budget_ok=True)
     a = _require("shopping_campaign", answers, "The campaign")
     refuse_lifecycle(a)
-    if str(a["campaign_priority"]) not in ("0", "1", "2"):
-        raise ValueError("Campaign priority is 0 (Low), 1 (Medium) or 2 (High).")
     fields = next(i for i in items if i.resource == "campaign").fields
     fields.update({
         "shopping_setting.merchant_id": int(_area.digits(a["merchant_id"], "The Merchant Center account")),
-        "shopping_setting.campaign_priority": int(a["campaign_priority"]),
-        "shopping_setting.enable_local": bool(a["local_products"]),
         "network_settings.target_google_search": True,
-        "network_settings.target_search_network": bool(a["search_partners"]),
         "network_settings.target_content_network": False,  # Shopping can't show on Display (CANNOT_TARGET_CONTENT_NETWORK)
+        **settings.fields(["campaign_priority", "local_products", "search_partners", "feed_label"], a, cid)[0],
     })
-    if a.get("feed_label"):
-        fields["shopping_setting.feed_label"] = _text(a["feed_label"], "The feed label", 20)
     if a.get("business_logo"):
         # ponytail: whether Google takes a business logo on a Shopping campaign is unproven; the preview decides.
         entry = a["business_logo"]

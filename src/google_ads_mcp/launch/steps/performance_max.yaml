@@ -331,6 +331,12 @@ pmax_campaign:
           OWNED_AND_OPERATED, SEARCH_PARTNER, GOOGLE_DISPLAY], caps: {channel: percent of the budget 0-100}}. Channels not
           in tier2 are spent first; only tier 2 channels can be capped."
         kind: object
+      - key: roas_tolerance
+        path: campaign.maximize_conversion_value.target_roas_tolerance_percent_millis
+        text: How far below the target ROAS Google may go to win more conversions, in percent (optional; 10 = up to 10%)
+        kind: number
+        when: bidding_strategy == MAXIMIZE_CONVERSION_VALUE
+        limits: {min: 0, max: 100}
       - key: tracking_template
         path: campaign.tracking_url_template
         text: Tracking template (must contain {lpurl})

@@ -124,8 +124,7 @@ def _criterion(cid: str, ids: _Ids, parent_key: str, parent: str, fields: dict[s
                       fields={parent: parent_key, **fields}, name=name)
 
 
-SEARCH_BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE", "TARGET_SPEND",
-                            "TARGET_IMPRESSION_SHARE", "MANUAL_CPC"})
+SEARCH_BIDDING = settings.BIDDING["SEARCH"]
 
 
 def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, channel_type: str,
@@ -166,30 +165,22 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
     campaign_key = _rn(cid, "campaigns", campaign_id)
     bid_fields, write_only = settings.bidding(a, bidding)
     search = channel_type == "SEARCH"  # network, AI Max and text automation are Search's own settings
+    own, hidden = settings.fields(["location_target_type", "location_exclude_type", "eu_political_ads"], a, cid)
     fields: dict[str, Any] = {
         "name": name,
         "status": "PAUSED",
         "advertising_channel_type": channel_type,
         "campaign_budget": budget_key,
         **bid_fields,
-        **({"network_settings.target_google_search": True,
-            "network_settings.target_search_network": bool(a["search_partners"]),
-            "network_settings.target_content_network": bool(a["display_network"])} if search else {}),
-        "geo_target_type_setting.positive_geo_target_type": a["location_target_type"],
-        "geo_target_type_setting.negative_geo_target_type": a["location_exclude_type"],
-        "contains_eu_political_advertising": a["eu_political_ads"],
-        **({"ai_max_setting.enable_ai_max": bool(a["ai_max"]),
-            "asset_automation_settings": [
-                {"asset_automation_type": "TEXT_ASSET_AUTOMATION",
-                 "asset_automation_status": a.get("text_customization") or "OPTED_OUT"},
-                {"asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
-                 "asset_automation_status": a.get("final_url_expansion") or "OPTED_OUT"},
-            ]} if search else {}),
-        **({"targeting_setting.target_restrictions": [
-            {"targeting_dimension": "AUDIENCE", "bid_only": a["audience_mode"] == "OBSERVATION"}
-        ]} if search else {}),
+        **own,
     }
-    write_only += ["asset_automation_settings", "targeting_setting.target_restrictions"] if search else []
+    if search:
+        fields["network_settings.target_google_search"] = True
+        automation = {k: a.get(k) or "OPTED_OUT" for k in ("text_customization", "final_url_expansion")}
+        own, hidden = settings.fields(["search_partners", "display_network", "ai_max", "text_customization", "audience_mode"],
+                                      {**a, **automation}, cid)
+        fields.update(own)
+        write_only += hidden
     if a["budget_type"] == "TOTAL":
         fields["start_date_time"] = _date(a["total_start_date"], end=False)
         fields["end_date_time"] = _date(a["total_end_date"], end=True)
@@ -199,16 +190,10 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
         if a.get("end_date") not in (None, "NONE"):
             fields["end_date_time"] = _date(a["end_date"], end=True)
     _url_options(a, fields, write_only)
-    if a.get("term_exclusions"):
-        fields["text_guidelines.term_exclusions"] = [_text(t, "A term exclusion", 30) for t in a["term_exclusions"]]
-    if a.get("messaging_restrictions"):
-        fields["text_guidelines.messaging_restrictions"] = [
-            {"restriction_text": _text(r, "A messaging restriction", 300), "restriction_type": "RESTRICTION_BASED_EXCLUSION"}
-            for r in a["messaging_restrictions"]
-        ]
-        write_only.append("text_guidelines.messaging_restrictions")
-    if a.get("excluded_account_assets"):
-        fields["excluded_parent_asset_field_types"] = list(a["excluded_account_assets"])
+    own, hidden = settings.fields([k for k in ("term_exclusions", "messaging_restrictions", "excluded_account_assets")
+                                   if a.get(k)], a, cid)
+    fields.update(own)
+    write_only += hidden
     items.append(ItemChange(resource="campaign", key=campaign_key, operation="CREATE", fields=fields,
                             name=f"campaign '{name}'", temp_id=True, write_only=write_only))
 

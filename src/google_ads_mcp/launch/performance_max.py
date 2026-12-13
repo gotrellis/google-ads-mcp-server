@@ -12,17 +12,17 @@ custom asset brings in the full set. Everything created is PAUSED; asset links a
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
+from .. import settings
 from ..tools import _area
 from ..tools._engine import ItemChange
-from . import listing_groups, steps
+from . import listing_groups
 from .assets import Launch
 from .tree import (MAX_OPERATIONS, Refusals, _require, _rn, _text, _urls, campaign_items, operation_count,
                    refuse_lifecycle, require_object)
 
-BIDDING = frozenset({"MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"})
+BIDDING = settings.BIDDING["PERFORMANCE_MAX"]
 #: answer -> (field type, what one is called, (fewest, most), characters)
 TEXTS = {
     "headlines": ("HEADLINE", "headline", (3, 15), 30),
@@ -41,19 +41,9 @@ MAX_LOGOS, BUSINESS_NAME_CHARS, MAX_VIDEOS, NAME_CHARS, PATH_CHARS = 5, 25, 15, 
 MAX_SEARCH_THEMES, SEARCH_THEME_WORDS = 50, 10
 #: Any of these in an asset group makes it a group with custom assets, which then needs Google's full set.
 CUSTOM_ASSETS = (*TEXTS, *IMAGES, *LOGOS, "business_name", "videos")
-#: answer -> Google's asset automation type (research/02 §2.3)
-AUTOMATION = {
-    "text_customization": "TEXT_ASSET_AUTOMATION",
-    "final_url_expansion": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
-    "video_enhancement": "GENERATE_ENHANCED_YOUTUBE_VIDEOS",
-    "image_enhancement": "GENERATE_IMAGE_ENHANCEMENT",
-    "landing_page_images": "GENERATE_IMAGE_EXTRACTION",
-    "sourced_videos": "AUTOMATED_VIDEO_CRAWL",
-}
 #: An audience signal's segment -> (its field in Google's AudienceSegment, resource-name segment)
 SEGMENTS = {"user_list": ("user_list", "userLists"), "user_interest": ("user_interest_category", "userInterests"),
             "custom_audience": ("custom_audience", "customAudiences")}
-_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def _id(key: str) -> str:
@@ -112,34 +102,17 @@ def _campaign(launch: Launch, answers: dict[str, Any], group: dict[str, Any]) ->
                                                channel_type="PERFORMANCE_MAX", bidding=BIDDING, shared_budget_ok=False)
     a = _require("pmax_campaign", answers, "The campaign")
     refuse_lifecycle(a)
-    if a["text_customization"] == "OPTED_OUT" and a["final_url_expansion"] == "OPTED_IN":
-        raise ValueError("Google can't turn text customization off while final URL expansion is on: turn final URL "
-                         "expansion off too, or keep text customization on.")
     budget, campaign, rest = head[0], head[1], head[2:]  # campaign_items gives the new budget, then the campaign
     fields, brand_on, retail = campaign.fields, bool(a["brand_guidelines"]), bool(a.get("retail"))
     fields["brand_guidelines_enabled"] = brand_on
-    fields["asset_automation_settings"] = [{"asset_automation_type": kind, "asset_automation_status": a[key]}
-                                           for key, kind in AUTOMATION.items() if a.get(key)]
-    campaign.write_only.append("asset_automation_settings")
+    keys = [*settings.AUTOMATION, "main_color", "accent_color", "font"]
     if retail:
         fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
-        if a.get("feed_label"):
-            fields["shopping_setting.feed_label"] = _text(a["feed_label"], "The feed label", 20)
-        fields["pmax_campaign_settings.brand_targeting_overrides.ignore_exclusions_for_shopping_ads"] = bool(
-            a.get("shopping_ads_on_excluded_brands"))
-    colours = [a.get("main_color"), a.get("accent_color")]
-    if any(colours):
-        if not all(colours):
-            raise ValueError("Brand colours: give both the main and the accent colour, or neither.")
-        for colour in colours:
-            if not _COLOUR.fullmatch(str(colour).strip()):
-                raise ValueError(f"Brand colour {colour!r} must be #rrggbb (six hexadecimal digits).")
-        fields["brand_guidelines.main_color"], fields["brand_guidelines.accent_color"] = (str(c).strip() for c in colours)
-    if a.get("font"):
-        fonts = [value for value, _ in steps.question("pmax_campaign", "font").options]
-        if a["font"] not in fonts:
-            raise ValueError(f"The brand font must be one of Google's: {', '.join(fonts)}.")
-        fields["brand_guidelines.predefined_font_family"] = a["font"]
+        keys += ["feed_label", "shopping_ads_on_excluded_brands"]
+    answers = {**a, "shopping_ads_on_excluded_brands": bool(a.get("shopping_ads_on_excluded_brands"))}
+    own, hidden = settings.fields(keys, answers, launch.cid)
+    fields.update(own)
+    campaign.write_only += hidden
     links = _Links(launch, campaign_key, group=False, where="The campaign")
     if brand_on:
         feed_only = retail and not any(group.get(k) for k in CUSTOM_ASSETS)

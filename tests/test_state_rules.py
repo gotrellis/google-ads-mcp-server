@@ -29,7 +29,8 @@ BUDGET = f"customers/{CID}/campaignBudgets/22"
 
 def _state(kind="MANUAL_CPC", **campaign):
     return {
-        CAMP: ("campaign", {"name": "Brand", "bidding_strategy_type": kind, "bidding_strategy": "",
+        CAMP: ("campaign", {"name": "Brand", "advertising_channel_type": "SEARCH", "bidding_strategy_type": kind,
+                            "bidding_strategy": "",
                             "maximize_conversions.target_cpa_micros": 0, "maximize_conversion_value.target_roas": 0.0,
                             "target_spend.cpc_bid_ceiling_micros": 0, "target_cpa.target_cpa_micros": 0,
                             "target_roas.target_roas": 0.0, "campaign_budget": BUDGET, **campaign}),
@@ -94,7 +95,7 @@ class CampaignBiddingInputsTests(unittest.TestCase):
         self.assertEqual(op["update_mask"], {"paths": ["target_spend.cpc_bid_ceiling_micros"]})
 
     def test_a_max_cpc_limit_on_another_strategy_is_refused_not_dropped(self):
-        with self.assertRaisesRegex(ValueError, "max CPC limit is only for Maximize clicks"):
+        with self.assertRaisesRegex(ValueError, "bids with Manual CPC, which has no max CPC limit"):
             _call(manage_campaigns, _state("MANUAL_CPC"), items=[{"campaign_id": "11", "max_cpc_limit": 0.4}])
 
     def test_a_target_that_does_not_fit_the_new_strategy_is_refused_not_dropped(self):
