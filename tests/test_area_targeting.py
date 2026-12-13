@@ -90,8 +90,10 @@ class TargetingTests(unittest.TestCase):
     def test_remove_by_criterion(self):
         key = f"customers/{CID}/campaignCriteria/11~777"
         ads = FakeAds({key: ("campaign_criterion", {"display_name": "Toronto", "status": "ENABLED"})})
-        _call(ads, items=[{"campaign_id": "11", "kind": "LOCATION", "action": "REMOVE", "criterion_id": "777"}])
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "LOCATION", "action": "REMOVE", "criterion_id": "777"}])
         self.assertEqual(ads.requests[0]["mutate_operations"][0]["campaign_criterion_operation"], {"remove": key})
+        line = out["change_items"][0]
+        self.assertEqual((line["primary_key_readable"], line.get("permanent")), ("Toronto", True))
 
 
     def test_custom_segment_on_an_ad_group(self):
@@ -117,6 +119,200 @@ class TargetingTests(unittest.TestCase):
         ads = FakeAds({})
         _call(ads, items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "ADD", "audience_id": "44"}])
         self.assertEqual(_create(ads), {"campaign": CAMP, "user_list": {"user_list": f"customers/{CID}/userLists/44"}})
+
+
+GROUP = f"customers/{CID}/adGroups/7"
+
+
+def _group_create(ads):
+    return ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"]["create"]
+
+
+def _lines(out):
+    return [(line["primary_key_readable"], line["value_readable"]) for line in out["change_items"]]
+
+
+def _campaign_state(channel="SEARCH", upgraded=False, strategy="MANUAL_CPC"):
+    return {CAMP: ("campaign", {"advertising_channel_type": channel, "demand_gen_campaign_settings.upgraded_targeting": upgraded,
+                                "bidding_strategy_type": strategy, "name": "Shoes"})}
+
+
+class NewKindTests(unittest.TestCase):
+    def test_exclude_placement_on_display(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "PLACEMENT", "action": "ADD", "url": "junkgames.example",
+                                 "exclude": True}])
+        self.assertEqual(_create(ads), {"campaign": CAMP, "placement": {"url": "junkgames.example"}, "negative": True})
+        self.assertEqual(_lines(out), [("Website junkgames.example (excluded)", "added")])
+
+    def test_exclude_app_placement(self):
+        ads = FakeAds({})
+        _call(ads, items=[{"campaign_id": "11", "kind": "PLACEMENT", "action": "ADD", "app_id": "2-com.junk.game", "exclude": True}])
+        self.assertEqual(_create(ads)["mobile_application"], {"app_id": "2-com.junk.game"})
+
+    def test_add_in_market_audience_to_ad_group(self):
+        interest = f"customers/{CID}/userInterests/80432"
+        ads = FakeAds({interest: ("user_interest", {"name": "Running Shoes"})})
+        out = _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "USER_INTEREST", "action": "ADD",
+                                 "user_interest_id": "80432", "bid_adjustment": 1.3}])
+        self.assertEqual(_group_create(ads), {"ad_group": GROUP, "user_interest": {"user_interest_category": interest},
+                                              "bid_modifier": 1.3})
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Google segment "Running Shoes"')
+
+    def test_topic_named_by_its_path(self):
+        topic = "topicConstants/42"
+        ads = FakeAds({topic: ("topic_constant", {"path": ["", "Sports", "Running"]})})
+        out = _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "TOPIC", "action": "ADD", "topic_id": "42"}])
+        self.assertEqual(_group_create(ads), {"ad_group": GROUP, "topic": {"topic_constant": topic}})
+        self.assertEqual(_lines(out), [('Topic "Sports > Running"', "added")])
+
+    def test_youtube_channel_and_video_exclusions(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[
+            {"campaign_id": "11", "kind": "YOUTUBE_CHANNEL", "action": "ADD", "youtube_channel_id": "UCkids", "exclude": True},
+            {"campaign_id": "11", "kind": "YOUTUBE_VIDEO", "action": "ADD", "youtube_video_id": "dQw4w9WgXcQ", "exclude": True}])
+        ops = [op["campaign_criterion_operation"]["create"] for op in ads.requests[0]["mutate_operations"]]
+        self.assertEqual(ops[0]["youtube_channel"], {"channel_id": "UCkids"})
+        self.assertEqual(ops[1]["youtube_video"], {"video_id": "dQw4w9WgXcQ"})
+        self.assertEqual([name for name, _ in _lines(out)],
+                         ["YouTube channel UCkids (excluded)", "YouTube video dQw4w9WgXcQ (excluded)"])
+
+    def test_demographics_in_words(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[
+            {"campaign_id": "11", "ad_group_id": "7", "kind": "AGE", "action": "ADD", "value": "AGE_RANGE_18_24", "exclude": True},
+            {"campaign_id": "11", "ad_group_id": "7", "kind": "GENDER", "action": "ADD", "value": "FEMALE"},
+            {"campaign_id": "11", "ad_group_id": "7", "kind": "PARENTAL_STATUS", "action": "ADD", "value": "PARENT"},
+            {"campaign_id": "11", "ad_group_id": "7", "kind": "INCOME", "action": "ADD", "value": "INCOME_RANGE_90_UP"}])
+        ops = [op["ad_group_criterion_operation"]["create"] for op in ads.requests[0]["mutate_operations"]]
+        self.assertEqual(ops[0], {"ad_group": GROUP, "age_range": {"type_": "AGE_RANGE_18_24"}, "negative": True})
+        self.assertEqual(ops[3]["income_range"], {"type_": "INCOME_RANGE_90_UP"})
+        self.assertEqual([name for name, _ in _lines(out)],
+                         ["Ages 18-24 (excluded)", "Women", "Parents", "Household income: top 10%"])
+
+    def test_unknown_demographic_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "AGE_RANGE_18_24"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "AGE", "action": "ADD", "value": "18-24"}])
+
+    def test_life_event_and_combined_audience(self):
+        life = f"customers/{CID}/lifeEvents/600"
+        combined = f"customers/{CID}/combinedAudiences/9"
+        ads = FakeAds({life: ("life_event", {"name": "Moving soon"}), combined: ("combined_audience", {"name": "Runners who buy"})})
+        out = _call(ads, items=[
+            {"campaign_id": "11", "ad_group_id": "7", "kind": "LIFE_EVENT", "action": "ADD", "life_event_id": "600"},
+            {"campaign_id": "11", "ad_group_id": "7", "kind": "COMBINED_AUDIENCE", "action": "ADD", "combined_audience_id": "9"}])
+        ops = [op["ad_group_criterion_operation"]["create"] for op in ads.requests[0]["mutate_operations"]]
+        self.assertEqual(ops[0]["life_event"], {"life_event_id": 600})
+        self.assertEqual(ops[1]["combined_audience"], {"combined_audience": combined})
+        self.assertEqual([name for name, _ in _lines(out)], ['Life event "Moving soon"', 'Combined segment "Runners who buy"'])
+
+    def test_combined_audience_cannot_be_excluded(self):
+        with self.assertRaisesRegex(ValueError, "can't be excluded"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "COMBINED_AUDIENCE", "action": "ADD",
+                                       "combined_audience_id": "9", "exclude": True}])
+
+    def test_user_list_named(self):
+        user_list = f"customers/{CID}/userLists/44"
+        out = _call(FakeAds({user_list: ("user_list", {"name": "Past buyers"})}),
+                    items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "ADD", "audience_id": "44"}])
+        self.assertEqual(_lines(out), [('Audience "Past buyers"', "added")])
+
+    def test_radius(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "PROXIMITY", "action": "ADD", "radius": 10, "units": "MILES",
+                                 "address": {"city_name": "Austin", "country_code": "US"}}])
+        self.assertEqual(_create(ads)["proximity"], {"radius": 10.0, "radius_units": "MILES",
+                                                     "address": {"city_name": "Austin", "country_code": "US"}})
+        self.assertEqual(_lines(out), [("10 miles around Austin, US", "added")])
+
+    def test_radius_needs_a_place(self):
+        with self.assertRaisesRegex(ValueError, "address or latitude"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "PROXIMITY", "action": "ADD", "radius": 10}])
+
+    def test_ip_and_url_exclusions(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "IP_BLOCK", "action": "ADD", "ip_address": "203.0.113.7"},
+                                {"campaign_id": "11", "kind": "WEBPAGE", "action": "ADD", "url": "example.com/careers",
+                                 "exclude": True}])
+        ops = [op["campaign_criterion_operation"]["create"] for op in ads.requests[0]["mutate_operations"]]
+        self.assertEqual(ops[0], {"campaign": CAMP, "ip_block": {"ip_address": "203.0.113.7"}, "negative": True})
+        self.assertEqual(ops[1]["webpage"]["criterion_name"], "example.com/careers")
+        self.assertTrue(ops[1]["negative"])
+        self.assertEqual([name for name, _ in _lines(out)], ["IP address 203.0.113.7 (excluded)", "Page example.com/careers (excluded)"])
+
+    def test_content_label_excluded(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "CONTENT_LABEL", "action": "ADD", "content_label": "TRAGEDY"}])
+        self.assertEqual(_create(ads), {"campaign": CAMP, "content_label": {"type_": "TRAGEDY"}, "negative": True})
+        self.assertEqual(_lines(out), [("Content: tragedy (excluded)", "added")])
+
+    def test_campaign_only_kind_refused_on_an_ad_group(self):
+        with self.assertRaisesRegex(ValueError, "campaign, not the ad group"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "IP_BLOCK", "action": "ADD",
+                                       "ip_address": "203.0.113.7"}])
+
+
+class ModeStatusBidTests(unittest.TestCase):
+    def test_observation_to_targeting(self):
+        ads = FakeAds({CAMP: ("campaign", {"name": "Shoes", "targeting_setting.target_restrictions": [
+            {"targeting_dimension": "AUDIENCE", "bid_only": True}]})})
+        _call(ads, items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "SET_MODE", "mode": "TARGETING"}])
+        update = ads.requests[0]["mutate_operations"][0]["campaign_operation"]["update"]
+        self.assertEqual(update["targeting_setting"]["target_restrictions"], [{"targeting_dimension": "AUDIENCE", "bid_only": False}])
+
+    def test_ad_group_mode(self):
+        ads = FakeAds({GROUP: ("ad_group", {"name": "Trail", "targeting_setting.target_restrictions": []})})
+        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "USER_INTEREST", "action": "SET_MODE",
+                           "mode": "OBSERVATION"}])
+        update = ads.requests[0]["mutate_operations"][0]["ad_group_operation"]["update"]
+        self.assertEqual(update["targeting_setting"]["target_restrictions"], [{"targeting_dimension": "AUDIENCE", "bid_only": True}])
+
+    def test_pause_one_criterion(self):
+        key = f"customers/{CID}/adGroupCriteria/7~888"
+        ads = FakeAds({key: ("ad_group_criterion", {"display_name": "Trail runners", "status": "ENABLED"})})
+        out = _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "AUDIENCE", "action": "PAUSE", "criterion_id": "888"}])
+        self.assertEqual(ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"]["update"],
+                         {"resource_name": key, "status": "PAUSED"})
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], "Trail runners")
+
+    def test_cpm_bid_on_a_display_placement(self):
+        key = f"customers/{CID}/adGroupCriteria/7~888"
+        ads = FakeAds({key: ("ad_group_criterion", {"display_name": "news.example", "cpm_bid_micros": 0}),
+                       **_campaign_state(channel="DISPLAY", strategy="MANUAL_CPM")})
+        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "PLACEMENT", "action": "SET_BID",
+                           "criterion_id": "888", "bid": 4.5}])
+        self.assertEqual(ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"]["update"],
+                         {"resource_name": key, "cpm_bid_micros": 4_500_000})
+
+    def test_quarter_hour_schedule(self):
+        ads = FakeAds({})
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY", "start_hour": 9,
+                                 "start_minute": 15, "end_hour": 17, "end_minute": 45}])
+        self.assertEqual(_create(ads)["ad_schedule"], {"day_of_week": "MONDAY", "start_hour": 9, "end_hour": 17,
+                                                      "start_minute": "FIFTEEN", "end_minute": "FORTY_FIVE"})
+        self.assertEqual(_lines(out), [("Monday 09:15-17:45", "added")])
+
+    def test_odd_minute_refused(self):
+        with self.assertRaisesRegex(ValueError, "0, 15, 30 or 45"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY",
+                                       "start_hour": 9, "start_minute": 10, "end_hour": 17}])
+
+    def test_null_start_hour_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "start_hour and end_hour"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY",
+                                       "start_hour": None, "end_hour": 17}])
+
+
+class AdGroupLocationTests(unittest.TestCase):
+    def test_demand_gen_ad_group_location(self):
+        ads = FakeAds(_campaign_state(channel="DEMAND_GEN", upgraded=True))
+        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "LOCATION", "action": "ADD", "location_id": "2840"}])
+        self.assertEqual(_group_create(ads), {"ad_group": GROUP, "location": {"geo_target_constant": "geoTargetConstants/2840"}})
+
+    def test_search_ad_group_location_refused(self):
+        with self.assertRaisesRegex(ValueError, "Demand Gen campaign with per-ad-group targeting"):
+            _call(FakeAds(_campaign_state()), items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "LANGUAGE",
+                                                      "action": "ADD", "language": "en"}])
 
 
 if __name__ == "__main__":

@@ -58,9 +58,6 @@ Campaign:
 CampaignBudget:
   aligned_bidding_strategy_id: "Google: immutable, set only when a portfolio bidding strategy is aligned to the budget (v26); the launch never creates one"
 
-CampaignCriterion:
-  status: "pending: F8"
-
 CampaignAsset:
   status: "pending: F9"
 
@@ -77,8 +74,6 @@ AdGroup:
   video_ad_group_settings.video_ad_sequence: "out of scope: Video ad sequences need Video campaigns, which Qore does not create (creating Display or Video campaigns is out)"
 
 AdGroupCriterion:
-  cpm_bid_micros: "pending: F8"
-  cpv_bid_micros: "pending: F8"
   percent_cpc_bid_micros: "out of scope: travel campaigns (D61); percent CPC bidding is for hotel campaigns"
 
 Ad:

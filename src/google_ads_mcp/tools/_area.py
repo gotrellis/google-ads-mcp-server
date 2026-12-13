@@ -62,6 +62,12 @@ NAMED = {
     "assetGroups": ("asset_group", ("name",)),
     "assets": ("asset", ("youtube_video_asset.youtube_video_title", "name", "text_asset.text", "sitelink_asset.link_text", "callout_asset.callout_text",
                          "structured_snippet_asset.header")),
+    "userLists": ("user_list", ("name",)),
+    "customAudiences": ("custom_audience", ("name",)),
+    "combinedAudiences": ("combined_audience", ("name",)),
+    "userInterests": ("user_interest", ("name",)),
+    "lifeEvents": ("life_event", ("name",)),
+    "topicConstants": ("topic_constant", ("path",)),  # Google's own (topicConstants/{id}): its category path
 }
 
 
@@ -72,8 +78,8 @@ def names(client: Any, cid: str, resource_names: list[str]) -> dict[str, str]:
     probes = []
     for rn in dict.fromkeys(resource_names):
         parts = rn.split("/")
-        if len(parts) == 4 and parts[2] in NAMED and "-" not in parts[3]:
-            resource, fields = NAMED[parts[2]]
+        if len(parts) in (2, 4) and parts[-2] in NAMED and "-" not in parts[-1]:
+            resource, fields = NAMED[parts[-2]]
             probes.append(ItemChange(resource=resource, key=rn, operation="UPDATE", fields=dict.fromkeys(fields)))
     current: dict[str, dict[str, Any]] = {}
     for kind in {probe.resource for probe in probes}:  # one kind failing keeps the others' names
@@ -83,7 +89,9 @@ def names(client: Any, cid: str, resource_names: list[str]) -> dict[str, str]:
             continue
     out = {}
     for rn, values in current.items():
-        value = next((values.get(f) for f in NAMED[rn.split("/")[2]][1] if values.get(f)), None)
+        value = next((values.get(f) for f in NAMED[rn.split("/")[-2]][1] if values.get(f)), None)
+        if isinstance(value, list):  # a topic's path: ["", "Sports", "Running"]
+            value = " > ".join(str(v) for v in value if v)
         if value:
             out[rn] = str(value)
     return out

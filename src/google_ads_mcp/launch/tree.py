@@ -242,7 +242,7 @@ def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], na
     for radius in a.get("radius_targets") or []:
         add(settings.radius(radius), f"radius {radius['radius']} {radius.get('units', 'KILOMETERS').lower()}")
     for audience in a.get("audiences") or []:
-        add(settings.audience(cid, audience), f"audience {audience.get('user_list') or audience.get('user_interest')}")
+        add(settings.audience(cid, audience), f"audience {settings.audience_label(audience)}")
     for list_id in a.get("brand_inclusions") or []:
         add({**settings.brand_list(cid, list_id), "negative": False}, f"brand list {list_id}")
     for list_id in a.get("brand_exclusions") or []:
@@ -356,7 +356,7 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
     for kw in a.get("negative_keywords") or []:
         criterion({**settings.keyword(kw, where), "negative": True}, f"negative keyword '{kw['text']}'")
     for audience in a.get("audiences") or []:
-        criterion(settings.audience(cid, audience), f"audience {audience.get('user_list') or audience.get('user_interest')}")
+        criterion(settings.audience(cid, audience), f"audience {settings.audience_label(audience)}")
     for demo in a.get("demographics") or []:
         field, value = demographic(demo, where)
         criterion({field: value, "negative": True}, f"excluded {value.lower()}")

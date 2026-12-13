@@ -162,6 +162,20 @@ class TreeTests(unittest.TestCase):
         self.assertLess(order.index("ad_group"), order.index("ad_group_criterion"))
 
 
+class AudienceTests(unittest.TestCase):
+    def test_search_launch_with_combined_audience(self):
+        items = launch_tree.build_search_tree(CID, _tree(audiences=[{"combined_audience": "9"}, {"user_interest": "80432"}]))
+        criteria = [i for i in _by(items, "campaign_criterion") if "combined_audience.combined_audience" in i.fields
+                    or "user_interest.user_interest_category" in i.fields]
+        self.assertEqual([c.fields.get("combined_audience.combined_audience") for c in criteria],
+                         [f"customers/{CID}/combinedAudiences/9", None])
+        self.assertIn("audience 9", criteria[0].name)
+
+    def test_an_audience_names_one_segment(self):
+        with self.assertRaisesRegex(ValueError, "one segment"):
+            launch_tree.build_search_tree(CID, _tree(audiences=[{"user_list": "1", "combined_audience": "9"}]))
+
+
 class DeviceTests(unittest.TestCase):
     def test_search_device_keeps_its_bid_adjustment(self):
         items = launch_tree.build_search_tree(CID, _tree(devices=[{"device": "TABLET", "bid_modifier": 1.2}]))

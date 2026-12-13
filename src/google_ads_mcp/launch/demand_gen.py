@@ -42,9 +42,7 @@ CARD_IMAGES = {"landscape_image": "marketing_image_asset", "square_image": "squa
                "portrait_image": "portrait_marketing_image_asset"}
 CHANNELS = ("youtube_in_stream", "youtube_in_feed", "youtube_shorts", "discover", "gmail", "display", "maps")
 #: an audience's segment -> (criterion field, resource-name segment)
-SEGMENTS = {"user_list": ("user_list.user_list", "userLists"),
-            "user_interest": ("user_interest.user_interest_category", "userInterests"),
-            "custom_audience": ("custom_audience.custom_audience", "customAudiences")}
+SEGMENTS = {k: settings.SEGMENTS[k] for k in ("user_list", "user_interest", "custom_audience")}
 
 
 def _count(values: list, what: str, bounds: tuple[int, int], where: str) -> list:

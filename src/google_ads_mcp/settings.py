@@ -20,6 +20,35 @@ MATCH_TYPES = ("EXACT", "PHRASE", "BROAD")
 KEYWORD_CHARS, KEYWORD_WORDS = 80, 10
 NETWORK_CHANNELS = ("OWNED_AND_OPERATED", "SEARCH_PARTNER", "GOOGLE_DISPLAY")
 DEMOGRAPHICS = {"AGE_RANGE": "age_range", "GENDER": "gender", "INCOME_RANGE": "income_range", "PARENTAL_STATUS": "parental_status"}
+#: Each demographic value in words (also the values Google takes).
+DEMOGRAPHIC_WORDS = {
+    "AGE_RANGE_18_24": "Ages 18-24", "AGE_RANGE_25_34": "Ages 25-34", "AGE_RANGE_35_44": "Ages 35-44",
+    "AGE_RANGE_45_54": "Ages 45-54", "AGE_RANGE_55_64": "Ages 55-64", "AGE_RANGE_65_UP": "Ages 65 and over",
+    "AGE_RANGE_UNDETERMINED": "Age unknown", "MALE": "Men", "FEMALE": "Women", "UNDETERMINED": "Unknown",
+    "PARENT": "Parents", "NOT_A_PARENT": "Not parents", "INCOME_RANGE_90_UP": "Household income: top 10%",
+    "INCOME_RANGE_80_90": "Household income: 11-20%", "INCOME_RANGE_70_80": "Household income: 21-30%",
+    "INCOME_RANGE_60_70": "Household income: 31-40%", "INCOME_RANGE_50_60": "Household income: 41-50%",
+    "INCOME_RANGE_0_50": "Household income: lower 50%", "INCOME_RANGE_UNDETERMINED": "Household income unknown",
+}
+#: The values each demographic takes (UNDETERMINED is gender's and parental status's "unknown").
+_DEMOGRAPHIC_VALUES = {
+    "AGE_RANGE": [v for v in DEMOGRAPHIC_WORDS if v.startswith("AGE_RANGE_")],
+    "GENDER": ["MALE", "FEMALE", "UNDETERMINED"],
+    "PARENTAL_STATUS": ["PARENT", "NOT_A_PARENT", "UNDETERMINED"],
+    "INCOME_RANGE": [v for v in DEMOGRAPHIC_WORDS if v.startswith("INCOME_RANGE_")],
+}
+#: An audience answer's segment -> (criterion field, resource-name segment of its id).
+SEGMENTS = {"user_list": ("user_list.user_list", "userLists"),
+            "user_interest": ("user_interest.user_interest_category", "userInterests"),
+            "combined_audience": ("combined_audience.combined_audience", "combinedAudiences"),
+            "custom_audience": ("custom_audience.custom_audience", "customAudiences")}
+#: A placement answer's key -> (criterion field, what it is called).
+PLACEMENTS = {"url": ("placement.url", "website"), "app_id": ("mobile_application.app_id", "app"),
+              "youtube_channel_id": ("youtube_channel.channel_id", "YouTube channel"),
+              "youtube_video_id": ("youtube_video.video_id", "YouTube video")}
+DAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+#: Minutes past the hour an ad schedule takes -> Google's value.
+MINUTES = {0: "ZERO", 15: "FIFTEEN", 30: "THIRTY", 45: "FORTY_FIVE"}
 #: Under this, a Target ROAS is taken for a ratio sent by mistake (4.0 for 400%) and refused (D77); over the maximum,
 #: Google's ratio (1000.0) is exceeded.
 MIN_TARGET_ROAS_PERCENT, MAX_TARGET_ROAS_PERCENT = 10, 100_000
@@ -270,23 +299,69 @@ def language(lang: Any) -> dict[str, Any]:
 
 
 def radius(target: dict[str, Any]) -> dict[str, Any]:
-    fields = {"proximity.radius": float(target["radius"]), "proximity.radius_units": target.get("units", "KILOMETERS")}
-    if "address" in target:
+    try:
+        distance = float(target["radius"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("A radius needs radius: a number of miles or kilometers.") from None
+    units = str(target.get("units") or "KILOMETERS").upper()
+    if distance <= 0 or units not in ("MILES", "KILOMETERS"):
+        raise ValueError("A radius is more than 0, in MILES or KILOMETERS.")
+    fields: dict[str, Any] = {"proximity.radius": distance, "proximity.radius_units": units}
+    if isinstance(target.get("address"), dict) and target["address"]:
         fields.update({f"proximity.address.{k}": v for k, v in target["address"].items()})
-    else:
+    elif target.get("latitude") is not None and target.get("longitude") is not None:
         fields.update({"proximity.geo_point.latitude_in_micro_degrees": round(float(target["latitude"]) * 1e6),
                        "proximity.geo_point.longitude_in_micro_degrees": round(float(target["longitude"]) * 1e6)})
+    else:
+        raise ValueError("A radius needs a place: an address or latitude and longitude.")
     return fields
 
 
-def audience(cid: str, answer: dict[str, Any]) -> dict[str, Any]:
-    if answer.get("user_list"):
-        fields = {"user_list.user_list": f"customers/{cid}/userLists/{answer['user_list']}"}
-    else:
-        fields = {"user_interest.user_interest_category": f"customers/{cid}/userInterests/{answer['user_interest']}"}
+def audience(cid: str, answer: Any, segments: Iterable[str] = ("user_list", "user_interest", "combined_audience")
+             ) -> dict[str, Any]:
+    """One audience segment of ``segments`` ({user_list | user_interest | combined_audience: id}, bid_modifier?)."""
+    segments = tuple(segments)
+    given = [k for k in segments if isinstance(answer, dict) and answer.get(k)]
+    if len(given) != 1:
+        raise ValueError(f"An audience names one segment: {', '.join(segments)} (with its id).")
+    field, segment = SEGMENTS[given[0]]
+    fields: dict[str, Any] = {field: f"customers/{cid}/{segment}/{digits(answer[given[0]], given[0])}"}
     if answer.get("bid_modifier") is not None:
         fields["bid_modifier"] = float(answer["bid_modifier"])
     return fields
+
+
+def audience_label(answer: dict[str, Any]) -> str:
+    """The id of the segment an audience answer names, for a launch line."""
+    return next((str(answer[k]) for k in SEGMENTS if answer.get(k)), "")
+
+
+def life_event(event: Any) -> dict[str, Any]:
+    return {"life_event.life_event_id": int(digits(event, "A life event"))}
+
+
+def topic(topic_id: Any) -> dict[str, Any]:
+    return {"topic.topic_constant": f"topicConstants/{digits(topic_id, 'A topic')}"}
+
+
+def placement(key: str, value: Any) -> dict[str, Any]:
+    """A website, app, YouTube channel or video (``key`` one of ``PLACEMENTS``)."""
+    out = str(value or "").strip()
+    if not out:
+        raise ValueError(f"A placement needs its {key}.")
+    if key == "app_id" and not re.fullmatch(r"[12]-.+", out):
+        raise ValueError("An app id is 1-<App Store id> for iOS or 2-<package name> for Android, e.g. 2-com.example.app.")
+    return {PLACEMENTS[key][0]: out}
+
+
+def content_label(label: Any) -> dict[str, Any]:
+    from google.ads.googleads.v26.enums.types.content_label_type import ContentLabelTypeEnum
+
+    value = str(label or "").upper()
+    allowed = [e.name for e in ContentLabelTypeEnum.ContentLabelType if e.value > 1]
+    if value not in allowed:
+        raise ValueError(f"content_label is one of {', '.join(allowed)}.")
+    return {"content_label.type_": value}
 
 
 def brand_list(cid: str, list_id: Any) -> dict[str, Any]:
@@ -294,19 +369,46 @@ def brand_list(cid: str, list_id: Any) -> dict[str, Any]:
 
 
 def ip_block(ip: Any) -> dict[str, Any]:
-    return {"ip_block.ip_address": str(ip)}
+    out = str(ip or "").strip()
+    if not out:
+        raise ValueError("An IP exclusion needs its IP address, e.g. 203.0.113.7.")
+    return {"ip_block.ip_address": out}
 
 
 def webpage(url: Any) -> dict[str, Any]:
     """A page by its address (``webpage.conditions`` is never read back: write-only)."""
-    return {"webpage.criterion_name": str(url)[:100],
-            "webpage.conditions": [{"operand": "URL", "operator": "CONTAINS", "argument": str(url)}]}
+    out = str(url or "").strip()
+    if not out:
+        raise ValueError("A page needs its URL.")
+    return {"webpage.criterion_name": out[:100],
+            "webpage.conditions": [{"operand": "URL", "operator": "CONTAINS", "argument": out}]}
+
+
+def _minute(value: Any) -> str:
+    if value is None:
+        return "ZERO"
+    if str(value).upper() in MINUTES.values():
+        return str(value).upper()
+    if isinstance(value, int) and not isinstance(value, bool) and value in MINUTES:
+        return MINUTES[value]
+    raise ValueError("An ad schedule's minutes are 0, 15, 30 or 45.")
 
 
 def ad_schedule(slot: dict[str, Any], bid_adjustments: bool = True) -> dict[str, Any]:
-    fields = {"ad_schedule.day_of_week": slot["day"], "ad_schedule.start_hour": int(slot["start_hour"]),
-              "ad_schedule.start_minute": slot.get("start_minute", "ZERO"), "ad_schedule.end_hour": int(slot["end_hour"]),
-              "ad_schedule.end_minute": slot.get("end_minute", "ZERO")}
+    day = str(slot.get("day") or "").upper()
+    if day not in DAYS:
+        raise ValueError("An ad schedule's day is MONDAY to SUNDAY.")
+    try:
+        start, end = int(slot["start_hour"]), int(slot["end_hour"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("An ad schedule needs start_hour and end_hour: whole hours 0-24, e.g. 9 and 17.") from None
+    start_minute, end_minute = _minute(slot.get("start_minute")), _minute(slot.get("end_minute"))
+    order = list(MINUTES.values())
+    if not (0 <= start and end <= 24 and (start, order.index(start_minute)) < (end, order.index(end_minute))
+            and (end < 24 or end_minute == "ZERO")):
+        raise ValueError("start_hour and end_hour must be 0-24 with the end after the start.")
+    fields = {"ad_schedule.day_of_week": day, "ad_schedule.start_hour": start, "ad_schedule.start_minute": start_minute,
+              "ad_schedule.end_hour": end, "ad_schedule.end_minute": end_minute}
     if slot.get("bid_modifier") is not None:
         if not bid_adjustments:
             raise ValueError("This campaign type takes no ad schedule bid adjustments; give the days and hours only.")
@@ -343,11 +445,13 @@ def keyword(kw: dict[str, Any], where: str) -> dict[str, Any]:
 
 
 def demographic(demo: Any, where: str) -> tuple[str, str]:
-    """An excluded demographic's criterion field and value, refused in words when it isn't {type, value}."""
+    """A demographic's criterion field and value, refused in words when it isn't {type, value} with a value Google takes."""
     if not isinstance(demo, dict) or demo.get("type") not in DEMOGRAPHICS or not demo.get("value"):
-        raise ValueError(f"{where}: each demographic to exclude is {{type, value}}, type one of "
-                         f"{', '.join(DEMOGRAPHICS)}.")
-    return f"{DEMOGRAPHICS[demo['type']]}.type_", str(demo["value"])
+        raise ValueError(f"{where}: each demographic to exclude is {{type, value}}, type one of {', '.join(DEMOGRAPHICS)}.")
+    value, allowed = str(demo["value"]).upper(), _DEMOGRAPHIC_VALUES[demo["type"]]
+    if value not in allowed:
+        raise ValueError(f"{where}: {demo['type'].lower().replace('_', ' ')} is one of {', '.join(allowed)}.")
+    return f"{DEMOGRAPHICS[demo['type']]}.type_", value
 
 
 # Assets: the fields of one asset.

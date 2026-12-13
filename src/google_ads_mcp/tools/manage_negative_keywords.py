@@ -9,7 +9,6 @@ skipped. REMOVE refuses anything that is not a negative keyword.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from mcp.types import TextContent, Tool
@@ -28,9 +27,7 @@ LEVELS = {
 }
 LEVELS["ACCOUNT"] = LEVELS["SHARED_SET"]  # the account's negatives are one shared list, attached to the account
 #: Placement item key -> (criterion field, what it is called).
-PLACEMENT_KEYS = {"url": ("placement.url", "website"), "app_id": ("mobile_application.app_id", "app"),
-                  "youtube_channel_id": ("youtube_channel.channel_id", "YouTube channel"),
-                  "youtube_video_id": ("youtube_video.video_id", "YouTube video")}
+PLACEMENT_KEYS = settings.PLACEMENTS
 LIST_CRITERIA = ("KEYWORD", "PLACEMENT", "MOBILE_APPLICATION", "YOUTUBE_CHANNEL", "YOUTUBE_VIDEO")
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
@@ -150,11 +147,9 @@ def _create_placements(client: Any, cid: str, target: str, placements: Any) -> l
         if len(given) != 1:
             raise ValueError("Each placement is exactly one of url, app_id, youtube_channel_id, youtube_video_id.")
         (key, value), = given.items()
-        if key == "app_id" and not re.fullmatch(r"[12]-.+", value):
-            raise ValueError("An app id is 1-<App Store id> for iOS or 2-<package name> for Android, e.g. 2-com.example.app.")
         path, kind = PLACEMENT_KEYS[key]
         changes.append(ItemChange(resource="shared_criterion", key=f"customers/{cid}/sharedCriteria/{target}~-{index + 1}", operation="CREATE",
-                                  fields={"shared_set": parent, path: value}, entity=f"Excluded placement in {now.get('name') or parent}",
+                                  fields={"shared_set": parent, **settings.placement(key, value)}, entity=f"Excluded placement in {now.get('name') or parent}",
                                   name=f"{kind} {value}", labels={path: kind}))
     return changes
 
