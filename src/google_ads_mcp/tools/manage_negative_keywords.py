@@ -1,4 +1,5 @@
-"""Tool: manage_negative_keywords — negative keywords at campaign, ad group or shared-list level.
+"""Tool: manage_negative_keywords — negative keywords at campaign, ad group, shared-list or account level, and the
+placements of a placement exclusion list.
 
 Inputs copied from Google's own Ads MCP server (googleads/google-ads-mcp PR #153, ``manage_negative_keywords``) so
 moving to it later is a rename. The preview warns, as Google's does, about a one-word broad negative, names the active
@@ -8,10 +9,12 @@ skipped. REMOVE refuses anything that is not a negative keyword.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from .. import settings
 from . import _area, _engine
 from ._engine import ItemChange
 
@@ -23,6 +26,12 @@ LEVELS = {
     "AD_GROUP": ("ad_group_criterion", "ad_group", "adGroupCriteria", "adGroups"),
     "SHARED_SET": ("shared_criterion", "shared_set", "sharedCriteria", "sharedSets"),
 }
+LEVELS["ACCOUNT"] = LEVELS["SHARED_SET"]  # the account's negatives are one shared list, attached to the account
+#: Placement item key -> (criterion field, what it is called).
+PLACEMENT_KEYS = {"url": ("placement.url", "website"), "app_id": ("mobile_application.app_id", "app"),
+                  "youtube_channel_id": ("youtube_channel.channel_id", "YouTube channel"),
+                  "youtube_video_id": ("youtube_video.video_id", "YouTube video")}
+LIST_CRITERIA = ("KEYWORD", "PLACEMENT", "MOBILE_APPLICATION", "YOUTUBE_CHANNEL", "YOUTUBE_VIDEO")
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
 CHANGES: dict[str, frozenset[str]] = {}  # adds and removes negatives
@@ -30,8 +39,11 @@ CHANGES: dict[str, frozenset[str]] = {}  # adds and removes negatives
 TOOL = Tool(
     name="manage_negative_keywords",
     description=(
-        "Add (CREATE) or remove (REMOVE) negative keywords at level CAMPAIGN, AD_GROUP or SHARED_SET. CREATE: target_id "
-        "(the campaign, ad group or shared list) and keywords [{text, match_type EXACT/PHRASE/BROAD}] (up to 5,000); "
+        "Add (CREATE) or remove (REMOVE) negative keywords at level CAMPAIGN, AD_GROUP, SHARED_SET or ACCOUNT (the account's "
+        "own negative list, no target_id; it must exist and be attached, see manage_shared_negative_lists). CREATE: "
+        "target_id (the campaign, ad group or shared list) and keywords [{text, match_type EXACT/PHRASE/BROAD}] (up to "
+        "5,000). A placement exclusion list (SHARED_SET) takes placements [{url | app_id (1-<App Store id> or "
+        "2-<Android package>) | youtube_channel_id | youtube_video_id}] instead of keywords; "
         "already-present negatives are skipped. REMOVE: target_id + criterion_ids, or criterion_resource_names; refuses "
         "positive keywords. The preview warns on one-word broad negatives, names active keywords a negative would "
         "block, and names the campaigns a shared list reaches." + _area.PREVIEW_NOTE
@@ -49,6 +61,10 @@ TOOL = Tool(
                     "properties": {"text": {"type": "string"}, "match_type": {"type": "string", "enum": list(MATCH_TYPES)}},
                     "required": ["text", "match_type"],
                 },
+            },
+            "placements": {
+                "type": "array",
+                "items": {"type": "object", "properties": {k: {"type": "string"} for k in PLACEMENT_KEYS}},
             },
             "criterion_ids": {"type": "array", "items": {"type": "string"}},
             "criterion_resource_names": {"type": "array", "items": {"type": "string"}},
@@ -106,11 +122,50 @@ def _positives(client: Any, cid: str, scope: str) -> list[tuple[str, str]]:
     return [(str(r.ad_group_criterion.keyword.text), f"{r.campaign.name} / {r.ad_group.name}") for r in _search(client, cid, query)]
 
 
-def _create(client: Any, cid: str, level: str, target: str, keywords: Any) -> tuple[list[ItemChange], list[dict]]:
+def _list_type(client: Any, cid: str, shared_set: str) -> str:
+    return str(_area.current(client, cid, "shared_set", shared_set, ["type"]).get("type") or "")
+
+
+def _account_list(client: Any, cid: str) -> str:
+    """The id of the account's own negative keyword list."""
+    rows = _search(client, cid, "SELECT shared_set.resource_name FROM shared_set WHERE shared_set.type = "
+                   "'ACCOUNT_LEVEL_NEGATIVE_KEYWORDS' AND shared_set.status = 'ENABLED'")
+    if not rows:
+        raise ValueError("This account has no account-level negative list yet. Create one with manage_shared_negative_lists "
+                         "(CREATE, type ACCOUNT_KEYWORD), attach it to the account (ATTACH with no campaign_id), then add keywords.")
+    return str(rows[0].shared_set.resource_name).rsplit("/", 1)[-1]
+
+
+def _create_placements(client: Any, cid: str, target: str, placements: Any) -> list[ItemChange]:
+    if not isinstance(placements, list) or not 1 <= len(placements) <= MAX_KEYWORDS:
+        raise ValueError(f"Give 1 to {MAX_KEYWORDS:,} placements.")
+    parent = f"customers/{cid}/sharedSets/{target}"
+    now = _area.current(client, cid, "shared_set", parent, ["name", "type"])
+    if str(now.get("type") or "") != "NEGATIVE_PLACEMENTS":
+        raise ValueError("Placements go in a placement exclusion list; this list holds keywords. Make one with "
+                         "manage_shared_negative_lists (CREATE, type PLACEMENT).")
+    changes = []
+    for index, placement in enumerate(placements):
+        given = {k: str(v).strip() for k, v in (placement or {}).items() if k in PLACEMENT_KEYS and str(v or "").strip()}
+        if len(given) != 1:
+            raise ValueError("Each placement is exactly one of url, app_id, youtube_channel_id, youtube_video_id.")
+        (key, value), = given.items()
+        if key == "app_id" and not re.fullmatch(r"[12]-.+", value):
+            raise ValueError("An app id is 1-<App Store id> for iOS or 2-<package name> for Android, e.g. 2-com.example.app.")
+        path, kind = PLACEMENT_KEYS[key]
+        changes.append(ItemChange(resource="shared_criterion", key=f"customers/{cid}/sharedCriteria/{target}~-{index + 1}", operation="CREATE",
+                                  fields={"shared_set": parent, path: value}, entity=f"Excluded placement in {now.get('name') or parent}",
+                                  name=f"{kind} {value}", labels={path: kind}))
+    return changes
+
+
+def _create(client: Any, cid: str, level: str, target: str, keywords: Any, account: bool = False) -> tuple[list[ItemChange], list[dict]]:
     resource, parent_field, criteria, parents = LEVELS[level]
     if not isinstance(keywords, list) or not 1 <= len(keywords) <= MAX_KEYWORDS:
         raise ValueError(f"Give 1 to {MAX_KEYWORDS:,} keywords.")
     parent = f"customers/{cid}/{parents}/{target}"
+    if level == "SHARED_SET" and _list_type(client, cid, parent) == "NEGATIVE_PLACEMENTS":
+        raise ValueError("This is a placement list: give placements [{url | app_id | youtube_channel_id | youtube_video_id}], not keywords.")
     parent_name = str(_area.current(client, cid, parent_field, parent, ["name"]).get("name") or parent)
     existing = _existing(client, cid, level, parent)
     reach: list[str] = []
@@ -118,6 +173,8 @@ def _create(client: Any, cid: str, level: str, target: str, keywords: Any) -> tu
         attached = _attached(client, cid, parent)
         reach = [name for _, name in attached]
         scope = "campaign.resource_name IN (" + ", ".join(f"'{rn}'" for rn, _ in attached) + ")" if attached else ""
+        if account:
+            scope = "campaign.status = 'ENABLED'"
     elif level == "CAMPAIGN":
         scope = f"campaign.resource_name = '{parent}'"
     else:
@@ -125,10 +182,8 @@ def _create(client: Any, cid: str, level: str, target: str, keywords: Any) -> tu
     positives = _positives(client, cid, scope) if scope else []
     changes, skipped = [], []
     for index, keyword in enumerate(keywords):
-        text = str((keyword or {}).get("text") or "").strip()
-        match = str((keyword or {}).get("match_type") or "").upper()
-        if not text or match not in MATCH_TYPES:
-            raise ValueError("Each keyword needs text and match_type (EXACT, PHRASE or BROAD).")
+        kw = settings.keyword(keyword if isinstance(keyword, dict) else {}, "Negative keyword")  # 80 characters, 10 words
+        text, match = kw["keyword.text"], kw["keyword.match_type"]
         there = existing.get((text.lower(), match))
         if there is not None:
             skipped.append({"text": text, "match_type": match, "reason": "already a negative here",
@@ -142,12 +197,14 @@ def _create(client: Any, cid: str, level: str, target: str, keywords: Any) -> tu
         if hit:
             more = f" and {len(hit) - 5} more" if len(hit) > 5 else ""
             warnings.append(f"Blocks active keywords: {', '.join(hit[:5])}{more}.")
-        if reach:
+        if account:
+            warnings.append("The account's negative list applies to every campaign in the account.")
+        elif reach:
             warnings.append(f"The shared list applies to {len(reach)} campaigns: {', '.join(reach)}.")
         fields: dict[str, Any] = {parent_field: parent}
         if level != "SHARED_SET":
             fields["negative"] = True
-        fields.update({"keyword.text": text, "keyword.match_type": match})
+        fields.update(kw)
         changes.append(
             ItemChange(resource=resource, key=f"customers/{cid}/{criteria}/{target}~-{index + 1}", operation="CREATE",
                        fields=fields, entity=f"Negative keyword on {parent_name}", name=f"{text} ({match.lower()})",
@@ -175,7 +232,8 @@ def _remove(client: Any, cid: str, level: str, arguments: dict[str, Any]) -> lis
         found = now.get(key)
         if found is None:
             raise ValueError(f"{key} was not found in this account.")
-        if found.get("type") != "KEYWORD" or (level != "SHARED_SET" and found.get("negative") is not True):
+        allowed = LIST_CRITERIA if level == "SHARED_SET" else ("KEYWORD",)
+        if found.get("type") not in allowed or (level != "SHARED_SET" and found.get("negative") is not True):
             raise ValueError(f"{key} is not a negative keyword; positive keywords are removed with manage_keywords.")
     reads = [] if level == "SHARED_SET" else ["status"]
     return [ItemChange(resource=resource, key=key, operation="REMOVE", entity="Negative keyword", name_field="keyword.text", reads=reads)
@@ -187,10 +245,16 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     operation = str(arguments.get("operation") or "").upper()
     level = str(arguments.get("level") or "").upper()
     if level not in LEVELS:
-        raise ValueError("level must be CAMPAIGN, AD_GROUP or SHARED_SET.")
+        raise ValueError("level must be CAMPAIGN, AD_GROUP, SHARED_SET or ACCOUNT.")
+    account = level == "ACCOUNT"
+    if account:  # the account's negatives are the items of its one list
+        level = "SHARED_SET"
+        arguments = {**arguments, "target_id": _account_list(client, cid)}
     if operation == "CREATE":
         target = _area.digits(arguments.get("target_id"), "target_id")
-        changes, skipped = _create(client, cid, level, target, arguments.get("keywords"))
+        if level == "SHARED_SET" and arguments.get("placements") is not None:
+            return _area.respond(client, arguments, cid, _create_placements(client, cid, target, arguments["placements"]))
+        changes, skipped = _create(client, cid, level, target, arguments.get("keywords"), account)
         return _area.respond(client, arguments, cid, changes, {"skipped": skipped} if skipped else None)
     if operation == "REMOVE":
         return _area.respond(client, arguments, cid, _remove(client, cid, level, arguments))

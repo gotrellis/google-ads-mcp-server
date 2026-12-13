@@ -159,7 +159,8 @@ EXEMPTIBLE = {"ad_group_ad": "policy_validation_parameter", "ad": "policy_valida
 
 def _extra(item: ItemChange, exemptions: list[dict[str, str]]) -> dict[str, Any]:
     """The operation's own fields beside the resource: the item's, and the call's policy exemptions where they go."""
-    if not exemptions or item.resource not in EXEMPTIBLE:
+    # Google honours an exemption on a keyword create, not on a keyword update (a bid or status change has no policy check).
+    if not exemptions or item.resource not in EXEMPTIBLE or (item.resource == "ad_group_criterion" and item.operation != "CREATE"):
         return item.operation_extra
     keys = {"exempt_policy_violation_keys": list(exemptions)}
     wrapper = EXEMPTIBLE[item.resource]

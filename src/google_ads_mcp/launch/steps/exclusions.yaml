@@ -432,7 +432,6 @@ shopping:
     CampaignCriterion:
       resource_name: "set by Qore"
       status: "set by Qore"
-      keyword: "campaign negative keywords for Shopping: a later step"
       listing_scope: "the inventory filter is a campaign setting after creation in Google's flow (§2 step 8): later"
       brand_list: "brand exclusions go with AI Max for Shopping (beta): later"
       user_list: "audiences are not part of the Shopping launch flow (§2 step 8)"

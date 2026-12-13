@@ -208,6 +208,12 @@ shopping_campaign:
   - step: More settings
     more_settings: true
     questions:
+      - key: negative_keywords
+        path: campaign_criterion.keyword
+        covers: [campaign_criterion.keyword.text, campaign_criterion.keyword.match_type]
+        text: Negative keywords for the whole campaign (text and match type)
+        kind: list
+        limits: {max_items: 10000, max_chars: 80, max_words: 10}
       - key: start_date
         path: campaign.start_date_time
         text: Start date

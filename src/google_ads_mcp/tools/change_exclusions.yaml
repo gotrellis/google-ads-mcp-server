@@ -79,12 +79,7 @@ AdGroup:
 AdGroupCriterion:
   cpm_bid_micros: "pending: F8"
   cpv_bid_micros: "pending: F8"
-  final_mobile_urls: "pending: F7"
-  final_url_suffix: "pending: F7"
   percent_cpc_bid_micros: "out of scope: travel campaigns (D61); percent CPC bidding is for hotel campaigns"
-  tracking_url_template: "pending: F7"
-  url_custom_parameters.key: "pending: F7"
-  url_custom_parameters.value: "pending: F7"
 
 Ad:
   app_ad: "out of scope: App campaigns (D61)"
@@ -381,9 +376,6 @@ AssetGroupListingGroupFilter:
 CustomerAsset:
   status: "pending: F9"
 
-SharedSet:
-  name: "pending: F7"
-
 UserList:
   account_user_list_status: "pending: F11"
   basic_user_list.actions: "pending: F11"
@@ -527,3 +519,7 @@ Customer:
   tracking_url_template: "pending: F15"
   video_brand_safety_suitability: "pending: F15"
   video_customer.third_party_integration_partners: "pending: F15"
+
+# Brand lists (shared set type BRANDS): not created by manage_shared_negative_lists. A list's members are brands from Google's
+# BrandSuggestionService, which no tool here calls; an existing list attaches with manage_targeting BRAND_LIST. Whether Google
+# lets an API create one is unproven live (Part L).
