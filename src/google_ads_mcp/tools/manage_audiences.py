@@ -64,8 +64,8 @@ TOOL = Tool(
         "hashed by Qore (SHA-256, 64 lowercase hex; never pass raw emails, phones or names: ask for the file in chat); "
         "an address takes both names, country_code and postal_code. consent_given true only when the person confirms "
         "their customers agreed to receive marketing (without it Google uses only customers outside Europe). Members go "
-        "in a call of their own; the preview shows counts only. unknown \"still matching\" means Google took them: don't "
-        "send them again. "
+        "in a call of their own; the preview shows counts only. applied with \"still matching\" means Google took them: "
+        "don't send them again. "
         "Every list kind's UPDATE also takes name, description, membership_status OPEN | CLOSED (closed adds no one "
         "new) and eligible_for_search. YouTube viewer lists and Google's own combined segments are made in Google Ads "
         "only: Google's API can't create them."
@@ -398,9 +398,10 @@ def _member_plan(client: Any, cid: str, item: dict[str, Any], where: str) -> dic
 def _member_lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
     batches = -(-len(plan["built"]) // datamanager.MAX_MEMBERS)
     line = {"operation": "UPDATE", "entity_readable": "Customer list", "primary_key_readable": plan["name"],
-            "original_value_readable": "", "item_key": plan["key"], "batches": batches, "warnings": [
-                f"Sent in {batches} batches: Google takes at most {datamanager.MAX_MEMBERS:,} customers a request."
-            ] if batches > 1 else []}
+            "original_value_readable": "", "item_key": plan["key"], "batches": batches, "warnings": (
+                [datamanager.TERMS] if plan["add"] else []) + ([
+                    f"Sent in {batches} batches: Google takes at most {datamanager.MAX_MEMBERS:,} customers a request."
+                ] if batches > 1 else [])}
     lines = [{**line, "field_readable": "customers added" if plan["add"] else "customers removed",
               "value_readable": _counts(plan["built"])}]
     if plan["add"]:
@@ -410,7 +411,8 @@ def _member_lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _member_send(client: Any, cid: str, plan: dict[str, Any]) -> dict[str, Any]:
-    """Send one item's members, read the status of every batch, and settle it applied, not_applied or unknown."""
+    """Send one item's members, read the status of every batch, and settle it: applied once Google accepted it (still
+    matching included), not_applied when Google refused it, unknown only when the send itself lost its answer."""
     creds, login = client.credentials, getattr(client, "login_customer_id", None)
     base = {"item_key": plan["key"], "name": plan["name"], "operation": "UPDATE", "customers": len(plan["built"])}
     try:
@@ -427,7 +429,7 @@ def _member_send(client: Any, cid: str, plan: dict[str, Any]) -> dict[str, Any]:
     try:
         answers = [datamanager.status(creds, request_id) for request_id in sent["request_ids"]]
     except Exception:
-        return {**base, "outcome": "unknown", "reason": "Google took the customers; their status could not be read yet."}
+        return {**base, "outcome": "applied", "reason": datamanager.MATCHING}  # accepted; its status isn't readable yet
     outcome, reason = datamanager.outcome(answers)
     return {**base, "outcome": outcome, **({"reason": reason} if reason else {})}
 

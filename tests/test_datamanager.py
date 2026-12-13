@@ -23,6 +23,8 @@ from tests.test_engine import CID
 LIST = f"customers/{CID}/userLists/77"
 NO_SCOPE = "This connection can't send customer lists yet. Reconnect Google Ads and allow customer lists."
 UNHASHED = "Customer details must arrive hashed; attach the file in chat so Qore hashes it."
+TERMS = "Sending this list accepts Google's Customer Match terms."
+MATCHING = "Google is still matching these customers; the list's size updates within 24 hours."
 
 
 def _h(text: str) -> str:
@@ -43,9 +45,10 @@ class _Response:
 class FakeHttp:
     """Stands in for AuthorizedSession: ingest/remove answer a request id (or ``refuse``), status answers ``states``."""
 
-    def __init__(self, states=("SUCCESS",), refuse: int | None = None, errors=()):
+    def __init__(self, states=("SUCCESS",), refuse: int | None = None, errors=(), lose=False, status_down=False):
         self.calls: list[tuple[str, str, dict]] = []
         self.states, self.refuse, self.errors = list(states), refuse, list(errors)
+        self.lose, self.status_down = lose, status_down
 
     def __call__(self, credentials):  # AuthorizedSession(credentials)
         self.credentials = credentials
@@ -53,12 +56,16 @@ class FakeHttp:
 
     def post(self, url, json=None, timeout=None):
         self.calls.append(("POST", url, json))
+        if self.lose:  # the connection drops mid-send: Google may or may not have the batch
+            raise ConnectionError("connection reset")
         if self.refuse:
             return _Response(self.refuse, {"error": {"code": self.refuse, "message": "The caller does not have permission"}})
         return _Response(200, {"requestId": f"req-{len(self.calls)}"})
 
     def get(self, url, params=None, timeout=None):
         self.calls.append(("GET", url, params))
+        if self.status_down:
+            return _Response(503, {"error": {"message": "unavailable"}})
         state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
         return _Response(200, {"requestStatusPerDestination": [
             {"requestStatus": state, **({"errorInfo": {"errorCounts": self.errors}} if self.errors else {})}]})
@@ -155,6 +162,7 @@ class DataManagerTests(unittest.TestCase):
         self.assertEqual(http.calls, [])  # Google has no dry run: nothing is sent
         lines = [(line["entity_readable"], line["primary_key_readable"], line["field_readable"], line["value_readable"])
                  for line in out["change_items"]]
+        self.assertEqual(out["change_items"][0]["warnings"], [TERMS])
         self.assertEqual(lines, [
             ("Customer list", "Past buyers", "customers added", "1,240 customers: 1,180 emails, 610 phones."),
             ("Customer list", "Past buyers", "Your customers agreed to receive marketing from you", "Yes")])
@@ -165,11 +173,13 @@ class DataManagerTests(unittest.TestCase):
         out = _members_call(_client(), FakeHttp(), item={"members": members * 9, "consent_given": False})
         self.assertEqual(out["change_items"][1]["value_readable"], "No: Google uses only the customers outside Europe")
         self.assertEqual(out["change_items"][0]["batches"], 2)
-        self.assertIn("2 batches", out["change_items"][0]["warnings"][0])
+        self.assertEqual(out["change_items"][0]["warnings"][0], TERMS)  # every add accepts Google's terms
+        self.assertIn("2 batches", out["change_items"][0]["warnings"][1])
 
         out = _members_call(_client(), FakeHttp(), item={"action": "REMOVE_MEMBERS", "user_list_id": None, "list_id": "77", "members": [{"email_sha256": EMAIL}]})
         self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]],
                          [("customers removed", "1 customer: 1 email.")])
+        self.assertEqual(out["change_items"][0]["warnings"], [])  # removing accepts no terms
 
     def test_status_read_settles_item(self):
         client = _client()
@@ -178,7 +188,7 @@ class DataManagerTests(unittest.TestCase):
             (("SUCCESS",), (), "applied"),
             (("PARTIAL_SUCCESS",), ({"recordCount": "3", "reason": "INVALID_PHONE_NUMBER"},), "applied"),
             (("FAILED",), ({"recordCount": "1", "reason": "INVALID_EMAIL_ADDRESS"},), "not_applied"),
-            (("PROCESSING",), (), "unknown"),
+            (("PROCESSING",), (), "applied"),  # accepted, no errors, still matching: never unknown
         ):
             http = FakeHttp(states, errors=errors)
             with self.subTest(states=states):
@@ -193,6 +203,15 @@ class DataManagerTests(unittest.TestCase):
                                                     {"requestId": "req-1"}))
                 if errors:
                     self.assertIn("invalid", result["reason"])
+                    self.assertNotIn(EMAIL, json.dumps(out))  # counts and reasons only
+                if states == ("PROCESSING",):
+                    self.assertEqual((out["status"], result["reason"]), ("APPLIED", MATCHING))
+        # Accepted, but its status can't be read yet: still applied, still matching.
+        out = _members_call(client, FakeHttp(status_down=True), validate_only=False, checksum=preview["checksum"])
+        self.assertEqual((out["results"][0]["outcome"], out["results"][0]["reason"]), ("applied", MATCHING))
+        # Only a send that lost its connection is unknown.
+        out = _members_call(client, FakeHttp(lose=True), validate_only=False, checksum=preview["checksum"])
+        self.assertEqual((out["status"], out["results"][0]["outcome"]), ("UNKNOWN", "unknown"))
         stale = _members_call(client, FakeHttp(), validate_only=False, checksum=preview["checksum"],
                               item={"consent_given": False})
         self.assertEqual(stale["status"], "STALE")

@@ -28,6 +28,11 @@ TIMEOUT = 120
 
 NO_SCOPE = "This connection can't send customer lists yet. Reconnect Google Ads and allow customer lists."
 UNHASHED = "Customer details must arrive hashed; attach the file in chat so Qore hashes it."
+#: Every ingest sends termsOfService ACCEPTED (Google requires it), so every add's card says so.
+TERMS = "Sending this list accepts Google's Customer Match terms."
+#: An upload Google accepted that it hasn't finished (or whose status can't be read yet): applied, never unknown, so
+#: nobody previews and uploads it again.
+MATCHING = "Google is still matching these customers; the list's size updates within 24 hours."
 
 #: Member key -> Google's identifier (address parts go in one ``address``). Country and postal code are sent as they
 #: are: Google takes them unhashed.
@@ -148,8 +153,9 @@ def _words(reason: str) -> str:
 
 
 def outcome(answers: list[dict[str, Any]]) -> tuple[str, str]:
-    """(applied | not_applied | unknown, reason) from each batch's status: every batch done is applied (with what
-    Google refused, if any); every batch failed is not applied; one still processing is unknown."""
+    """(applied | not_applied, reason) from each batch's status: every batch failed is not applied, with Google's
+    reasons (counts only); otherwise applied, with what Google refused, if any, and the matching note while a batch is
+    still processing."""
     states, refused = [], {}
     for answer in answers:
         for destination in answer.get("requestStatusPerDestination") or [{}]:
@@ -158,9 +164,9 @@ def outcome(answers: list[dict[str, Any]]) -> tuple[str, str]:
                 reason = _words(str(count.get("reason") or "unknown"))
                 refused[reason] = refused.get(reason, 0) + int(count.get("recordCount") or 0)
     shown = "; ".join(f"{n:,} refused: {reason}" for reason, n in refused.items())
-    if any(s not in ("SUCCESS", "PARTIAL_SUCCESS", "FAILED") for s in states):
-        return "unknown", ("Google took the customers and is still matching them; the list's size changes when it is "
-                           "done. No need to send them again.")
     if all(s == "FAILED" for s in states):
         return "not_applied", f"Google refused them ({shown or 'no reason given'})."
-    return "applied", f"Google took the rest; {shown}." if shown else ""
+    notes = [f"Google took the rest; {shown}."] if shown else []
+    if any(s not in ("SUCCESS", "PARTIAL_SUCCESS", "FAILED") for s in states):
+        notes.append(MATCHING)
+    return "applied", " ".join(notes)
