@@ -6,6 +6,7 @@ Read-only. The answer is what Qore draws as tiles, so it carries each image's li
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import Any
 
@@ -16,6 +17,7 @@ from ._media import SHAPE_WORDS, shape_name
 
 MAX_LIMIT = 50
 DEFAULT_LIMIT = 24
+COUNT_CAP = 10000  # most assets counted per read; past it the answer says "at least"
 TYPES = {"IMAGE": ("IMAGE",), "VIDEO": ("YOUTUBE_VIDEO",), "": ("IMAGE", "YOUTUBE_VIDEO")}
 _FIELDS = ("asset.id, asset.name, asset.type, asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, "
            "asset.image_asset.full_size.height_pixels, asset.youtube_video_asset.youtube_video_id, "
@@ -29,7 +31,7 @@ TOOL = Tool(
         "pending (asset under review), not eligible (asset disapproved)... Google reviews an asset after it is linked, so "
         "check status before saying it is live). Each image says its shape (square 1:1, landscape "
         "1.91:1, portrait 4:5, wide logo 4:1, or other: Google takes no ad image of that shape, so never pick one). counts "
-        "totals every image by shape and every video, so one call answers \"what do we have\". kind IMAGE or VIDEO "
+        "totals every image by shape and every video, so one call answers \"what do we have\" (counts.at_least true means the library passes 10,000 and the totals are a floor: say \"at least\"). kind IMAGE or VIDEO "
         "narrows it. Up to 50 per call (limit, default 24); has_more says there are more: narrow by kind or place. "
         "Read-only. Use an asset_id from here to place an existing image or video with manage_assets."
     ),
@@ -105,6 +107,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     service = client.get_service("GoogleAdsService")
     rows: list[tuple[Any, str | None]] = []
     counted: list[Any] = []
+    at_least = False
     for source, place in sources:
         placed = None if source == "asset" else source
         where = " AND ".join([types, *([place, f"{source}.status != 'REMOVED'"] if placed else [])])
@@ -113,10 +116,13 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         query = f"SELECT {select} FROM {source} WHERE {where} ORDER BY asset.id DESC LIMIT {limit + 1}"
         rows += [(row, placed) for row in _planning.with_retry(lambda q=query: service.search(customer_id=cid, query=q))]
         # Every match, a few small fields each, so the answer can count what the page does not show.
-        # ponytail: one unpaged read; cap it if an account ever holds tens of thousands of images
+        # The search pager walks every page; islice stops it at the cap (one extra row tells us the cap was hit).
         count_query = (f"SELECT asset.type, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels "
                        f"FROM {source} WHERE {where}")
-        counted += list(_planning.with_retry(lambda q=count_query: service.search(customer_id=cid, query=q)))
+        found = list(itertools.islice(
+            _planning.with_retry(lambda q=count_query: service.search(customer_id=cid, query=q)), COUNT_CAP + 1))
+        at_least = at_least or len(found) > COUNT_CAP
+        counted += found[:COUNT_CAP]
     if len(sources) > 1:  # each read is newest first already; merged, they are again
         rows.sort(key=lambda pair: int(pair[0].asset.id), reverse=True)
     tiles = [_tile(row, placed) for row, placed in rows[:limit]]
@@ -131,4 +137,6 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         images[shape] = images.get(shape, 0) + 1
     answer = {"customer_id": cid, "assets": tiles, "has_more": len(rows) > limit,
               "counts": {"images": images, "videos": videos}}
+    if at_least:
+        answer["counts"]["at_least"] = True  # the library is larger than the cap: these totals are a floor
     return [TextContent(type="text", text=json.dumps(answer))]

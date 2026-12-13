@@ -194,6 +194,25 @@ class ListMediaTests(unittest.TestCase):
         self.assertEqual([(a["asset_id"], a["placed_as"]) for a in out["assets"]], [("71", "landscape image"), ("70", "logo")])
         self.assertEqual(out["counts"]["images"], {"square 1:1": 1, "landscape 1.91:1": 1})
 
+    def test_media_count_paged(self):
+        import itertools
+
+        pages = [[_asset_row(i, "IMAGE", width=1200, height=1200) for i in range(n, n + 3)] for n in (1, 4, 7)]
+        out, _ = self._call(list(itertools.chain(*pages)), limit=2)  # a pager yields row after row across pages
+        self.assertEqual(out["counts"]["images"], {"square 1:1": 9})
+        self.assertNotIn("at_least", out["counts"])
+
+    def test_media_count_cap_says_at_least(self):
+        from unittest import mock
+
+        from google_ads_mcp.tools import list_media
+
+        rows = [_asset_row(i, "IMAGE", width=1200, height=1200) for i in range(1, 8)]
+        with mock.patch.object(list_media, "COUNT_CAP", 5):
+            out, _ = self._call(rows, limit=2)
+        self.assertEqual(out["counts"]["images"], {"square 1:1": 5})
+        self.assertIs(out["counts"]["at_least"], True)
+
     def test_filtered_by_ad_group(self):
         out, queries = self._call({"ad_group_asset": [_asset_row(71, "IMAGE", width=1200, height=1200, field_type="AD_IMAGE")]},
                                   ad_group_id="7")
