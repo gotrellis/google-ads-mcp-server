@@ -45,7 +45,8 @@ STATE = ["status", "primary_status", "primary_status_reasons"]
 #: Resources Google does not take in GoogleAdsService.mutate: resource -> (service, method). Their request carries
 #: ``operations`` (each the body of the ``<resource>_operation``) and has no partial_failure or response_content_type.
 OWN_SERVICE = {"custom_audience": ("CustomAudienceService", "mutate_custom_audiences"),
-               "campaign_goal_config": ("CampaignGoalConfigService", "mutate_campaign_goal_configs")}
+               "campaign_goal_config": ("CampaignGoalConfigService", "mutate_campaign_goal_configs"),
+               "goal": ("GoalService", "mutate_goals")}
 NOT_RUNNING = {"PAUSED", "REMOVED", "ENDED", "PENDING", "NOT_ELIGIBLE", "MISCONFIGURED"}
 
 
@@ -188,7 +189,7 @@ def money(micros: Any, currency: str) -> str:
 #: Fields whose values are Google's enums: shown as words ("Target CPA", "Exact"), never a person's own text.
 ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type", "positive_geo_target_type",
                "negative_geo_target_type", "location", "contains_eu_political_advertising", "time_unit", "expansion_level",
-               "upload_key_type")
+               "upload_key_type", "category", "counting_type", "attribution_model", "operation", "origin")
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
 
 
@@ -309,7 +310,8 @@ WORDS: dict[str, Callable[[Any], str]] = {
 #: What a cleared field (sent empty, read back empty) means.
 CLEARED = {"end_date_time": "no end date"}
 #: Fields where 0 is Google's "not set" (a proto read returns 0, never None, for one not set); a priority of 0 is Low.
-ZERO_UNSET = ("target_roas", "location_fraction_micros", "target_roas_tolerance_percent_millis", "target_count")
+ZERO_UNSET = ("target_roas", "location_fraction_micros", "target_roas_tolerance_percent_millis", "target_count",
+              "value_multiplier", "additional_value", "high_lifetime_value_multiplier", "additional_high_lifetime_value")
 #: Google's enum values that mean nothing is set.
 UNSET_ENUMS = ("UNSPECIFIED", "UNKNOWN")
 
@@ -576,7 +578,7 @@ def _failed_indexes(response: Any) -> dict[int, str]:
         failure = failure_type.deserialize(detail.value)
         for error in failure.errors:
             elements = list(error.location.field_path_elements)
-            index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations")), None)
+            index = next((e.index for e in elements if e.field_name in ("mutate_operations", "operations", "conversion_adjustments")), None)
             if index is not None:
                 out.setdefault(int(index), explain(error))
     return out

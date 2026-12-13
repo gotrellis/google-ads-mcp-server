@@ -44,8 +44,8 @@ TOOL = Tool(
         "customer_acquisition TARGET_ALL: reach new and existing customers, bidding higher for new ones; TARGET_SPECIFIC: "
         "bid for new customers only. retention TARGET_ALL: link the campaign to the customer retention goal, still "
         "reaching everyone (nothing more to set); TARGET_SPECIFIC: returning customers only, which Google allows only for "
-        "allowlisted accounts. The account needs its new customer acquisition (or customer retention) goal, set up once "
-        "in Google Ads; without it the change is refused. A campaign already linked that way is listed in unchanged. A "
+        "allowlisted accounts. The account needs its new customer acquisition (or customer retention) goal, made once "
+        "with manage_conversions (CUSTOMER_GOAL); without it the change is refused. A campaign already linked that way is listed in unchanged. A "
         "new campaign is launched without these, then changed here." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -101,8 +101,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             goal_type, setting, title, words = GOALS[answer]
             goals = _account_goals(client, cid) if goals is None else goals
             if goal_type not in goals:
-                raise ValueError(f"This account has no {words} goal, so a campaign can't be pointed at it. Create the "
-                                 f"{words} goal in Google Ads first, then try again.")
+                raise ValueError(f"This account has no {words} goal, so a campaign can't be pointed at it. Make the "
+                                 f"{words} goal first (manage_conversions, kind CUSTOMER_GOAL), then try again.")
             goal = goals[goal_type]
             key = f"customers/{cid}/campaignGoalConfigs/{campaign_id}~{goal.rsplit('/', 1)[-1]}"
             path = f"{setting}.target_option"

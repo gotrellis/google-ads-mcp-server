@@ -136,7 +136,7 @@ class CustomerGoalTests(unittest.TestCase):
             _call(fake, items=[{"campaign_id": "11", "customer_acquisition": "TARGET_SPECIFIC"}])
 
     def test_without_the_accounts_goal_it_is_refused_in_words(self):
-        with self.assertRaisesRegex(ValueError, "new customer acquisition goal in Google Ads first"):
+        with self.assertRaisesRegex(ValueError, "new customer acquisition goal first"):
             _call(FakeServices(goals=()), items=[{"campaign_id": "11", "customer_acquisition": "TARGET_SPECIFIC"}])
 
     def test_bad_answers_refused(self):

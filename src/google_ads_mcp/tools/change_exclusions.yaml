@@ -172,42 +172,15 @@ UserList:
 
 ConversionAction:
   app_id: "out of scope: App campaigns (D61)"
-  attribution_model_settings.attribution_model: "pending: F13"
-  category: "pending: F13"
-  click_through_lookback_window_days: "pending: F13"
-  counting_type: "pending: F13"
-  include_in_conversions_metric: "pending: F13"
-  name: "pending: F13"
-  phone_call_duration_seconds: "pending: F13"
-  primary_for_goal: "pending: F13"
-  status: "pending: F13"
-  value_settings.always_use_default_value: "pending: F13"
-  value_settings.default_currency_code: "pending: F13"
-  value_settings.default_value: "pending: F13"
-  view_through_lookback_window_days: "pending: F13"
+  include_in_conversions_metric: "Google's older switch for what primary_for_goal now decides (Primary or Secondary in Google Ads); Qore sets primary_for_goal (manage_conversions `primary`)"
+  phone_call_duration_seconds: "only for call conversions, which come from call tracking and offline call uploads: Offline sales uploads are out: ecommerce sales reach Google through the website tag (D75)"
 
 ConversionValueRule:
-  action.operation: "pending: F13"
-  action.value: "pending: F13"
-  audience_condition.user_interests: "pending: F13"
-  audience_condition.user_lists: "pending: F13"
-  device_condition.device_types: "pending: F13"
-  geo_location_condition.excluded_geo_match_type: "pending: F13"
-  geo_location_condition.excluded_geo_target_constants: "pending: F13"
-  geo_location_condition.geo_match_type: "pending: F13"
-  geo_location_condition.geo_target_constants: "pending: F13"
   itinerary_condition: "out of scope: travel campaigns (D61)"
-  status: "pending: F13"
-
-CustomConversionGoal:
-  conversion_actions: "pending: F13"
-  name: "pending: F13"
-  status: "pending: F13"
 
 CustomerConversionGoal:
-  biddable: "pending: F13"
-  category: "pending: F13"
-  origin: "pending: F13"
+  category: "part of the goal's own name (customerConversionGoals/{category}~{origin}, v26): one goal per category and origin; only biddable changes"
+  origin: "part of the goal's own name (customerConversionGoals/{category}~{origin}, v26): one goal per category and origin; only biddable changes"
 
 BiddingStrategy:
   aligned_campaign_budget_id: "pending: F14"
