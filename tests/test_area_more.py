@@ -308,6 +308,29 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(done["results"][0]["outcome"], "unknown")
         self.assertIn("background", done["results"][0]["reason"])
 
+    def test_a_refused_end_reads_as_googles_words(self):
+        from google.ads.googleads.errors import GoogleAdsException
+
+        from tests.test_engine import _google_refusal
+
+        class Rpc:  # a real RpcError's repr runs to hundreds of characters before Google's message
+            def __repr__(self):
+                return "<_InactiveRpcError of RPC that terminated with: " + "debug " * 60 + ">"
+
+        def refuse(**kw):
+            raise GoogleAdsException(Rpc(), None, _google_refusal(("The experiment has already ended.", None, None, None)).failure, "r")
+
+        key = f"customers/{CID}/experiments/3"
+        ads = FakeAds({key: ("experiment", {"name": "Broad test", "status": "ENABLED"})})
+        service = NS(end_experiment=refuse)
+        client = NS(get_service=lambda name: service if name == "ExperimentService" else ads)
+        proposal = _call(manage_experiments, ads, client, operation="END", items=[{"experiment_id": "3"}])
+        done = _call(manage_experiments, ads, client, operation="END", items=[{"experiment_id": "3"}],
+                     validate_only=False, checksum=proposal["checksum"])
+        self.assertEqual(done["results"][0]["outcome"], "not_applied")
+        self.assertIn("The experiment has already ended.", done["results"][0]["reason"])
+        self.assertNotIn("GoogleAdsFailure", done["results"][0]["reason"])
+
 
 class LabelTests(unittest.TestCase):
     def test_create_a_label_with_googles_inputs(self):

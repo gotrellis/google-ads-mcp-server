@@ -29,7 +29,7 @@ LABELS = {"cpc_bid_micros": "default max CPC", "cpm_bid_micros": "max CPM", "cpv
           "target_cpv_micros": "target CPV", "display_custom_bid_dimension": "Display bid applies to", "target_roas": "target ROAS",
           "ad_rotation_mode": "ad rotation", **URL_LABELS, "optimized_targeting_enabled": "optimized targeting",
           "exclude_demographic_expansion": "keep optimized targeting within age and gender",
-          "ai_max_ad_group_setting.disable_search_term_matching": "AI Max search term matching switched off",
+          "ai_max_ad_group_setting.disable_search_term_matching": "AI Max search term matching",
           "excluded_parent_asset_field_types": "campaign and account assets not used",
           "targeting_setting.target_restrictions": "audience mode", f"{CONTROLS}.channel_strategy": "channels",
           **{f"{CONTROLS}.selected_channels.{c}": f"channel: {c.replace('_', ' ')}" for c in CHANNELS}}
@@ -192,7 +192,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         ad_group_id = _area.digits(item.get("ad_group_id"), "ad_group_id")
         key = f"customers/{cid}/adGroups/{ad_group_id}"
         if item.get("status") is not None and _area.status(item["status"], STATUSES) == "REMOVED":
-            if set(item) - {"ad_group_id", "status"}:
+            if {k for k, v in item.items() if v is not None} - {"ad_group_id", "status"}:
                 raise ValueError(f"Ad group {ad_group_id}: an ad group being removed takes no other change.")
             changes.append(_area.removal(client, cid, key, "ad group"))
             continue

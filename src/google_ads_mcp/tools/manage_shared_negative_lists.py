@@ -23,9 +23,10 @@ CHANGES: dict[str, frozenset[str]] = {"SharedSet": frozenset({"name"})}
 TOOL = Tool(
     name="manage_shared_negative_lists",
     description=(
-        "Shared exclusion lists. CREATE: items [{name, type KEYWORD (default) | PLACEMENT | ACCOUNT_KEYWORD}]; "
+        "Shared exclusion lists. CREATE: items [{name, type KEYWORD (default) | PLACEMENT | ACCOUNT_KEYWORD | BRAND}]; "
         "ACCOUNT_KEYWORD is the account's own negative list (one per account; add keywords with manage_negative_keywords "
-        "level ACCOUNT). Brand lists can't be created here. RENAME: items [{shared_set_id, name}]. REMOVE: items "
+        "level ACCOUNT). CREATE type BRAND with brands [{id, name}] from find_brands makes a brand list; ADD_BRANDS / "
+        "REMOVE_BRANDS: items [{shared_set_id, brands}] change one. RENAME: items [{shared_set_id, name}]. REMOVE: items "
         "[{shared_set_id}], permanent. ATTACH / DETACH: items [{shared_set_id, campaign_id}] links or unlinks a list and a "
         "campaign; leave campaign_id out to attach the account's negative list or a placement list to the whole account. "
         "Add keywords or placements to a list with manage_negative_keywords level SHARED_SET." + _area.PREVIEW_NOTE

@@ -346,12 +346,16 @@ MONEY_UNITS = ("additional_value", "additional_high_lifetime_value")
 UNSET_ENUMS = ("UNSPECIFIED", "UNKNOWN")
 
 
+#: Switches Google words the other way round: true means the setting (product feed, search term matching) is off.
+INVERTED = frozenset({"shopping_setting.disable_product_feed", "ai_max_ad_group_setting.disable_search_term_matching"})
+
+
 def _readable(path: str, value: Any, currency: str) -> str:
     value = _comparable(value)
     last = path.rsplit(".", 1)[-1]
     # A proto read returns its type's default for a field not set: "" , UNSPECIFIED, 0.
     if isinstance(value, bool):  # a switch
-        return "on" if value else "off"
+        return "on" if value != (path in INVERTED) else "off"
     if value is None or value == "" or value in UNSET_ENUMS or (last in ZERO_UNSET and not value):
         return CLEARED.get(last, "not set")
     words = next((w for k, w in WORDS.items() if path == k or path.endswith("." + k)), None)

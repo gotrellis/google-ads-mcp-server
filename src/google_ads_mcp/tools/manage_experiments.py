@@ -17,11 +17,13 @@ from google.ads.googleads.v26.enums.types.experiment_metric import ExperimentMet
 from google.ads.googleads.v26.enums.types.experiment_metric_direction import ExperimentMetricDirectionEnum
 from google.ads.googleads.v26.enums.types.experiment_type import ExperimentTypeEnum
 from google.ads.googleads.v26.enums.types.optimize_assets_experiment_subtype import OptimizeAssetsExperimentSubtypeEnum
+from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
 from .. import settings
 from . import _area, _engine, manage_campaigns
 from ._engine import ItemChange
+from ._errors import google_ads_error_message
 
 #: v26 resource -> the fields this tool changes (tests/test_change_coverage.py).
 CHANGES: dict[str, frozenset[str]] = {
@@ -305,7 +307,7 @@ def _action(client: Any, cid: str, arguments: dict[str, Any], operation: str) ->
             try:
                 getattr(service, method)(request=request)
             except Exception as exc:  # each experiment is its own call
-                refused[index] = str(exc)[:300]
+                refused[index] = (google_ads_error_message(exc) if isinstance(exc, GoogleAdsException) else str(exc))[:300]
         return refused, []
 
     answer = _engine.run(client, cid, changes, validate_only=arguments.get("validate_only", True) is not False,

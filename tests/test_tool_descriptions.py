@@ -49,7 +49,17 @@ MOVED = [
     ("keyword_volumes", "rounded average"),
     ("find_locations", "type and country fit"),
     ("manage_budgets", "ask whether they mean all of them"),
+    ("manage_budgets", "CREATE with shared false"),
+    ("manage_shared_negative_lists", "CREATE type BRAND with brands"),
+    ("manage_shared_negative_lists", "ADD_BRANDS / REMOVE_BRANDS"),
 ]
+
+
+class StaleWordsTests(unittest.TestCase):
+    def test_brand_lists_are_not_said_to_be_impossible(self):
+        from google_ads_mcp.tools import manage_shared_negative_lists
+
+        self.assertNotIn("can't be created", manage_shared_negative_lists.TOOL.description)
 
 
 class MovedFactsTests(unittest.TestCase):

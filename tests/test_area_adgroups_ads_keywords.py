@@ -79,6 +79,13 @@ class AdGroupTests(unittest.TestCase):
             self.assertEqual((op["update"]["ai_max_ad_group_setting"]["disable_search_term_matching"],
                               op["update_mask"]["paths"]), (disabled, ["ai_max_ad_group_setting.disable_search_term_matching"]))
 
+    def test_search_term_matching_reads_as_itself(self):
+        state = _state()
+        state[AG][1]["ai_max_ad_group_setting.disable_search_term_matching"] = False
+        out = _call(manage_ad_groups, KeywordFake(state), items=[{"ad_group_id": "7", "ai_max_search_term_matching": "FALSE"}])
+        lines = [(c["field_readable"], c["original_value_readable"], c["value_readable"]) for c in out["change_items"]]
+        self.assertEqual(lines, [("AI Max search term matching", "on", "off")])
+
     def test_custom_parameters_empty_list_clears_them(self):
         state = _state()
         state[AG][1]["url_custom_parameters"] = [{"key": "season", "value": "winter"}]
@@ -686,6 +693,8 @@ class AdGroupSettingTests(unittest.TestCase):
         self.assertEqual(_op(ads, "ad_group_operation"), {"remove": AG})
         with self.assertRaisesRegex(ValueError, "takes no other change"):
             _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "status": "REMOVED", "name": "x"}])
+        out = _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "status": "REMOVED", "name": None}])
+        self.assertEqual(out["change_items"][0]["operation"], "REMOVE")  # a null key is not a change
 
     def test_target_cpc_and_cpv(self):
         ads = KeywordFake(_state())

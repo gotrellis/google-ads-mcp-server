@@ -265,6 +265,11 @@ class EveryCampaignSettingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nothing to change"):
             _change(SharedFake(_state()), product_feed=None)
 
+    def test_product_feed_reads_as_itself(self):
+        out = _change(SharedFake(_state({"advertising_channel_type": "SHOPPING", "shopping_setting.disable_product_feed": False})),
+                      product_feed=False)
+        self.assertEqual(_lines(out), [("Product feed", "on", "off")])
+
     def test_an_empty_feed_label_is_refused_in_words(self):
         with self.assertRaisesRegex(ValueError, "a feed label can't be emptied"):
             _change(SharedFake(_state({"advertising_channel_type": "SHOPPING"})), feed_label="")

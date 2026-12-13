@@ -71,7 +71,7 @@ LABELS = {
     "shopping_setting.enable_local": "Local products",
     "shopping_setting.ignore_brand_exclusion_in_shopping_ads": "Shopping ads on excluded brands",
     "pmax_campaign_settings.brand_targeting_overrides.ignore_exclusions_for_shopping_ads": "Shopping ads on excluded brands",
-    "shopping_setting.disable_product_feed": "Product feed off",
+    "shopping_setting.disable_product_feed": "Product feed",
     "frequency_caps": "Frequency caps",
     "view_through_conversion_optimization_enabled": "View-through conversion optimization",
     "goal_config_level": "Conversion goals used",
