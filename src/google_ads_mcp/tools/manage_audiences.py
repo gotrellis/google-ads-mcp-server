@@ -60,7 +60,7 @@ TOOL = Tool(
         "expansion_level NARROW | BALANCED | BROAD, country_codes}. CUSTOMER_LIST: ADD {name, description?, "
         "membership_days? 0-540, key_type CONTACT_INFO (default: emails, phones, addresses) or CRM_ID}, made empty. "
         "CUSTOMER_LIST ADD_MEMBERS / REMOVE_MEMBERS {user_list_id, members: [{email_sha256?, phone_sha256? (each one hash or a list; a customer "
-        "carries at most 10 emails and phones), "
+        "carries at most 10 emails, phones and an address), "
         "first_name_sha256?, last_name_sha256?, country_code?, postal_code?}], consent_given?}: Customer Match people, "
         "hashed by Qore (SHA-256, 64 lowercase hex; never pass raw emails, phones or names: ask for the file in chat); "
         "an address takes both names, country_code and postal_code. consent_given true only when the person confirms "
@@ -405,11 +405,14 @@ def _member_plan(client: Any, cid: str, item: dict[str, Any], where: str) -> dic
         raise ValueError(f"{where}: members is a list of at least one customer, hashed.")
     built = [datamanager.member(m, f"{where} customer {k + 1}") for k, m in enumerate(members)]
     rn = f"customers/{cid}/userLists/{list_id}"
-    now = _area.current(client, cid, "user_list", rn, ["name", "type_"])
+    now = _area.current(client, cid, "user_list", rn, ["name", "type_", "crm_based_user_list.upload_key_type"])
     if not now:
         raise ValueError(f"{where}: customer list {list_id} was not found in this account.")
     if _engine._plain(now.get("type_")) != "CRM_BASED":
         raise ValueError(f'{where}: "{now.get("name")}" is not a customer list; customers go on a customer list only.')
+    if _engine._plain(now.get("crm_based_user_list.upload_key_type")) == "CRM_ID":
+        raise ValueError(f'{where}: "{now.get("name")}" is matched on your own customer ids; Qore sends emails, phones and '
+                         "addresses only, so add customers to a list matched on contact details (key_type CONTACT_INFO).")
     return {"key": rn, "list_id": list_id, "name": str(now.get("name") or ""), "add": str(item["action"]).upper() == "ADD_MEMBERS",
             "members": members, "built": built, "consent": item.get("consent_given") is True}
 

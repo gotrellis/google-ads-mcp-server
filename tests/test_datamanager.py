@@ -211,12 +211,23 @@ class DataManagerTests(unittest.TestCase):
         self.assertEqual(line["value_readable"], "1 customer: 2 emails.")
         self.assertNotIn(EMAIL, json.dumps(out))
 
+    def test_a_repeated_hash_is_sent_once(self):
+        built = datamanager.member({"email_sha256": [EMAIL, EMAIL], "phone_sha256": [PHONE, PHONE]}, "item 1")
+        self.assertEqual(built["userData"]["userIdentifiers"], [{"emailAddress": EMAIL}, {"phoneNumber": PHONE}])
+
+    def test_a_list_matched_on_own_ids_is_refused_before_the_card(self):
+        ads = SharedFake(_state(**{LIST: ("user_list", {"name": "CRM ids", "type_": "CRM_BASED",
+                                                        "crm_based_user_list.upload_key_type": "CRM_ID"})}))
+        http = FakeHttp()
+        with self.assertRaisesRegex(ValueError, "matched on your own customer ids"):
+            _members_call(_client(ads), http)
+
     def test_more_than_ten_identifiers_refused(self):
         emails = [_h(f"a{k}@x.com") for k in range(6)]
         phones = [_h(f"+1555000{k}") for k in range(5)]
         with self.assertRaises(ValueError) as caught:
             datamanager.member({"email_sha256": emails, "phone_sha256": phones}, "item 1")
-        self.assertIn("A customer can carry at most 10 emails and phones.", str(caught.exception))
+        self.assertIn("A customer can carry at most 10 emails, phones and an address.", str(caught.exception))
         self.assertNotIn(emails[0], str(caught.exception))
         datamanager.member({"email_sha256": emails, "phone_sha256": phones[:4]}, "item 1")  # exactly 10
         with self.assertRaisesRegex(ValueError, "hashed"):

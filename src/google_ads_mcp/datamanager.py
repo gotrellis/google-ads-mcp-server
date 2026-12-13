@@ -30,10 +30,10 @@ NO_SCOPE = "This connection can't send customer lists yet. Reconnect Google Ads 
 UNHASHED = "Customer details must arrive hashed; attach the file in chat so Qore hashes it."
 #: Every ingest sends termsOfService ACCEPTED (Google requires it), so every add's card says so.
 TERMS = "Sending this list accepts Google's Customer Match terms."
-#: An upload Google accepted that it hasn't finished (or whose status can't be read yet): applied, never unknown, so
-#: nobody previews and uploads it again.
 #: How a refused batch's message starts.
 REFUSED = "Google refused it: "
+#: An upload Google accepted that it hasn't finished (or whose status can't be read yet): applied, never unknown, so
+#: nobody previews and uploads it again.
 MATCHING = "Google is still matching these customers; the list's size updates within 24 hours."
 
 #: Member key -> Google's identifier (address parts go in one ``address``). Country and postal code are sent as they
@@ -73,7 +73,7 @@ def member(entry: Any, where: str) -> dict[str, Any]:
         raise ValueError(f"{where}: A postal code must be letters, digits, spaces or hyphens.")
     if "country_code" in given and not re.fullmatch(r"[A-Za-z]{2}", given["country_code"]):
         raise ValueError(f"{where}: A country code is 2 letters.")
-    ids: list[dict[str, Any]] = [{HASHED[k]: v} for k, vs in many.items() for v in vs]
+    ids: list[dict[str, Any]] = [{HASHED[k]: v} for k, vs in many.items() for v in dict.fromkeys(vs)]  # a repeat once
     if any(k in given for k in ADDRESS):
         if not all(k in given for k in ADDRESS):
             raise ValueError(f"{where}: an address needs first_name_sha256, last_name_sha256, country_code (2 letters) "
@@ -81,7 +81,7 @@ def member(entry: Any, where: str) -> dict[str, Any]:
         ids.append({"address": {"givenName": given["first_name_sha256"], "familyName": given["last_name_sha256"],
                                 "regionCode": given["country_code"].upper(), "postalCode": given["postal_code"]}})
     if len(ids) > MAX_IDENTIFIERS:  # Google: at most 10 userIdentifiers per AudienceMember
-        raise ValueError(f"{where}: A customer can carry at most {MAX_IDENTIFIERS} emails and phones.")
+        raise ValueError(f"{where}: A customer can carry at most {MAX_IDENTIFIERS} emails, phones and an address.")
     if not ids:
         raise ValueError(f"{where}: a customer needs an email, a phone or an address.")
     return {"userData": {"userIdentifiers": ids}}
