@@ -92,6 +92,8 @@ def _name(meta: Any) -> str:
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     customer_id = str(arguments["customer_id"]).replace("-", "").strip()
+    if arguments.get("location") in (None, ""):
+        raise ValueError("Audience insights need a location: a country's Google location id (find_locations), e.g. 2840.")
     (location,) = _planning.location_resources([arguments.get("location")])
     words = [
         str(d).lower()

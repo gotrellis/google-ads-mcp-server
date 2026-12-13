@@ -46,9 +46,11 @@ class NewReadsTests(unittest.TestCase):
                 average_cpa_micros=30_150_000,
             )
         )
+        geo = mock.Mock()  # the place names the answer shows
+        geo.search.return_value = [NS(geo_target_constant=NS(id=2840, canonical_name="United States"))]
         out = _out(
             keyword_forecast.call(
-                _client(KeywordPlanIdeaService=svc),
+                _client(KeywordPlanIdeaService=svc, GoogleAdsService=geo),
                 {
                     "customer_id": "1",
                     "keywords": ["wool rug"],
@@ -74,6 +76,23 @@ class NewReadsTests(unittest.TestCase):
             (out["cost"], out["clicks"], out["currency"], out["average_cpc"]),
             (96.5, 120.5, "CAD", 0.8),
         )
+        self.assertEqual(out["settings"]["locations"], ["United States"])
+        geo.search.side_effect = RuntimeError("read failed")  # a failed name read keeps the id
+        self.assertEqual(_out(keyword_forecast.call(
+            _client(KeywordPlanIdeaService=svc, GoogleAdsService=geo),
+            {"customer_id": "1", "keywords": ["wool rug"], "max_cpc": 1.5, "locations": ["2840"],
+             "_account_currency": "CAD"}))["settings"]["locations"], ["2840"])
+
+    def test_forecast_without_the_account_maps_currency_reads_it(self):
+        svc = mock.Mock()
+        svc.generate_keyword_forecast_metrics.return_value = NS(campaign_forecast_metrics=NS(
+            clicks=1, cost_micros=1_000_000, conversions=0, average_cpc_micros=1_000_000, average_cpa_micros=0))
+        ads = mock.Mock()
+        ads.search.return_value = [NS(customer=NS(currency_code="EUR"))]
+        out = _out(keyword_forecast.call(_client(KeywordPlanIdeaService=svc, GoogleAdsService=ads),
+                                         {"customer_id": "1", "keywords": ["wool rug"], "max_cpc": 1.5}))
+        self.assertEqual(out["currency"], "EUR")
+        self.assertEqual(svc.generate_keyword_forecast_metrics.call_args.kwargs["request"]["currency_code"], "EUR")
         with self.assertRaisesRegex(ValueError, "max_cpc"):
             keyword_forecast.call(
                 _client(), {"customer_id": "1", "keywords": ["a"], "max_cpc": 0}
@@ -133,6 +152,29 @@ class NewReadsTests(unittest.TestCase):
                 )
             )["note"],
         )
+
+    def test_invoices_any_google_error_is_answered_in_words(self):
+        import grpc
+
+        class Down(grpc.RpcError):
+            def code(self):
+                return grpc.StatusCode.UNAVAILABLE
+
+            def details(self):
+                return "The service is currently unavailable."
+
+        isvc = mock.Mock()
+        isvc.list_invoices.side_effect = Down()
+        ads = mock.Mock()
+        ads.search.return_value = [NS(billing_setup=NS(id=77))]
+        with self.assertRaisesRegex(RuntimeError, "^Google couldn't list the invoices \\(unavailable\\): The service is "
+                                                  "currently unavailable. Try again in a minute."):
+            list_invoices.call(_client(InvoiceService=isvc, GoogleAdsService=ads), {"customer_id": "1", "year": 2026, "month": 11})
+
+    def test_audience_insights_need_a_location(self):
+        for location in (None, ""):
+            with self.subTest(location=location), self.assertRaisesRegex(ValueError, "^Audience insights need a location"):
+                audience_insights.call(_client(), {"customer_id": "1", "location": location})
 
     def test_audience_insights_shape(self):
         def attr(name, share, idx):

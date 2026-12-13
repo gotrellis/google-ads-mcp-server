@@ -99,7 +99,6 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         )
         if r
     ]
-    currency = str(arguments.get("_account_currency") or "")
 
     window = arguments.get("date_range") or {}
     start = str(
@@ -126,6 +125,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             ],
         },
     }
+    # Without the account map's currency (an account not in it), the account's own: money is never unlabelled.
+    currency = str(arguments.get("_account_currency") or "") or _planning.account_currency(client, customer_id)
     if currency:
         request["currency_code"] = currency
 

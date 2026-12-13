@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import grpc
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
@@ -100,6 +101,13 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         raise RuntimeError(
             google_ads_error_message(exc)
             + " Invoices need billing access on the account."
+        ) from exc
+    except grpc.RpcError as exc:  # not a Google Ads error (the service down, a deadline): its status, in words
+        code = exc.code() if callable(getattr(exc, "code", None)) else None
+        status = f" ({code.name.lower().replace('_', ' ')})" if code is not None else ""
+        details = exc.details() if callable(getattr(exc, "details", None)) else ""
+        raise RuntimeError(
+            f"Google couldn't list the invoices{status}: {(details or 'no reason given').rstrip('.')}. Try again in a minute."
         ) from exc
     invoices = list(response.invoices)
     payload = {

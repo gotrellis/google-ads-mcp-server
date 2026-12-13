@@ -117,6 +117,13 @@ def location_resources(ids: Any) -> list[str]:
     return [f"geoTargetConstants/{item}" for item in cleaned]
 
 
+def account_currency(client: Any, customer_id: str) -> str:
+    """The account's currency code, read from Google (one query)."""
+    rows = with_retry(lambda: list(client.get_service("GoogleAdsService").search(
+        customer_id=customer_id, query="SELECT customer.currency_code FROM customer")))
+    return str(rows[0].customer.currency_code) if rows else ""
+
+
 def location_names(client: Any, customer_id: str, resources: list[str]) -> list[str]:
     """Place names for location resource names; a failed read leaves the id, never an error."""
     ids = [r.split("/")[-1] for r in resources]
@@ -136,7 +143,7 @@ def location_names(client: Any, customer_id: str, resources: list[str]) -> list[
             str(r.geo_target_constant.id): r.geo_target_constant.canonical_name
             for r in rows
         }
-    except Exception:  # noqa: BLE001  # ponytail: a name is a nicety; fall back to the id
+    except (GoogleAdsException, grpc.RpcError, RuntimeError):  # a name is a nicety: fall back to the id
         names = {}
     return [names.get(i) or i for i in ids]
 
