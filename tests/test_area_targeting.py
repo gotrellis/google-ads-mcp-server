@@ -246,6 +246,26 @@ class NewKindTests(unittest.TestCase):
         self.assertEqual(_create(ads), {"campaign": CAMP, "content_label": {"type_": "TRAGEDY"}, "negative": True})
         self.assertEqual(_lines(out), [("Content: tragedy (excluded)", "added")])
 
+    def test_location_and_brand_list_named(self):
+        brands = f"customers/{CID}/sharedSets/55"
+        ads = FakeAds({"geoTargetConstants/2840": ("geo_target_constant", {"name": "United States"}),
+                       brands: ("shared_set", {"name": "Competitors"})})
+        out = _call(ads, items=[{"campaign_id": "11", "kind": "LOCATION", "action": "ADD", "location_id": "2840"},
+                                {"campaign_id": "11", "kind": "LOCATION", "action": "ADD", "location_id": "2124", "exclude": True},
+                                {"campaign_id": "11", "kind": "BRAND_LIST", "action": "ADD", "brand_list_id": "55"}])
+        self.assertEqual([name for name, _ in _lines(out)],
+                         ['Location "United States"', "Location 2124 (excluded)", 'Brand list "Competitors" (excluded)'])
+
+    def test_a_failed_name_read_keeps_the_id(self):
+        class Failing(FakeAds):
+            def search(self, customer_id, query):
+                if "geo_target_constant" in query:
+                    raise RuntimeError("read failed")
+                return super().search(customer_id, query)
+
+        out = _call(Failing({}), items=[{"campaign_id": "11", "kind": "LOCATION", "action": "ADD", "location_id": "2840"}])
+        self.assertEqual(_lines(out), [("Location 2840", "added")])
+
     def test_campaign_only_kind_refused_on_an_ad_group(self):
         with self.assertRaisesRegex(ValueError, "campaign, not the ad group"):
             _call(FakeAds({}), items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "IP_BLOCK", "action": "ADD",
@@ -253,19 +273,12 @@ class NewKindTests(unittest.TestCase):
 
 
 class ModeStatusBidTests(unittest.TestCase):
-    def test_observation_to_targeting(self):
-        ads = FakeAds({CAMP: ("campaign", {"name": "Shoes", "targeting_setting.target_restrictions": [
-            {"targeting_dimension": "AUDIENCE", "bid_only": True}]})})
-        _call(ads, items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "SET_MODE", "mode": "TARGETING"}])
-        update = ads.requests[0]["mutate_operations"][0]["campaign_operation"]["update"]
-        self.assertEqual(update["targeting_setting"]["target_restrictions"], [{"targeting_dimension": "AUDIENCE", "bid_only": False}])
-
-    def test_ad_group_mode(self):
-        ads = FakeAds({GROUP: ("ad_group", {"name": "Trail", "targeting_setting.target_restrictions": []})})
-        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "USER_INTEREST", "action": "SET_MODE",
-                           "mode": "OBSERVATION"}])
-        update = ads.requests[0]["mutate_operations"][0]["ad_group_operation"]["update"]
-        self.assertEqual(update["targeting_setting"]["target_restrictions"], [{"targeting_dimension": "AUDIENCE", "bid_only": True}])
+    def test_set_mode_is_not_here(self):
+        """Audience mode has one entry point: audience_mode on manage_campaigns / manage_ad_groups."""
+        self.assertNotIn("SET_MODE", manage_targeting.ACTIONS)
+        self.assertIn("audience_mode", manage_targeting.TOOL.description)
+        with self.assertRaisesRegex(ValueError, "action one of"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "SET_MODE", "mode": "TARGETING"}])
 
     def test_pause_one_criterion(self):
         key = f"customers/{CID}/adGroupCriteria/7~888"

@@ -1,5 +1,6 @@
 """Tool: manage_targeting — who, where and when a campaign or ad group reaches: locations, radius, ad schedule,
-devices, languages, audiences (user lists, custom, Google and combined segments, life events) and their mode,
+devices, languages, audiences (user lists, custom, Google and combined segments, life events; their mode is
+audience_mode on manage_campaigns / manage_ad_groups),
 demographics, placements, YouTube channels and videos, topics, pages, and exclusions (IP addresses, content labels,
 brand lists), with their bid adjustments, bids, pause and removal.
 
@@ -22,7 +23,7 @@ from ._engine import ItemChange
 KINDS = ("LOCATION", "AD_SCHEDULE", "DEVICE", "AUDIENCE", "LANGUAGE", "BRAND_LIST", "PLACEMENT", "TOPIC", "AGE", "GENDER",
          "PARENTAL_STATUS", "INCOME", "USER_INTEREST", "LIFE_EVENT", "COMBINED_AUDIENCE", "PROXIMITY", "IP_BLOCK", "WEBPAGE",
          "CONTENT_LABEL", "YOUTUBE_CHANNEL", "YOUTUBE_VIDEO")
-ACTIONS = ("ADD", "REMOVE", "SET_ADJUSTMENT", "SET_MODE", "PAUSE", "ENABLE", "SET_BID")
+ACTIONS = ("ADD", "REMOVE", "SET_ADJUSTMENT", "PAUSE", "ENABLE", "SET_BID")
 DEVICES = ("MOBILE", "DESKTOP", "TABLET", "CONNECTED_TV")
 LABELS = {"bid_modifier": "bid adjustment", "negative": "excluded"}
 #: Kinds a campaign holds and its ad groups don't (LOCATION and LANGUAGE too, unless the campaign is Demand Gen with
@@ -31,8 +32,6 @@ CAMPAIGN_ONLY = ("AD_SCHEDULE", "BRAND_LIST", "PROXIMITY", "IP_BLOCK", "CONTENT_
 #: Kinds that only exclude here (brand inclusions are manage_campaigns') and kinds Google only targets.
 EXCLUDE_ONLY = ("BRAND_LIST", "IP_BLOCK", "CONTENT_LABEL")
 TARGET_ONLY = ("COMBINED_AUDIENCE", "PROXIMITY")
-#: The audience kinds, whose criteria narrow who sees the ads or are only watched (SET_MODE).
-AUDIENCES = ("AUDIENCE", "USER_INTEREST", "LIFE_EVENT", "COMBINED_AUDIENCE")
 DEMOGRAPHIC_KINDS = {"AGE": "AGE_RANGE", "GENDER": "GENDER", "PARENTAL_STATUS": "PARENTAL_STATUS", "INCOME": "INCOME_RANGE"}
 #: A placement kind -> the item keys it takes (one of them).
 PLACEMENT_KINDS = {"PLACEMENT": ("url", "app_id"), "YOUTUBE_CHANNEL": ("youtube_channel_id",),
@@ -42,7 +41,6 @@ WORDS = {"YOUTUBE_CHANNEL": "YouTube channel", "YOUTUBE_VIDEO": "YouTube video",
          "WEBPAGE": "Page", "INCOME": "Household income"}
 #: A criterion bid's field under the campaign's bid strategy (Display CPM, Video CPV; otherwise a max CPC).
 BID_FIELDS = {"MANUAL_CPM": "cpm_bid_micros", "MANUAL_CPV": "cpv_bid_micros"}
-_MODE = "targeting_setting.target_restrictions"
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py). A criterion itself
 #: (its location, placement, audience...) is immutable: it is added or removed, never changed.
@@ -50,8 +48,6 @@ CHANGES: dict[str, frozenset[str]] = {
     "CampaignCriterion": frozenset({"bid_modifier", "status"}),
     "AdGroupCriterion": frozenset({"bid_modifier", "status", "cpc_bid_micros", "cpm_bid_micros", "cpv_bid_micros"}),
     "AdGroupBidModifier": frozenset({"bid_modifier"}),
-    "Campaign": frozenset({_MODE}),
-    "AdGroup": frozenset({_MODE}),
 }
 
 _STRING_KEYS = ("criterion_id", "location_id", "day", "audience_id", "custom_audience_id", "language", "brand_list_id",
@@ -76,11 +72,10 @@ TOOL = Tool(
         "keeps final URL expansion off it). Campaign exclusions only: IP_BLOCK (ip_address), CONTENT_LABEL "
         "(content_label e.g. TRAGEDY, JUVENILE, SEXUALLY_SUGGESTIVE), BRAND_LIST (brand_list_id; brand inclusions are "
         "manage_campaigns'). exclude: true excludes (not for COMBINED_AUDIENCE, custom segments or PROXIMITY). Actions: "
-        "ADD; REMOVE, PAUSE, ENABLE (criterion_id); SET_ADJUSTMENT (criterion_id, or device; bid_adjustment a "
+        "ADD (live at once: an exclusion protects only while enabled); REMOVE, PAUSE, ENABLE (criterion_id); SET_ADJUSTMENT (criterion_id, or device; bid_adjustment a "
         "multiplier 0.1-10, 1.2 = +20%); SET_BID (ad group criterion_id, bid in the account's currency: a CPM, CPV or "
-        "max CPC by the campaign's bid strategy); SET_MODE (mode TARGETING narrows who sees the ads to the audiences, "
-        "OBSERVATION only watches them; on the campaign, or the ad group with ad_group_id). An added audience follows "
-        "that mode."
+        "max CPC by the campaign's bid strategy). An added audience follows the campaign's or ad group's audience_mode "
+        "(TARGETING or OBSERVATION: set it with manage_campaigns or manage_ad_groups)."
         " A campaign without an EU political ads declaration takes no location change: ask the person whether it has EU political ads, set eu_political_ads (manage_campaigns), then add the location." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -106,7 +101,6 @@ TOOL = Tool(
                         "latitude": {"type": "number"},
                         "longitude": {"type": "number"},
                         "address": {"type": "object"},
-                        "mode": {"type": "string", "enum": ["TARGETING", "OBSERVATION"]},
                         "bid": {"type": "number"},
                         "bid_adjustment": {"type": "number"},
                     },
@@ -147,7 +141,7 @@ def _criterion_fields(client: Any, cid: str, item: dict[str, Any], kind: str) ->
     (resource name, kind) the shared namer looks up)."""
     if kind == "LOCATION":
         fields = settings.location(_need(item, "location_id", kind))
-        return fields, [f"Location {fields['location.geo_target_constant'].rsplit('/', 1)[-1]}"]
+        return fields, [(fields["location.geo_target_constant"], "Location")]
     if kind == "AD_SCHEDULE":
         fields = settings.ad_schedule({k: item.get(k) for k in ("day", "start_hour", "end_hour", "start_minute", "end_minute")})
         minute = {v: k for k, v in settings.MINUTES.items()}
@@ -203,8 +197,8 @@ def _criterion_fields(client: Any, cid: str, item: dict[str, Any], kind: str) ->
             raise ValueError("Give the language, e.g. English or en.")
         return settings.language(language[0].rsplit("/", 1)[-1]), [language[1]]
     if kind == "BRAND_LIST":
-        brand_list = _area.digits(item.get("brand_list_id"), "brand_list_id")
-        return settings.brand_list(cid, brand_list), [f"Brand list {brand_list}"]
+        fields = settings.brand_list(cid, _area.digits(item.get("brand_list_id"), "brand_list_id"))
+        return fields, [(fields["brand_list.shared_set"], "Brand list")]
     raise ValueError(f"{kind} can't be added; use SET_ADJUSTMENT for devices.")
 
 
@@ -264,18 +258,6 @@ def _add(client: Any, cid: str, item: dict[str, Any], kind: str, parent: tuple[s
     return change
 
 
-def _mode(client: Any, cid: str, item: dict[str, Any], kind: str, campaign: str, ad_group: str | None) -> ItemChange:
-    """Whether the campaign's (or ad group's) audiences narrow who sees the ads or are only watched: the launch's
-    ``audience_mode`` setting, other targeting dimensions kept."""
-    if kind not in AUDIENCES:
-        raise ValueError("SET_MODE sets how audiences count: give kind AUDIENCE and mode TARGETING or OBSERVATION.")
-    resource, key = ("ad_group", ad_group) if ad_group else ("campaign", campaign)
-    now = _area.current(client, cid, resource, key, [_MODE])
-    fields = settings.fields(["audience_mode"], {"audience_mode": item.get("mode"), "current": now}, cid)[0]
-    return ItemChange(resource=resource, key=key, operation="UPDATE", fields=fields, entity=resource.replace("_", " ").capitalize(),
-                      name_field="name", labels={_MODE: "audience mode"})
-
-
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     changes: list[ItemChange] = []
@@ -293,9 +275,6 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             if action != "SET_ADJUSTMENT":
                 raise ValueError("Devices are always targeted; use SET_ADJUSTMENT (0 excludes a device).")
             changes.append(_noted(client, cid, campaign, "DEVICE", _device(client, cid, item, ad_group, campaign), seen))
-            continue
-        if action == "SET_MODE":
-            changes.append(_mode(client, cid, item, kind, campaign, ad_group))
             continue
         if ad_group and (kind in CAMPAIGN_ONLY or kind in ("LOCATION", "LANGUAGE") and not _places_on_ad_group(client, cid, campaign)):
             if kind in CAMPAIGN_ONLY:

@@ -68,6 +68,7 @@ NAMED = {
     "userInterests": ("user_interest", ("name",)),
     "lifeEvents": ("life_event", ("name",)),
     "topicConstants": ("topic_constant", ("path",)),  # Google's own (topicConstants/{id}): its category path
+    "geoTargetConstants": ("geo_target_constant", ("name",)),  # Google's own (geoTargetConstants/{id}): the place
 }
 
 
