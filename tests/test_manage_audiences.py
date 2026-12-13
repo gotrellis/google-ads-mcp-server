@@ -492,6 +492,79 @@ class CustomerListTests(unittest.TestCase):
                                            {"kind": "CUSTOMER_LIST", "action": "ADD", "name": "VIP"}])
 
 
+class ListAds(FakeAds):
+    """FakeAds that applies user list creates and removes as Google does: a new list is readable under its new id, a
+    removed one is gone."""
+
+    def mutate(self, request):
+        if request.get("validate_only"):
+            return super().mutate(request)
+        self.requests.append(request)
+        responses = []
+        for op in request["mutate_operations"]:
+            body = op["user_list_operation"]
+            if "remove" in body:
+                rn = body["remove"]
+                self.state.pop(rn, None)
+            else:
+                rn = f"customers/{CID}/userLists/500"
+                values = {}
+
+                def flat(node, prefix=""):
+                    for key, value in node.items():
+                        if isinstance(value, dict):
+                            flat(value, f"{prefix}{key}.")
+                        else:
+                            values[f"{prefix}{key}"] = value
+
+                flat(body["create"])
+                self.state[rn] = ("user_list", values)
+            responses.append(SimpleNamespace(resource_name=rn))
+        return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+
+class ListApplyTests(unittest.TestCase):
+    def _apply(self, ads, item):
+        proposal = _list_call(ads, items=[item])
+        return _list_call(ads, items=[item], validate_only=False, checksum=proposal["checksum"])
+
+    def test_a_new_customer_list_is_read_back(self):
+        done = self._apply(ListAds({}), {"kind": "CUSTOMER_LIST", "action": "ADD", "name": "VIP", "membership_days": 30})
+        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("APPLIED", "applied"))
+
+    def test_a_removed_list_is_gone_and_one_still_there_is_not_applied(self):
+        item = {"kind": "CUSTOMER_LIST", "action": "REMOVE", "user_list_id": "77"}
+        done = self._apply(ListAds({LIST: ("user_list", {"name": "VIP"})}), item)
+        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("APPLIED", "applied"))
+        kept = FakeAds({LIST: ("user_list", {"name": "VIP"})})  # Google answered, but the list is still there
+        done = self._apply(kept, item)
+        self.assertEqual((done["results"][0]["outcome"], done["results"][0]["reason"]), ("not_applied", "Still there in Google Ads."))
+
+
+class ListKindTests(unittest.TestCase):
+    def test_an_update_whose_kind_is_not_the_lists_is_refused(self):
+        ads, _ = _lists(**{LIST: {"name": "Shoe page visitors", "type_": "RULE_BASED"}})
+        with self.assertRaisesRegex(ValueError, '"Shoe page visitors" is a website visitor list, not a customer list; give '
+                                                "kind REMARKETING_LIST"):
+            _list_call(ads, items=[{"kind": "CUSTOMER_LIST", "action": "UPDATE", "user_list_id": "77", "membership_days": 30}])
+        ads, _ = _lists(**{LIST: {"name": "Google's own", "type_": "SIMILAR"}})
+        with self.assertRaisesRegex(ValueError, "made another way"):
+            _list_call(ads, items=[{"kind": "CUSTOMER_LIST", "action": "UPDATE", "user_list_id": "77", "name": "X"}])
+        with self.assertRaisesRegex(ValueError, "list 78 was not found"):
+            _list_call(_lists()[0], items=[{"kind": "CUSTOMER_LIST", "action": "UPDATE", "user_list_id": "78", "name": "X"}])
+
+    def test_a_new_lookalike_refuses_keys_it_does_not_take(self):
+        entry = {"kind": "LOOKALIKE", "action": "ADD", "name": "Buyers lookalike", "seed_user_list_ids": ["1"],
+                 "expansion_level": "BALANCED", "country_codes": ["US"]}
+        with self.assertRaisesRegex(ValueError, "not membership_days"):
+            _list_call(_lists()[0], items=[{**entry, "membership_days": 30}])
+        with self.assertRaisesRegex(ValueError, "not urls"):
+            _list_call(_lists()[0], items=[{**entry, "urls": [{"value": "/a"}]}])
+        ads, _ = _lists()
+        _list_call(ads, items=[{**entry, "description": "From buyers"}])
+        self.assertEqual(ads.requests[0]["mutate_operations"][0]["user_list_operation"]["create"]["description"], "From buyers")
+
+
 class KindMixingTests(unittest.TestCase):
     def test_custom_segments_go_in_a_call_of_their_own(self):
         with self.assertRaisesRegex(ValueError, "call of their own"):

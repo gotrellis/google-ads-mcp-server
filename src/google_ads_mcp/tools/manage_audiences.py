@@ -96,6 +96,10 @@ LOGIC = {"all_of": "ALL", "any_of": "ANY", "none_of": "NONE"}
 #: A website visitor list's rules, as Google reads them: the leaves of rule_based_user_list.flexible_rule_user_list.
 RULES = "rule_based_user_list.flexible_rule_user_list."
 LOOKALIKE_FIXED = ("seed_user_list_ids", "expansion_level", "country_codes")
+LOOKALIKE_KEYS = frozenset({"kind", "action", "name", "description", *LOOKALIKE_FIXED})
+#: A kind -> the user list types (v26 UserListType) it changes.
+LIST_TYPES = {"REMARKETING_LIST": ("RULE_BASED", "REMARKETING"), "COMBINED_AUDIENCE": ("LOGICAL",),
+              "CUSTOMER_LIST": ("CRM_BASED",), "LOOKALIKE": ("LOOKALIKE",)}
 
 LABELS = {"type_": "type", "membership_status": "membership", "membership_life_span": "membership days",
           "eligible_for_search": "eligible for Search", RULES + "inclusive_operands": "visitors",
@@ -222,7 +226,7 @@ def _url_rule(entries: Any, days: int, where: str) -> dict[str, Any]:
     return {"rule": {"rule_type": "OR_OF_ANDS", "rule_item_groups": groups}, "lookback_window_days": days}
 
 
-def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], where: str) -> dict[str, Any]:
+def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], where: str, now: dict[str, Any]) -> dict[str, Any]:
     """A remarketing list's fields: from website pages (rule-based: who it takes by urls, who it leaves out by
     exclude_urls) or from conversion actions (people who completed one, a basic list), and for how many days. A change
     keeps what it doesn't give: the list's days, its other rules."""
@@ -238,9 +242,6 @@ def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], wh
                          "(or conversion_action_ids for people who completed a conversion).")
     if excluded is not None and not isinstance(excluded, list):
         raise ValueError(f"{where}: exclude_urls is a list of {{operator, value}}, or [] to leave no one out.")
-    now: dict[str, Any] = {}
-    if rn is not None and (urls, excluded, days, actions) != (None, None, None, None):
-        now = _area.current(client, cid, "user_list", rn, ["type_", RULES + "inclusive_operands", RULES + "exclusive_operands"])
     if actions is not None or now.get("type_") == "REMARKETING":  # a basic list: its own days, no page rules
         if urls is not None or excluded is not None or item.get("include_past_visitors"):
             raise ValueError(f"{where}: this list is made from conversion actions; give conversion_action_ids "
@@ -251,7 +252,7 @@ def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], wh
         if days is not None or rn is None:
             fields["membership_life_span"] = days or DEFAULT_DAYS
         return fields
-    if now and not now.get(RULES + "inclusive_operands"):
+    if rn is not None and (urls, excluded, days) != (None, None, None) and not now.get(RULES + "inclusive_operands"):
         raise ValueError(f"{where}: this list has no website rules or conversion actions to change; Google Ads made it "
                          "another way.")
     kept_days = next((int(o["lookback_window_days"]) for o in now.get(RULES + "inclusive_operands") or []
@@ -277,11 +278,17 @@ def _combination(cid: str, item: dict[str, Any], where: str) -> list[dict[str, A
         for key, operator in LOGIC.items() if item.get(key)]
 
 
-def _list_fields(client: Any, cid: str, kind: str, item: dict[str, Any], rn: str | None, where: str) -> dict[str, Any]:
-    """A user list's fields: everything for a new one (``rn`` None), the ones given for a change."""
+def _list_fields(client: Any, cid: str, kind: str, item: dict[str, Any], rn: str | None, where: str,
+                 now: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A user list's fields: everything for a new one (``rn`` None), the ones given for a change (``now``: the list as
+    read, its type and, for a website list, its rules)."""
     if kind == "LOOKALIKE":
         if rn is None:
-            return settings.lookalike(item, where)
+            if (unknown := sorted(k for k, v in item.items() if v is not None and k not in LOOKALIKE_KEYS)):
+                raise ValueError(f"{where}: a new lookalike takes {', '.join(sorted(LOOKALIKE_KEYS - {'kind', 'action'}))}; "
+                                 f"not {', '.join(unknown)}.")
+            return {**settings.lookalike(item, where), **({"description": _text(item, "description")}
+                                                          if _text(item, "description") is not None else {})}
         if any(item.get(k) is not None for k in LOOKALIKE_FIXED):
             raise ValueError(f"{where}: a lookalike's seed lists, reach and countries are fixed when it is made (Google: "
                              "immutable); make a new one instead.")
@@ -300,7 +307,7 @@ def _list_fields(client: Any, cid: str, kind: str, item: dict[str, Any], rn: str
     if kind == "REMARKETING_LIST":
         if item.get("include_past_visitors"):
             fields["rule_based_user_list.prepopulation_status"] = "REQUESTED"
-        fields |= _remarketing(client, cid, rn, item, where)
+        fields |= _remarketing(client, cid, rn, item, where, now or {})
     elif kind == "COMBINED_AUDIENCE":
         rules = _combination(cid, item, where)
         if rn is None and rules is None:
@@ -359,8 +366,18 @@ def _lists(client: Any, cid: str, arguments: dict[str, Any], items: list[dict[st
             change = _area.removal(client, cid, rn, ENTITY[kind].lower())
             change.reads, change.name_field = [], "name"  # a user list has no status field; a removed one is not read
         else:
+            now = _area.current(client, cid, "user_list", rn, ["name", "type_", *(
+                [RULES + "inclusive_operands", RULES + "exclusive_operands"] if kind == "REMARKETING_LIST" else [])])
+            if not now:
+                raise ValueError(f"{where}: list {rn.rsplit('/', 1)[-1]} was not found in this account.")
+            actual = str(_engine._plain(now.get("type_")) or "")
+            if actual not in ("", *_engine.UNSET_ENUMS) and actual not in LIST_TYPES[kind]:
+                right = next((k for k, types in LIST_TYPES.items() if actual in types), None)
+                raise ValueError(f'{where}: "{now.get("name")}" is a {ENTITY[right].lower()}, not a {ENTITY[kind].lower()}; '
+                                 f"give kind {right}." if right else
+                                 f'{where}: "{now.get("name")}" is a list Google Ads made another way; change it in Google Ads.')
             change = ItemChange(resource="user_list", key=rn, operation="UPDATE", entity=ENTITY[kind], name_field="name",
-                                fields=_list_fields(client, cid, kind, item, rn, where), labels=LABELS, shown_as=dict(WORDS))
+                                fields=_list_fields(client, cid, kind, item, rn, where, now), labels=LABELS, shown_as=dict(WORDS))
         changes.append(change)
     _named(client, cid, changes)
     return _area.respond(client, arguments, cid, changes)
