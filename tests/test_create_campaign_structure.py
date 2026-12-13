@@ -427,6 +427,49 @@ class EmptyFeedWarningTests(unittest.TestCase):
         self.assertFalse([q for q in ads.queries if "shopping_product.item_id" in q])
 
 
+class ExistingCampaignFeedTests(unittest.TestCase):
+    """Adding to a campaign that exists checks the feed in that campaign's own Shopping setting."""
+
+    def _ads(self, ads_cls=FeedAds, **kw):
+        ads = ads_cls(**kw)
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {
+            "status": "ENABLED", "shopping_setting.merchant_id": 123456, "shopping_setting.feed_label": "US"})
+        return ads
+
+    def test_adding_to_existing_shopping_campaign_warns_on_no_match(self):
+        from tests.test_launch_shopping import BRANDS, _group
+
+        ads = self._ads()
+        out = _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group(product_groups=BRANDS)]})
+        self.assertEqual(out["status"], "PROPOSED")
+        flagged = sorted({i["primary_key_readable"] for i in out["change_items"] if NoMatchWarningTests.NO_MATCH in " ".join(i["warnings"])})
+        self.assertEqual(flagged, ["product group brand 'Zeta'"])
+        self.assertIn("shopping_product.feed_label = 'US'", next(q for q in ads.queries if "shopping_product" in q))
+
+    def test_adding_to_existing_pmax_retail_warns_on_empty_feed(self):
+        from tests.test_launch_performance_max import _group
+
+        group = _group(listing_filters={"dimension": "brand", "children": [{"value": None}]})
+        out = _call(self._ads(feed={}), campaign_type="PERFORMANCE_MAX", tree={"campaign_id": "111", "asset_groups": [group]})
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertTrue([i for i in out["change_items"] if EmptyFeedWarningTests.EMPTY in " ".join(i["warnings"])])
+
+    def test_failed_feed_read_warns_not_refuses(self):
+        from tests.test_launch_shopping import BRANDS, _group
+
+        class FailingSetting(FeedAds):
+            def search(self, customer_id, query):
+                if "shopping_setting" in query:
+                    raise RuntimeError("read refused")
+                return super().search(customer_id, query)
+
+        out = _call(self._ads(FailingSetting), campaign_type="SHOPPING",
+                    tree={"campaign_id": "111", "ad_groups": [_group(product_groups=BRANDS)]})
+        self.assertEqual(out["status"], "PROPOSED")
+        warnings = [w for i in out["change_items"] for w in i["warnings"]]
+        self.assertIn("Couldn't check the campaign's products.", warnings)
+
+
 if __name__ == "__main__":
     unittest.main()
 

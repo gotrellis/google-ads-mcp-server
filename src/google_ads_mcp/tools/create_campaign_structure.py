@@ -176,10 +176,22 @@ def _no_match_warnings(client: Any, cid: str, campaign_type: str, tree: dict[str
                        items: list[_engine.ItemChange]) -> None:
     """Preview only: a product group or filter whose value no product in the named feed has is warned on its own item,
     and a tree that is absent or All products on a feed with no product is warned on its root (never a refusal). A feed
-    that cannot be read leaves one warning on the tree. Adding to an existing campaign names no feed here, so nothing
-    is checked."""
+    that cannot be read leaves one warning on the tree. Adding to an existing campaign takes the feed from that
+    campaign's own Shopping setting (one read; a campaign without one is not checked)."""
     campaign = tree.get("campaign") or {}
-    if not campaign.get("merchant_id") or (campaign_type == "DEMAND_GEN" and not campaign.get("product_feed")):
+    if tree.get("campaign_id"):
+        key = f"customers/{cid}/campaigns/{_area.digits(tree['campaign_id'], 'campaign_id')}"
+        try:
+            now = _area.current(client, cid, "campaign", key, ["shopping_setting.merchant_id", "shopping_setting.feed_label"])
+        except Exception:
+            if items:
+                items[0].warnings.append("Couldn't check the campaign's products.")
+            return
+        campaign = {"merchant_id": now.get("shopping_setting.merchant_id") or None,
+                    "feed_label": now.get("shopping_setting.feed_label") or None}
+    elif campaign_type == "DEMAND_GEN" and not campaign.get("product_feed"):
+        return
+    if not campaign.get("merchant_id"):
         return
     cache: dict = {}
     merchant_id, feed_label = str(campaign["merchant_id"]), campaign.get("feed_label")
