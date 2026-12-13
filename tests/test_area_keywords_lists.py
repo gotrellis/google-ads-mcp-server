@@ -9,7 +9,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from google_ads_mcp.tools import manage_keywords, manage_negative_keywords, manage_shared_negative_lists  # isort: skip
+from google_ads_mcp.tools import find_brands, manage_keywords, manage_negative_keywords, manage_shared_negative_lists  # isort: skip
 from google_ads_mcp.launch import steps
 from tests.test_area_adgroups_ads_keywords import AG, KW, KeywordFake, _state
 from tests.test_area_negatives import ScopeFake
@@ -113,9 +113,44 @@ class PlacementListTests(unittest.TestCase):
             _call(manage_negative_keywords, ads, operation="CREATE", level="SHARED_SET", target_id="44",
                   keywords=[{"text": "a", "match_type": "EXACT"}])
 
-    def test_brand_lists_are_refused_in_words(self):
-        with self.assertRaisesRegex(ValueError, "brand"):
+
+
+class BrandTests(unittest.TestCase):
+    def test_find_brands(self):
+        seen = {}
+
+        class Service:
+            def suggest_brands(self, request):
+                seen.update(request)
+                return _ns(brands=[_ns(entity_id="b1", display_name="Acme", primary_url="acme.com", status=_ns(name="APPROVED"))])
+
+        out = json.loads(find_brands.call(_ns(get_service=lambda n: Service()), {"customer_id": CID, "prefix": "Ac"})[0].text)
+        self.assertEqual(out["brands"], [{"id": "b1", "name": "Acme", "url": "acme.com", "state": "APPROVED"}])
+        self.assertEqual((seen["brand_prefix"], seen["customer_id"]), ("Ac", CID))
+
+    def test_create_brand_list_with_brands(self):
+        ads = FakeAds({})
+        out = _call(manage_shared_negative_lists, ads, operation="CREATE",
+                    items=[{"name": "Rivals", "type": "BRAND", "brands": [{"id": "11", "name": "Acme"}, {"id": "12", "name": "Zeta"}]}])
+        ops = _ops(ads)
+        self.assertEqual(len(ads.requests), 1)
+        self.assertEqual(ops[0]["create"], {"resource_name": f"customers/{CID}/sharedSets/-1", "name": "Rivals", "type": "BRANDS"})
+        self.assertEqual([o["create"] for o in ops[1:]], [{"shared_set": f"customers/{CID}/sharedSets/-1", "brand": {"entity_id": "11"}},
+                                                           {"shared_set": f"customers/{CID}/sharedSets/-1", "brand": {"entity_id": "12"}}])
+        shown = " ".join(str(c) for c in out["change_items"])
+        self.assertIn("Acme", shown)
+        with self.assertRaisesRegex(ValueError, "find_brands"):
             _call(manage_shared_negative_lists, FakeAds({}), operation="CREATE", items=[{"name": "B", "type": "BRAND"}])
+
+    def test_add_and_remove_brands(self):
+        ads = FakeAds({})
+        _call(manage_shared_negative_lists, ads, operation="ADD_BRANDS", items=[{"shared_set_id": "44", "brands": [{"id": "13", "name": "Beta"}]}])
+        self.assertEqual(_ops(ads)[0]["create"], {"shared_set": SET, "brand": {"entity_id": "13"}})
+        member = f"customers/{CID}/sharedCriteria/44~13"
+        ads = ScopeFake({}, {"FROM shared_criterion": [_ns(shared_criterion=_ns(resource_name=member, brand=_ns(entity_id="13", display_name="Beta")))]})
+        out = _call(manage_shared_negative_lists, ads, operation="REMOVE_BRANDS", items=[{"shared_set_id": "44", "brands": ["13"]}])
+        self.assertEqual(_ops(ads), [{"remove": member}])
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], "Beta")
 
 
 class AccountNegativeTests(unittest.TestCase):

@@ -9,6 +9,7 @@ surfaces every tool in one place. (``_errors`` is a shared helper, not a tool.)
 from . import (
     check_fields,
     create_campaign_structure,
+    find_brands,
     find_locations,
     gaql_search,
     keyword_ideas,
@@ -38,6 +39,7 @@ from . import (
 __all__ = [
     "check_fields",
     "create_campaign_structure",
+    "find_brands",
     "find_locations",
     "gaql_search",
     "keyword_ideas",

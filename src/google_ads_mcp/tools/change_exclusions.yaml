@@ -519,7 +519,3 @@ Customer:
   tracking_url_template: "pending: F15"
   video_brand_safety_suitability: "pending: F15"
   video_customer.third_party_integration_partners: "pending: F15"
-
-# Brand lists (shared set type BRANDS): not created by manage_shared_negative_lists. A list's members are brands from Google's
-# BrandSuggestionService, which no tool here calls; an existing list attaches with manage_targeting BRAND_LIST. Whether Google
-# lets an API create one is unproven live (Part L).

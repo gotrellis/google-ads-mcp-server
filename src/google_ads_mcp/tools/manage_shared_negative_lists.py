@@ -13,9 +13,7 @@ from ._engine import ItemChange
 from .manage_negative_keywords import _attached, _search
 
 #: Input type -> Google's shared set type.
-LIST_TYPES = {"KEYWORD": "NEGATIVE_KEYWORDS", "PLACEMENT": "NEGATIVE_PLACEMENTS", "ACCOUNT_KEYWORD": "ACCOUNT_LEVEL_NEGATIVE_KEYWORDS"}
-BRAND_REFUSAL = ("A brand list is filled from Google's brand suggestions, which this server has no tool for, so one can't be built "
-                 "here; attach an existing brand list with manage_targeting (BRAND_LIST). (unproven live; Part L)")
+LIST_TYPES = {"KEYWORD": "NEGATIVE_KEYWORDS", "BRAND": "BRANDS", "PLACEMENT": "NEGATIVE_PLACEMENTS", "ACCOUNT_KEYWORD": "ACCOUNT_LEVEL_NEGATIVE_KEYWORDS"}
 #: List type -> the account-level link's field (``customer_negative_criterion``).
 ACCOUNT_LINK = {"ACCOUNT_LEVEL_NEGATIVE_KEYWORDS": "negative_keyword_list", "NEGATIVE_PLACEMENTS": "placement_list"}
 
@@ -35,12 +33,14 @@ TOOL = Tool(
     inputSchema={
         "type": "object",
         "properties": {
-            "operation": {"type": "string", "enum": ["CREATE", "RENAME", "REMOVE", "ATTACH", "DETACH"]},
+            "operation": {"type": "string", "enum": ["CREATE", "RENAME", "REMOVE", "ATTACH", "DETACH", "ADD_BRANDS", "REMOVE_BRANDS"]},
             "items": {
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "properties": {"name": {"type": "string"}, "type": {"type": "string", "enum": [*LIST_TYPES, "BRAND"]},
+                    "properties": {"name": {"type": "string"}, "type": {"type": "string", "enum": list(LIST_TYPES)},
+                                   "brands": {"type": "array", "items": {"type": "object", "properties": {
+                                       "id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id"]}},
                                    "shared_set_id": {"type": "string"}, "campaign_id": {"type": "string"}},
                 },
             },
@@ -49,6 +49,39 @@ TOOL = Tool(
         "required": ["customer_id", "operation", "items"],
     },
 )
+
+
+def _brands(item: dict[str, Any]) -> list[tuple[str, str]]:
+    """(brand id, name) of each brand an item gives; a bare id is accepted, a name from find_brands is better."""
+    out = []
+    for brand in item.get("brands") or []:
+        brand_id = str(brand.get("id") if isinstance(brand, dict) else brand).strip()
+        if not brand_id.isdigit():
+            raise ValueError("Each brand is {id, name} as find_brands returned it.")
+        out.append((brand_id, str((brand.get("name") if isinstance(brand, dict) else "") or f"brand {brand_id}")))
+    if not out:
+        raise ValueError("Give brands: a list of {id, name} from find_brands.")
+    return out
+
+
+def _brand_member(cid: str, parent: str, shared: str, brand_id: str, name: str, index: int) -> ItemChange:
+    return ItemChange(resource="shared_criterion", key=f"customers/{cid}/sharedCriteria/{shared}~-{index + 1}", operation="CREATE",
+                      fields={"shared_set": parent, "brand.entity_id": brand_id}, entity="Brand in a brand list", name=name,
+                      labels={"brand.entity_id": "brand"}, shown_as={brand_id: name})
+
+
+def _remove_brands(client: Any, cid: str, rn: str, shared: str, item: dict[str, Any]) -> list[ItemChange]:
+    rows = _search(client, cid, "SELECT shared_criterion.resource_name, shared_criterion.brand.entity_id, "
+                   f"shared_criterion.brand.display_name FROM shared_criterion WHERE shared_criterion.shared_set = '{rn}' "
+                   "AND shared_criterion.type = 'BRAND'")
+    there = {str(r.shared_criterion.brand.entity_id): r.shared_criterion for r in rows}
+    out = []
+    for brand_id, _ in _brands(item):
+        if brand_id not in there:
+            raise ValueError(f"Brand {brand_id} is not in this list.")
+        out.append(ItemChange(resource="shared_criterion", key=str(there[brand_id].resource_name), operation="REMOVE",
+                              entity="Brand in a brand list", name=str(there[brand_id].brand.display_name or f"brand {brand_id}")))
+    return out
 
 
 def _account_links(client: Any, cid: str, shared_set: str) -> list[str]:
@@ -88,8 +121,8 @@ def _account_change(client: Any, cid: str, operation: str, shared: str, index: i
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     operation = str(arguments.get("operation") or "").upper()
-    if operation not in ("CREATE", "RENAME", "REMOVE", "ATTACH", "DETACH"):
-        raise ValueError("operation must be CREATE, RENAME, REMOVE, ATTACH or DETACH.")
+    if operation not in ("CREATE", "RENAME", "REMOVE", "ATTACH", "DETACH", "ADD_BRANDS", "REMOVE_BRANDS"):
+        raise ValueError("operation must be CREATE, RENAME, REMOVE, ATTACH, DETACH, ADD_BRANDS or REMOVE_BRANDS.")
     changes: list[ItemChange] = []
     pending: list[tuple[ItemChange, _area.Parts]] = []
     for index, item in enumerate(_area.items_of(arguments)):
@@ -98,13 +131,14 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             if not name:
                 raise ValueError("A new list needs a name.")
             kind = str(item.get("type") or "KEYWORD").upper()
-            if kind == "BRAND":
-                raise ValueError(BRAND_REFUSAL)
             if kind not in LIST_TYPES:
                 raise ValueError(f"type must be {', '.join(LIST_TYPES)}.")
-            changes.append(ItemChange(resource="shared_set", key=f"customers/{cid}/sharedSets/-{index + 1}", operation="CREATE",
+            brands = _brands(item) if kind == "BRAND" else []
+            parent = f"customers/{cid}/sharedSets/-{index + 1}"
+            changes.append(ItemChange(resource="shared_set", key=parent, operation="CREATE", temp_id=bool(brands),
                                       fields={"name": name, "type": LIST_TYPES[kind]}, entity="Shared exclusion list", name=name,
                                       labels={"type": ""}))
+            changes += [_brand_member(cid, parent, str(-(index + 1)), b, n, i) for i, (b, n) in enumerate(brands)]
             continue
         shared = _area.digits(item.get("shared_set_id"), "shared_set_id")
         rn = f"customers/{cid}/sharedSets/{shared}"
@@ -114,6 +148,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 raise ValueError("RENAME needs the new name.")
             changes.append(ItemChange(resource="shared_set", key=rn, operation="UPDATE", fields={"name": name},
                                       entity="Shared exclusion list", name_field="name"))
+            continue
+        if operation == "ADD_BRANDS":
+            changes += [_brand_member(cid, rn, shared, b, n, len(changes) + i) for i, (b, n) in enumerate(_brands(item))]
+            continue
+        if operation == "REMOVE_BRANDS":
+            changes += _remove_brands(client, cid, rn, shared, item)
             continue
         if operation == "REMOVE":
             change = _area.removal(client, cid, rn, "list")
@@ -138,4 +178,4 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                       name=name, reads=["status"]))
         pending.append((changes[-1], [(rn, "List"), " on ", (f"customers/{cid}/campaigns/{campaign}", "campaign")]))
     _area.name_all(client, cid, pending)
-    return _area.respond(client, arguments, cid, changes)
+    return _area.respond(client, arguments, cid, changes, atomic=operation == "CREATE" and any(c.temp_id for c in changes))

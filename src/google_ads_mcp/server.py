@@ -33,6 +33,7 @@ from .instructions import INSTRUCTIONS
 from .tools import (
     check_fields,
     create_campaign_structure,
+    find_brands,
     find_locations,
     gaql_search,
     keyword_ideas,
@@ -82,6 +83,7 @@ TOOL_MODULES = [
     keyword_ideas,
     keyword_volumes,
     find_locations,
+    find_brands,
     list_media,
     # Writes — area tools on the shared engine (preview, confirm, verify)
     manage_campaigns,
