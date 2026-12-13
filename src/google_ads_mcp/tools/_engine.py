@@ -209,17 +209,25 @@ def _cap(cap: dict[str, Any]) -> str:
 
 
 #: The last part of a path -> its value in words, where Google's form isn't (the launch's words and units).
-_AUTOMATION_WORDS = {kind: key.replace("_", " ").replace("url", "URL") for key, kind in settings.AUTOMATION.items()}
+_AUTOMATION_WORDS = {kind: key.replace("_", " ").replace("url", "URL")
+                     for key, kind in {**settings.AUTOMATION, **settings.AD_AUTOMATION}.items()}
+
+
+def _automation(v: Any) -> str:
+    return ", ".join(f"{_AUTOMATION_WORDS.get(s.get('asset_automation_type'), s.get('asset_automation_type'))} "
+                     f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none"
+
+
 WORDS: dict[str, Callable[[Any], str]] = {
     "target_roas": lambda v: _percent(v * 100),
     "location_fraction_micros": lambda v: _percent(v / 10_000),
     "target_roas_tolerance_percent_millis": lambda v: _percent(v / 1000),
     "campaign_priority": lambda v: {0: "Low", 1: "Medium", 2: "High"}.get(v, str(v)),
     "goal_config_level": lambda v: {"CUSTOMER": "the account's goals", "CAMPAIGN": "this campaign's own goals"}.get(v, v),
-    "asset_automation_settings": lambda v: ", ".join(
-        f"{_AUTOMATION_WORDS.get(s.get('asset_automation_type'), s.get('asset_automation_type'))} "
-        f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none",
+    "asset_automation_settings": _automation,
+    "ad_group_ad_asset_automation_settings": _automation,
     "excluded_parent_asset_field_types": lambda v: ", ".join(_enum_words(str(t)).lower() for t in v) or "none",
+    "final_app_urls": lambda v: ", ".join(f"{'iOS' if p.get('os_type') == 'IOS' else 'Android'}: {p.get('url')}" for p in v) or "none",
     "url_custom_parameters": lambda v: ", ".join(f"{p.get('key')}={p.get('value')}" for p in v) or "none",
     "frequency_caps": lambda v: ", ".join(_cap(c) for c in v) or "none",
     "messaging_restrictions": lambda v: " | ".join(str(r.get("restriction_text")) for r in v) or "none",

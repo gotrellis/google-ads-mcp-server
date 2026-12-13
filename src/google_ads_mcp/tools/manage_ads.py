@@ -19,7 +19,7 @@ from typing import Any
 from mcp.types import TextContent, Tool
 
 from .. import settings
-from ..launch import demand_gen, display
+from ..launch import demand_gen, display, tree
 from ..launch.assets import Launch
 from ..launch.tree import _text, pinned
 from . import _area, _engine, _planning
@@ -33,10 +33,12 @@ LABELS = {
     "responsive_search_ad.path2": "display path 2",
 }
 #: Every ad's own URL fields -> what people call them.
-URL_LABELS = {"final_urls": "landing page", "final_mobile_urls": "mobile landing page",
+URL_LABELS = {"final_urls": "landing page", "final_mobile_urls": "mobile landing page", "final_app_urls": "app links",
               "tracking_url_template": "tracking template", "final_url_suffix": "final URL suffix",
               "url_custom_parameters": "custom parameters"}
-URL_KEYS = ("final_urls", "mobile_final_urls", *settings.URL_OPTIONS)
+URL_KEYS = ("final_urls", "mobile_final_urls", "final_app_urls", *settings.URL_OPTIONS)
+#: Where an app deep link opens (FinalAppUrl.os_type, v26).
+APP_OS = ("IOS", "ANDROID")
 #: The ad group ad's own fields (any ad type) -> what people call them.
 AD_GROUP_AD_LABELS = {"status": "status", "start_date_time": "start date", "end_date_time": "end date",
                       "ad_group_ad_asset_automation_settings": "Asset optimization"}
@@ -65,6 +67,11 @@ TAKES = {
     "DISPLAY": tuple(k for k in display.KEYS if k != "final_urls"),
     "VIDEO_RESPONSIVE": VIDEO_PARTS,
 }
+#: What a new ad of each kind takes beyond its kind's own fields (TAKES); a Demand Gen ad may also be named.
+CREATE_KEYS = ("ad_group_id", "ad_type", "status", "start_date", "end_date", *URL_KEYS, *settings.AD_AUTOMATION)
+#: The parts of a new Demand Gen ad its launch builder doesn't make, built as on an update (``_demand_gen_fields``).
+CREATE_EXTRAS = {"IMAGE": ("classic_display_images",), "VIDEO": ("call_to_action", "breadcrumb1", "breadcrumb2", "companion_banner"),
+                 "PRODUCT": ("call_to_action", "breadcrumb1", "breadcrumb2"), "CAROUSEL": ()}
 CONTENT = tuple(dict.fromkeys([*URL_KEYS, *(k for keys in TAKES.values() for k in keys)]))
 WHAT = {"IMAGE": "Demand Gen image ad", "VIDEO": "Demand Gen video ad", "CAROUSEL": "Demand Gen carousel ad",
         "PRODUCT": "Demand Gen product ad", "RSA": "responsive search ad", "DISPLAY": "responsive display ad",
@@ -88,7 +95,7 @@ DG_LABELS = {"headlines": "headlines", "long_headlines": "long headlines", "desc
 CHANGES: dict[str, frozenset[str]] = {
     "AdGroupAd": frozenset({"status", "start_date_time", "end_date_time", "ad_group_ad_asset_automation_settings"}),
     "Ad": frozenset({
-        "final_urls", "final_mobile_urls", "tracking_url_template", "final_url_suffix", "url_custom_parameters",
+        "final_urls", "final_mobile_urls", "final_app_urls", "tracking_url_template", "final_url_suffix", "url_custom_parameters",
         *(f"responsive_search_ad.{f}" for f in ("headlines", "descriptions", "path1", "path2")),
         *(f"demand_gen_multi_asset_ad.{f}" for f in (
             "business_name", "call_to_action_text", "logo_images", "headlines", "descriptions", "marketing_images",
@@ -118,6 +125,7 @@ TOOL = Tool(
         "start_date / end_date (YYYY-MM-DD; end_date null: no end); asset optimization of a Demand Gen ad, each OPTED_IN or "
         "OPTED_OUT (others kept): vertical_videos, shorter_videos, landing_page_preview, landing_page_text, "
         "text_on_videos, image_design_versions, videos_from_assets, animated_images. Every editable type: final_urls, mobile_final_urls, "
+        "final_app_urls [{os_type IOS/ANDROID, url: the app deep link}], "
         "tracking_template, final_url_suffix, custom_parameters [{key, value}] ("" or [] clears). "
         "Responsive search ad: headlines (3-15, <= 30 characters), descriptions (2-4, <= 90), path1/path2 (<= 15); a "
         "text is a string (keeps the pin the same text has now) or {text, pin} (pin HEADLINE_1-3 / DESCRIPTION_1-2, or "
@@ -163,6 +171,8 @@ TOOL = Tool(
                         "descriptions": _PINNABLE,
                         "final_urls": {"type": "array", "items": _TEXT},
                         "mobile_final_urls": {"type": "array", "items": _TEXT},
+                        "final_app_urls": {"type": "array", "items": {"type": "object", "properties": {
+                            "os_type": {"type": "string", "enum": list(APP_OS)}, "url": _TEXT}, "required": ["os_type", "url"]}},
                         "tracking_template": _TEXT,
                         "final_url_suffix": _TEXT,
                         "custom_parameters": {"type": "array", "items": {"type": "object", "properties": {
@@ -359,14 +369,15 @@ def _demand_gen_fields(launch: Launch, kind: str, item: dict[str, Any], ad: dict
 def _copy_fields(item: dict[str, Any], pins: dict[str, str] | None = None) -> dict[str, Any]:
     fields: dict[str, Any] = {}
     if item.get("headlines") is not None:
-        fields["responsive_search_ad.headlines"] = _texts(item["headlines"], "headlines", 3, 15, 30, pins)
+        fields["responsive_search_ad.headlines"] = _texts(item["headlines"], "headlines", *tree.HEADLINES, tree.HEADLINE_CHARS, pins)
     if item.get("descriptions") is not None:
-        fields["responsive_search_ad.descriptions"] = _texts(item["descriptions"], "descriptions", 2, 4, 90, pins)
+        fields["responsive_search_ad.descriptions"] = _texts(item["descriptions"], "descriptions", *tree.DESCRIPTIONS,
+                                                              tree.DESCRIPTION_CHARS, pins)
     for path in ("path1", "path2"):
         if item.get(path) is not None:
             text = str(item[path]).strip()
-            if len(text) > 15:
-                raise ValueError(f"{path} is over 15 characters.")
+            if len(text) > tree.PATH_CHARS:
+                raise ValueError(f"{path} is over {tree.PATH_CHARS} characters.")
             fields[f"responsive_search_ad.{path}"] = text
     return fields
 
@@ -378,6 +389,14 @@ def _url_fields(item: dict[str, Any]) -> dict[str, Any]:
         fields["final_urls"] = _urls(item["final_urls"])
     if item.get("mobile_final_urls") is not None:  # [] clears them
         fields["final_mobile_urls"] = _urls(item["mobile_final_urls"], "mobile_final_urls") if item["mobile_final_urls"] else []
+    if item.get("final_app_urls") is not None:  # [] clears them
+        links = []
+        for i, link in enumerate(item["final_app_urls"], 1):
+            os_type = str(link.get("os_type") or "").upper() if isinstance(link, dict) else ""
+            if os_type not in APP_OS or not str(link.get("url") or "").strip():
+                raise ValueError(f"final_app_urls: link {i} is {{os_type: IOS or ANDROID, url: the app's deep link}}.")
+            links.append({"os_type": os_type, "url": str(link["url"]).strip()})
+        fields["final_app_urls"] = links
     fields.update(settings.url_options(item)[0])
     return fields
 
@@ -408,16 +427,23 @@ def _create(launch: Launch, item: dict[str, Any], group: str, index: int) -> lis
     where, ref = f"new ad {index + 1}", f"items[{index}]"
     if kind is None:
         raise ValueError(f"{where}: ad_type is one of {', '.join(CREATES)}.")
+    takes = (*CREATE_KEYS, *TAKES[kind], *(() if kind in ("RSA", "DISPLAY") else ("name",)))
+    wrong = [k for k in item if k not in takes and item[k] is not None]
+    if wrong:
+        raise ValueError(f"{where}: a new {WHAT[kind]} doesn't take {', '.join(wrong)}. It takes "
+                         f"{', '.join(k for k in takes if k not in ('ad_group_id', 'ad_type'))}.")
     if kind == "RSA":
-        copy = _copy_fields({**item, "headlines": item.get("headlines") or [], "descriptions": item.get("descriptions") or []})
-        made = demand_gen.new_ad(launch, group, {"ad_group": group, "status": "PAUSED", "ad.final_urls": _urls(item.get("final_urls")),
-                                                 **{f"ad.{p}": v for p, v in copy.items()}}, where, ref)
+        made = demand_gen.new_ad(launch, group, {"ad_group": group, "status": "PAUSED", **tree._ad_fields(item, where)}, where, ref)
         labels = LABELS
     elif kind == "DISPLAY":
         made = display.responsive_display_ad(launch, group, item, where, ref)
         labels = display.LABELS
     else:
+        extras = {k: item[k] for k in CREATE_EXTRAS[kind] if item.get(k) is not None}
+        counts = {"images": {shape: len(item.get(shape) or []) for shape in demand_gen.IMAGES}, "final_urls": item.get("final_urls")}
+        built = _demand_gen_fields(launch, kind, extras, counts, where, ref) if extras else {}  # its new assets go first
         made = demand_gen._ad(launch, group, {**item, "kind": kind}, where, ref, feed=None)
+        made[-1].fields.update({f"ad.{p}": v for p, v in built.items()})
         labels = {f"{INFO[kind]}.{field}": label for field, label in DG_LABELS.items()}
     ad = made[-1]
     ad.fields.update({f"ad.{p}": v for p, v in _url_fields(item).items()})

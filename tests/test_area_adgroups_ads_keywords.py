@@ -419,9 +419,41 @@ class ManageAdsF6Tests(unittest.TestCase):
             {"asset_automation_type": "GENERATE_VERTICAL_YOUTUBE_VIDEOS", "asset_automation_status": "OPTED_OUT"}])
         line = out["change_items"][0]
         self.assertEqual(line["field_readable"], "Asset optimization")
-        self.assertIn("GENERATE_VERTICAL_YOUTUBE_VIDEOS", line["value_readable"])
+        self.assertEqual((line["original_value_readable"], line["value_readable"]),
+                         ("shorter videos on", "shorter videos on, vertical videos off"))
         with self.assertRaisesRegex(ValueError, "OPTED_IN or OPTED_OUT"):
             _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "vertical_videos": "OFF"}])
+
+    def test_create_builds_every_part_or_refuses_it_in_words(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, operation="CREATE", items=[{
+            "ad_group_id": "7", "ad_type": "DEMAND_GEN_VIDEO", "business_name": "Acme", "logos": [{"asset_id": "4"}],
+            "videos": ["abcdefghijk"], "final_urls": ["https://a.com"], "call_to_action": "SHOP_NOW", "breadcrumb1": "rugs"}])
+        ops = _ops(ads)
+        self.assertEqual([k for k, _ in ops], ["asset_operation", "asset_operation", "ad_group_ad_operation"])
+        cta = next(op for k, op in ops if k == "asset_operation" and "call_to_action_asset" in op["create"])
+        info = ops[-1][1]["create"]["ad"]["demand_gen_video_responsive_ad"]
+        self.assertEqual(info["call_to_actions"], [{"asset": cta["create"]["resource_name"]}])
+        self.assertEqual(info["breadcrumb1"], "rugs")
+        with self.assertRaisesRegex(ValueError, "a new Demand Gen video ad doesn't take path1. It takes"):
+            _call(manage_ads, KeywordFake(_dg_state()), operation="CREATE", items=[{
+                "ad_group_id": "7", "ad_type": "DEMAND_GEN_VIDEO", "business_name": "Acme", "logos": [{"asset_id": "4"}],
+                "videos": ["abcdefghijk"], "final_urls": ["https://a.com"], "path1": "rugs"}])
+        rsa = {"ad_group_id": "7", "headlines": ["A", "B", "C"], "descriptions": ["D one", "D two"], "final_urls": ["https://a.com"]}
+        with self.assertRaisesRegex(ValueError, "a new responsive search ad doesn't take long_headline"):
+            _call(manage_ads, KeywordFake(_dg_state()), operation="CREATE", items=[{**rsa, "long_headline": "x"}])
+        with self.assertRaisesRegex(ValueError, "path 2 needs path 1"):  # the launch's own rule
+            _call(manage_ads, KeywordFake(_dg_state()), operation="CREATE", items=[{**rsa, "path2": "x"}])
+
+    def test_app_links(self):
+        ads = KeywordFake(_dg_state())
+        out = _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "final_app_urls": [
+            {"os_type": "IOS", "url": "acme://rugs"}]}])
+        self.assertEqual(_op(ads, "ad_operation")["update"]["final_app_urls"], [{"os_type": "IOS", "url": "acme://rugs"}])
+        line = out["change_items"][0]
+        self.assertEqual((line["field_readable"], line["value_readable"]), ("app links", "iOS: acme://rugs"))
+        with self.assertRaisesRegex(ValueError, "IOS or ANDROID"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "final_app_urls": [{"url": "x"}]}])
 
     def test_remove_ad(self):
         ads = KeywordFake(_dg_state())
