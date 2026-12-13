@@ -158,31 +158,18 @@ AssetGroupListingGroupFilter:
   case_value.retail_filter_bundle: "Google: retail filter bundles (Retail Product Tags) are for allowlisted accounts only, as at launch (launch exclusions)"
 
 UserList:
-  account_user_list_status: "pending: F11"
-  basic_user_list.actions: "pending: F11"
-  closing_reason: "pending: F11"
-  crm_based_user_list.app_id: "pending: F11"
-  crm_based_user_list.data_source_type: "pending: F11"
-  crm_based_user_list.upload_key_type: "pending: F11"
-  description: "pending: F11"
-  eligible_for_search: "pending: F11"
-  integration_code: "pending: F11"
-  logical_user_list.rules: "pending: F11"
-  membership_life_span: "pending: F11"
-  membership_status: "pending: F11"
-  name: "pending: F11"
-  rule_based_user_list.flexible_rule_user_list: "pending: F11"
-  rule_based_user_list.prepopulation_status: "pending: F11"
+  account_user_list_status: "Google: whether a list shared with this account is still shared; the list's owner revokes it (v26), not this account"
+  basic_user_list.actions: "out by decision (F11): a list fed by conversion or remarketing actions; Qore makes website visitor lists from URL rules (manage_audiences REMARKETING_LIST), and buyers are left out by the order confirmation page (exclude_urls)"
+  closing_reason: "Google sets it: \"only populated on lists that were automatically closed due to inactivity\" and cleared when the list opens again (v26); manage_audiences opens a list with membership_status OPEN"
+  crm_based_user_list.app_id: "out of scope: App campaigns (D61); Google: only for customer lists of mobile advertising ids (v26)"
+  crm_based_user_list.data_source_type: "Google: \"Only customers on the allow-list can create third-party sourced CRM lists\" (v26); Qore's customer lists are first party, set when made"
+  crm_based_user_list.upload_key_type: "chosen when the customer list is made (manage_audiences CUSTOMER_LIST key_type); Google: \"Mixed data types are not allowed on the same list\" (v26), so it is not changed afterwards"
+  integration_code: "Google: \"used by user list sellers to correlate IDs on their systems\" (v26); not an advertiser's setting"
 
-CustomAudience:
-  description: "pending: F11"
-  members.app: "pending: F11"
-  members.keyword: "pending: F11"
-  members.member_type: "pending: F11"
-  members.place_category: "pending: F11"
-  members.url: "pending: F11"
-  name: "pending: F11"
-  type_: "pending: F11"
+# Not fields to change, so not listed above: YouTube viewer lists can't be created through Google's API (no YouTube list
+# in v26's UserList; Google's API forum, 2025: "the 'YouTube User' audience segment type is not supported in the API"),
+# and Google's own combined segments (CombinedAudience) have no mutate service in v26. manage_audiences says both are
+# made in Google Ads; its COMBINED_AUDIENCE makes a combination of the account's lists (logical_user_list).
 
 ConversionAction:
   app_id: "out of scope: App campaigns (D61)"

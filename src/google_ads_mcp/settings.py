@@ -356,6 +356,27 @@ def audience_label(answer: dict[str, Any]) -> str:
     return next((str(answer[k]) for k in SEGMENTS if answer.get(k)), "")
 
 
+def lookalike(entry: Any, where: str) -> dict[str, Any]:
+    """A new lookalike user list's fields (Demand Gen serves them): {name, seed_user_list_ids, expansion_level,
+    country_codes}, at launch or on its own (``manage_audiences``)."""
+    if not isinstance(entry, dict):
+        raise ValueError(f"{where}: a lookalike is {{name, seed_user_list_ids, expansion_level, country_codes}}.")
+    name = str(entry.get("name") or "").strip()
+    if not name:
+        raise ValueError(f"{where}: a lookalike needs a name.")
+    seeds = [digits(s, "A seed user list id") for s in entry.get("seed_user_list_ids") or []]
+    if not seeds:
+        raise ValueError(f"{where}: a lookalike needs at least one seed user list id.")
+    level = str(entry.get("expansion_level") or "").upper()
+    if level not in ("NARROW", "BALANCED", "BROAD"):
+        raise ValueError(f"{where}: expansion_level is NARROW, BALANCED or BROAD.")
+    countries = [str(c).strip().upper() for c in entry.get("country_codes") or []]
+    if not countries or not all(len(c) == 2 and c.isalpha() for c in countries):
+        raise ValueError(f"{where}: a lookalike needs country_codes, two-letter ISO country codes like US.")
+    return {"name": name, "lookalike_user_list.seed_user_list_ids": [int(s) for s in seeds],
+            "lookalike_user_list.expansion_level": level, "lookalike_user_list.country_codes": countries}
+
+
 def life_event(event: Any) -> dict[str, Any]:
     return {"life_event.life_event_id": int(digits(event, "A life event"))}
 

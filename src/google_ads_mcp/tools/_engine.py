@@ -187,7 +187,8 @@ def money(micros: Any, currency: str) -> str:
 
 #: Fields whose values are Google's enums: shown as words ("Target CPA", "Exact"), never a person's own text.
 ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type", "positive_geo_target_type",
-               "negative_geo_target_type", "location", "contains_eu_political_advertising", "time_unit")
+               "negative_geo_target_type", "location", "contains_eu_political_advertising", "time_unit", "expansion_level",
+               "upload_key_type")
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
 
 
@@ -217,6 +218,47 @@ _AUTOMATION_WORDS = {kind: key.replace("_", " ").replace("url", "URL")
 def _automation(v: Any) -> str:
     return ", ".join(f"{_AUTOMATION_WORDS.get(s.get('asset_automation_type'), s.get('asset_automation_type'))} "
                      f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none"
+
+
+#: A remarketing rule's built-in variables (v26 ``UserListRuleItemInfo.name``).
+_RULE_SUBJECTS = {"url__": "URL", "ref_url__": "referrer URL"}
+
+
+def _page(operand: dict[str, Any]) -> str:
+    """One operand of a website visitor list: its rule items (AND within a group, OR between groups) and days."""
+    groups = []
+    for group in (operand.get("rule") or {}).get("rule_item_groups") or []:
+        said, words = None, []
+        for item in group.get("rule_items") or []:
+            rule = item.get("string_rule_item") or item.get("number_rule_item") or item.get("date_rule_item") or {}
+            subject = _RULE_SUBJECTS.get(item.get("name"), item.get("name"))
+            words.append(("" if subject == said else f"whose {subject} ")
+                         + f"{_enum_words(str(rule.get('operator'))).lower()} {rule.get('value')}")
+            said = subject
+        groups.append(" and ".join(words))
+    return f"a page {' or '.join(groups)} in the last {operand.get('lookback_window_days')} days"
+
+
+def _visited(v: list[dict[str, Any]]) -> str:
+    """Who a website visitor list takes (its inclusive operands; Qore makes one, a visit to any of its pages)."""
+    return "Visited " + "; ".join(_page(o) for o in v) if v else "no one"
+
+
+def _left_out(v: list[dict[str, Any]]) -> str:
+    return "Not those who visited " + " or ".join(_page(o) for o in v) if v else "no one"
+
+
+_LOGIC = {"ALL": "all of", "ANY": "any of", "NONE": "none of"}
+
+
+def _combined(v: list[dict[str, Any]]) -> str:
+    """A combined list's rules; the lists are resource names here, named by the item's ``shown_as``."""
+    text = "; ".join(f"{_LOGIC.get(r.get('operator'), r.get('operator'))}: "
+                     + ", ".join(str(o.get("user_list")) for o in r.get("rule_operands") or []) for r in v)
+    return text[:1].upper() + text[1:] or "none"
+
+
+_MEMBERS = {"KEYWORD": "keyword", "URL": "website", "APP": "app", "PLACE_CATEGORY": "place category"}
 
 
 _MINUTES = {"ZERO": "00", "FIFTEEN": "15", "THIRTY": "30", "FORTY_FIVE": "45"}
@@ -253,6 +295,11 @@ WORDS: dict[str, Callable[[Any], str]] = {
     "url_custom_parameters": lambda v: ", ".join(f"{p.get('key')}={p.get('value')}" for p in v) or "none",
     "frequency_caps": lambda v: ", ".join(_cap(c) for c in v) or "none",
     "messaging_restrictions": lambda v: " | ".join(str(r.get("restriction_text")) for r in v) or "none",
+    "members": lambda v: ", ".join(f"{_MEMBERS.get(m.get('member_type'), m.get('member_type'))}: "
+                                   f"{m.get(str(m.get('member_type')).lower())}" for m in v) or "none",  # a custom segment's
+    "inclusive_operands": _visited,  # a website visitor list's (rule_based_user_list.flexible_rule_user_list)
+    "exclusive_operands": _left_out,
+    "rules": _combined,  # a combined list's (logical_user_list.rules)
     "target_restrictions": lambda v: ", ".join(
         f"{_enum_words(str(r.get('targeting_dimension')))}: {'observation' if r.get('bid_only') else 'targeting'}"
         for r in v) or "none",
@@ -285,7 +332,16 @@ def _readable(path: str, value: Any, currency: str) -> str:
 
 
 def _shown_as(item: ItemChange, path: str, value: Any, currency: str) -> str:
-    return item.shown_as.get(value, "") if isinstance(value, str) and value in item.shown_as else _readable(path, value, currency)
+    named = item.shown_as
+    if isinstance(value, str) and value in named:
+        return named[value]
+    if isinstance(value, list) and value and all(isinstance(v, str | int) and str(v) in named for v in value):
+        return ", ".join(named[str(v)] for v in value)  # a list of ids (a lookalike's seed lists)
+    text = _readable(path, value, currency)
+    linked = sorted((k for k in named if k.startswith("customers/")), key=len, reverse=True)
+    if linked and isinstance(value, list | dict):  # resource names inside a message (a combined list's lists)
+        text = re.sub("|".join(re.escape(k) + r"(?![\w~-])" for k in linked), lambda m: named[m.group(0)], text)
+    return text
 
 
 def _field_label(path: str) -> str:
@@ -648,6 +704,9 @@ def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
 def _same_field(path: str, asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     """``_same`` for one field. Google never starts a campaign in the past: a start asked for earlier today (midnight)
     begins when it is created, so a start read back later the same day is the start that was asked for."""
+    # Google moves a past-visitors request on to FINISHED once it has added them.
+    if path.endswith("prepopulation_status") and asked == "REQUESTED":
+        return read in ("REQUESTED", "FINISHED")
     if path.endswith("start_date_time") and isinstance(asked, str) and isinstance(read, str):
         return read[:10] == asked[:10] and read >= asked
     # ponytail: Google's old "no end" date; whether v26 reads a cleared end back empty or as this is unproven (Part L).

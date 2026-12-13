@@ -35,7 +35,7 @@ Changes
 current value.
 - Bids and most bid adjustments do nothing under automated bidding (preview warns): say so, offer Manual CPC.
 - `create_campaign_structure` launches Search, Performance Max, Shopping, Demand Gen. A Display ask becomes Demand Gen \
-(Display Network). A new custom segment: `manage_custom_segments`, then its id as `custom_audience` in Demand Gen `audiences` or \
+(Display Network). New audiences: `manage_audiences`; a new custom segment's id as `custom_audience` in Demand Gen `audiences` or \
 Performance Max `audience_signals`. Customer acquisition/retention: `manage_customer_goals` after launch.
 - Console only: Shopping promotion mode, Demand Gen brand guidelines, third-party measurement.
 - Answers carry `state`: `status`, `primary_status` (ELIGIBLE, NOT_ELIGIBLE, LIMITED...) and \

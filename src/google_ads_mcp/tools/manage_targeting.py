@@ -62,7 +62,7 @@ TOOL = Tool(
         "Demand Gen campaign with per-ad-group targeting. AD_SCHEDULE (day MONDAY..SUNDAY, start_hour, end_hour 0-24, "
         "start_minute/end_minute 0, 15, 30 or 45). DEVICE (device MOBILE/DESKTOP/TABLET/CONNECTED_TV; SET_ADJUSTMENT "
         "only, 0 excludes the device). AUDIENCE (audience_id = a user list, or custom_audience_id = a custom segment "
-        "from manage_custom_segments), USER_INTEREST (user_interest_id: in-market, affinity, detailed demographics), "
+        "from manage_audiences), USER_INTEREST (user_interest_id: in-market, affinity, detailed demographics), "
         "LIFE_EVENT (life_event_id), COMBINED_AUDIENCE (combined_audience_id); ids from search (user_interest, "
         "life_event, combined_audience). AGE, GENDER, PARENTAL_STATUS, INCOME (value: AGE_RANGE_18_24.., MALE/FEMALE/"
         "UNDETERMINED, PARENT/NOT_A_PARENT/UNDETERMINED, INCOME_RANGE_90_UP..). PLACEMENT (url of a site, or app_id "

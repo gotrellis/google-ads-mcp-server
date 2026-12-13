@@ -7,7 +7,8 @@ from typing import Any
 
 from google.ads.googleads.v26.enums.types.call_to_action_type import CallToActionTypeEnum
 
-from ..tools import _area, _media
+from .. import settings
+from ..tools import _media
 from ..tools._engine import ItemChange
 from . import images
 from .tree import _Ids, _rn
@@ -58,22 +59,6 @@ class Launch:
 
     def lookalike(self, entry: Any, where: str) -> ItemChange:
         """A new lookalike user list (Demand Gen only), to be sent before whatever names it by ``.key``."""
-        if not isinstance(entry, dict):
-            raise ValueError(f"{where}: a lookalike is {{name, seed_user_list_ids, expansion_level, country_codes}}.")
-        name = str(entry.get("name") or "").strip()
-        if not name:
-            raise ValueError(f"{where}: a lookalike needs a name.")
-        seeds = [_area.digits(s, "A seed user list id") for s in entry.get("seed_user_list_ids") or []]
-        if not seeds:
-            raise ValueError(f"{where}: a lookalike needs at least one seed user list id.")
-        level = str(entry.get("expansion_level") or "").upper()
-        if level not in ("NARROW", "BALANCED", "BROAD"):
-            raise ValueError(f"{where}: expansion_level is NARROW, BALANCED or BROAD.")
-        countries = [str(c).strip().upper() for c in entry.get("country_codes") or []]
-        if not countries or not all(len(c) == 2 and c.isalpha() for c in countries):
-            raise ValueError(f"{where}: a lookalike needs country_codes, two-letter ISO country codes like US.")
-        return ItemChange(
-            resource="user_list", key=_rn(self.cid, "userLists", self.ids.next()), operation="CREATE", temp_id=True,
-            fields={"name": name, "lookalike_user_list.seed_user_list_ids": [int(s) for s in seeds],
-                    "lookalike_user_list.expansion_level": level, "lookalike_user_list.country_codes": countries},
-            entity="Lookalike audience", name=f"lookalike audience '{name}'")
+        fields = settings.lookalike(entry, where)
+        return ItemChange(resource="user_list", key=_rn(self.cid, "userLists", self.ids.next()), operation="CREATE",
+                          temp_id=True, fields=fields, entity="Lookalike audience", name=f"lookalike audience '{fields['name']}'")
