@@ -182,6 +182,10 @@ def _resource_of(segment: str) -> str:
     return snake[:-3] + "y" if snake.endswith("ies") else snake.removesuffix("s")
 
 
+#: Most children a removal's preview counts (a very large campaign stays one quick read per kind).
+STOPS_CAP = 10_000
+
+
 def removal(client: Any, cid: str, rn: str, kind: str) -> ItemChange:
     """A REMOVE of ``rn`` (a ``kind``: "campaign", "ad group"...) whose card says it is permanent and, for a campaign,
     ad group or asset group, what it stops. A count that can't be read is left out: a count is never worth a refusal."""
@@ -197,10 +201,11 @@ def removal(client: Any, cid: str, rn: str, kind: str) -> ItemChange:
     try:
         for child, word, extra in STOPS.get(segment, ()):
             query = (f"SELECT {child}.resource_name FROM {child} WHERE {resource}.resource_name = '{rn}' "
-                     f"AND {child}.status != 'REMOVED'{extra}")
+                     f"AND {child}.status != 'REMOVED'{extra} LIMIT {STOPS_CAP + 1}")
             count = len(_planning.with_retry(lambda q=query: list(service.search(customer_id=cid, query=q))))
             if count:
-                stops.append(f"{count} {word}{'' if count == 1 else 's'}")
+                many = f"more than {STOPS_CAP:,}" if count > STOPS_CAP else str(count)
+                stops.append(f"{many} {word}{'' if count == 1 else 's'}")
     except Exception:
         stops = []
     if stops:

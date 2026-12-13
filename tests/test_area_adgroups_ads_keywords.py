@@ -695,6 +695,18 @@ class AdGroupSettingTests(unittest.TestCase):
             _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "status": "REMOVED", "name": "x"}])
         out = _call(manage_ad_groups, KeywordFake(_state()), items=[{"ad_group_id": "7", "status": "REMOVED", "name": None}])
         self.assertEqual(out["change_items"][0]["operation"], "REMOVE")  # a null key is not a change
+        from unittest import mock
+
+        from google_ads_mcp.tools import _area
+
+        queries = []
+        ads = Counting(_state())
+        search = ads.search
+        ads.search = lambda customer_id, query: queries.append(query) or search(customer_id, query)
+        with mock.patch.object(_area, "STOPS_CAP", 2):  # a very large ad group: the count stops at the cap
+            out = _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "status": "REMOVED"}])
+        self.assertEqual(out["change_items"][0]["warnings"][1], "It also stops 2 ads and more than 2 keywords.")
+        self.assertTrue(any("FROM ad_group_criterion" in q and q.endswith("LIMIT 3") for q in queries))
 
     def test_target_cpc_and_cpv(self):
         ads = KeywordFake(_state())
