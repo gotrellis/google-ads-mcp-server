@@ -314,6 +314,18 @@ class RetailTests(unittest.TestCase):
             _build(_tree(group=_group(listing_filters={"dimension": "brand", "children": [{"value": None}]})))
 
 
+    def test_page_filters_on_a_non_retail_group(self):
+        items = _build(_tree(group=_group(listing_filters={"pages": [{"url_contains": "/sale"}, {"url_contains": "/new"}]})))
+        filters = _by(items, "asset_group_listing_group_filter")
+        self.assertEqual([f.fields["case_value.webpage.conditions"] for f in filters],
+                         [[{"url_contains": "/sale"}], [{"url_contains": "/new"}]])
+        self.assertEqual({(f.fields["type"], f.fields["listing_source"]) for f in filters}, {("UNIT_INCLUDED", "WEBPAGE")})
+        self.assertFalse(any("parent_listing_group_filter" in f.fields for f in filters))  # Google: page filters are roots
+        retail = _campaign(retail=True, merchant_id="123456")
+        with self.assertRaisesRegex(ValueError, "without a product feed"):
+            _build({"campaign": retail, "asset_groups": [_group(listing_filters={"pages": [{"labels": ["sale"]}]})]})
+
+
 class ExistingCampaignTests(unittest.TestCase):
     def test_adds_only_the_asset_group(self):
         items = _build({"campaign_id": "555", "asset_groups": [_group()]})

@@ -156,7 +156,6 @@ AssetGroupAsset:
 
 AssetGroupListingGroupFilter:
   case_value.retail_filter_bundle: "Google: retail filter bundles (Retail Product Tags) are for allowlisted accounts only, as at launch (launch exclusions)"
-  case_value.webpage: "out on purpose: a URL filter on a page feed (listing_source WEBPAGE) for a non-retail Performance Max asset group; Qore's product filters are Merchant Center listings (SHOPPING), and a page feed's pages and labels change with manage_assets PAGE_FEED"
 
 UserList:
   account_user_list_status: "pending: F11"

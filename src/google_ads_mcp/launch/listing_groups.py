@@ -10,6 +10,10 @@ root with no children is the single group "All products"). ``change`` applies SP
 and ``rebuild_items`` removes each changed node (and, for UNSPLIT, everything under it, children first) and recreates it,
 with its new children, in one request; ``replace_items`` removes a whole tree and builds a new one in one request.
 Remove-and-rebuild is Google's way to change listing groups (research/03 §2.11, research/02 §3.4).
+
+A non-retail Performance Max asset group filters pages instead: ``{"pages": [{"url_contains": [...]} | {"labels":
+[...]}]}``. Each entry is one filter (its conditions all have to match); a page matching any filter serves. Google keeps
+every page filter a root of its own (listing_source WEBPAGE, PAGE_FEED_FILTER_HAS_PARENT), all of one kind.
 """
 
 from __future__ import annotations
@@ -223,8 +227,75 @@ def ad_group_items(cid: str, ids: _Ids, ad_group_key: str, tree: dict[str, Any] 
                   make=lambda n, key, parent: _criterion(n, key, parent, ad_group_key, manual_cpc, default_bid_micros))
 
 
+#: A page filter's condition: the answer's key -> (Google's condition field, the words a card uses).
+PAGE_CONDITIONS = {"url_contains": ("url_contains", "pages whose URL contains"),
+                   "labels": ("custom_label", "pages with the page feed label")}
+
+
+def is_pages(tree: Any) -> bool:
+    """Whether a filter answer is page filters (a non-retail asset group) rather than a product tree."""
+    return isinstance(tree, dict) and "pages" in tree
+
+
+def _page_words(key: str, values: list[str]) -> str:
+    return f"{PAGE_CONDITIONS[key][1]} " + " and ".join(f'"{v}"' for v in values)
+
+
+def _page_items(cid: str, ids: _Ids, asset_group_key: str, tree: dict[str, Any]) -> list[ItemChange]:
+    """One root filter per entry of ``tree["pages"]``, checked as Google checks them."""
+    pages = tree.get("pages")
+    if not isinstance(pages, list) or set(tree) != {"pages"}:
+        raise ValueError("Page filters are {pages: [{url_contains: [text]} or {labels: [page feed label]}]}.")
+    out, kinds, seen = [], set(), set()
+    owner = asset_group_key.rsplit("/", 1)[-1]
+    for i, page in enumerate(pages):
+        given = [k for k in PAGE_CONDITIONS if isinstance(page, dict) and page.get(k)]
+        if len(given) != 1:
+            raise ValueError(f"Page filter {i + 1} takes url_contains or labels, one of them.")
+        key = given[0]
+        raw = page[key] if isinstance(page[key], list) else [page[key]]
+        values = [str(v).strip() for v in raw]
+        if not all(values):
+            raise ValueError(f"Page filter {i + 1} has an empty condition.")
+        if tuple(sorted(values)) in seen:
+            raise ValueError(f"Page filter {i + 1} repeats another; Google takes each page filter once.")
+        seen.add(tuple(sorted(values)))
+        kinds.add(key)
+        words = _page_words(key, values)
+        out.append(ItemChange(
+            resource="asset_group_listing_group_filter", key=_rn(cid, "assetGroupListingGroupFilters", f"{owner}~{ids.next()}"),
+            operation="CREATE", entity="Page filter", name=f"Page filter: {words}",
+            fields={"asset_group": asset_group_key, "type": "UNIT_INCLUDED", "listing_source": "WEBPAGE",
+                    "case_value.webpage.conditions": [{PAGE_CONDITIONS[key][0]: v} for v in values]},
+            labels={"asset_group": "", "listing_source": "", "case_value.webpage.conditions": "", "type": "serves on"},
+            shown_as={"UNIT_INCLUDED": words}, write_only=["case_value.webpage.conditions"]))
+    if len(kinds) > 1:
+        raise ValueError("Google takes page filters of one kind in an asset group: all by URL text or all by page feed label.")
+    return out
+
+
+def read_pages(client: Any, cid: str, asset_group_key: str) -> list[ItemChange]:
+    """The removes of an asset group's page filters, named in words."""
+    query = ("SELECT asset_group_listing_group_filter.resource_name, asset_group_listing_group_filter.case_value.webpage.conditions "
+             f"FROM asset_group_listing_group_filter WHERE asset_group_listing_group_filter.asset_group = '{asset_group_key}' "
+             "AND asset_group_listing_group_filter.listing_source = 'WEBPAGE'")
+    service = client.get_service("GoogleAdsService")
+    out = []
+    for row in _planning.with_retry(lambda: list(service.search(customer_id=cid, query=query))):
+        obj = row.asset_group_listing_group_filter
+        conditions = list(obj.case_value.webpage.conditions)
+        key = "labels" if conditions and not conditions[0].url_contains else "url_contains"
+        values = [c.custom_label if key == "labels" else c.url_contains for c in conditions]
+        out.append(ItemChange(resource="asset_group_listing_group_filter", key=obj.resource_name, operation="REMOVE",
+                              entity="Page filter", name=f"Page filter: {_page_words(key, values)}"))
+    return out
+
+
 def asset_group_items(cid: str, ids: _Ids, asset_group_key: str, tree: dict[str, Any] | None) -> list[ItemChange]:
-    """Performance Max retail: the asset group's listing filters. No bids; an excluded group is an excluded unit."""
+    """Performance Max: the asset group's listing filters, a product tree (retail) or page filters (``is_pages``). No
+    bids; an excluded group is an excluded unit."""
+    if is_pages(tree):
+        return _page_items(cid, ids, asset_group_key, tree)
     _no_bids(tree)
     return _items(cid, ids, asset_group_key, tree, resource="asset_group_listing_group_filter",
                   segment="assetGroupListingGroupFilters", make=lambda n, key, parent: _filter(n, key, parent, asset_group_key))
@@ -450,17 +521,25 @@ def _remove(resource: str, rn: str, path: str) -> ItemChange:
 
 
 def replace_items(cid: str, ids: _Ids, owner_key: str, old: dict[str, Any] | None, new: Any, *, manual_cpc: bool,
-                  default_bid_micros: int | None = None) -> list[ItemChange]:
-    """One request replacing a whole tree: every node of ``old`` (a read tree, or None) removed, every child before its
-    parent, then ``new`` (a tree as at launch, None for one group of all products) checked and created as at launch.
-    A new Shopping group may set its status and URL options, and passes them to the groups under it."""
+                  default_bid_micros: int | None = None, old_pages: list[ItemChange] = ()) -> list[ItemChange]:
+    """One request replacing a whole tree: ``old_pages`` (``read_pages``) and every node of ``old`` (a read tree, or
+    None) removed, every child before its parent, then ``new`` (a tree as at launch, None for one group of all products,
+    or page filters) checked and created as at launch. A new Shopping group may set its status and URL options, and
+    passes them to the groups under it."""
     if new is not None and not isinstance(new, dict):
         raise ValueError("tree is null (one group of all products) or {dimension, children: [{value, ...}]}.")
     resource = _TREES[owner_key.split("/")[2]][0]
-    removes = []
+    if is_pages(new):
+        if resource == "ad_group_criterion":
+            raise ValueError("Page filters are for Performance Max asset groups; a Shopping ad group filters products.")
+        if old is not None:
+            raise ValueError("This asset group filters Merchant Center products (retail); page filters are for an asset "
+                             "group without a product feed.")
+        return [*old_pages, *_page_items(cid, ids, owner_key, new)]
+    removes = list(old_pages)
     if old is not None:
         paths = {n.id: n.path for n in _flatten(old)}
-        removes = [_remove(resource, rn, paths[rn]) for rn in _children_first(old)]
+        removes += [_remove(resource, rn, paths[rn]) for rn in _children_first(old)]
     if new is not None:
         new = _new(new)
         _inherit(new, {}, "The new product groups")

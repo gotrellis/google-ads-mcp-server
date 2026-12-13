@@ -471,8 +471,10 @@ pmax_asset_group:
         path: asset_group_listing_group_filter.case_value
         covers: [asset_group_listing_group_filter.asset_group, asset_group_listing_group_filter.parent_listing_group_filter,
                  asset_group_listing_group_filter.type_, asset_group_listing_group_filter.listing_source]
-        text: "Which products (retail only; leave empty for all products): {dimension, children: [{value (null = everything
-          else), excluded, dimension, children}]}"
+        text: "Which products (retail; leave empty for all products): {dimension, children: [{value (null = everything
+          else), excluded, dimension, children}]}. Without a product feed, which pages (leave empty for every page):
+          {pages: [{url_contains: [text]} or {labels: [page feed label]}]}, each entry one filter whose conditions all
+          match, all of one kind; needs text customization on"
         kind: object
 
   - step: More settings

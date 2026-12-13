@@ -210,8 +210,12 @@ def _asset_group(launch: Launch, campaign_key: str, group: dict[str, Any], index
                         ref=ref), *links.items, *_signals(launch, key, a, where, ref)]
     filters, refused = a.get("listing_filters"), Refusals()
     with refused.part(f"{ref}.listing_filters"):
-        if retail is False and filters:
+        pages = listing_groups.is_pages(filters)
+        if retail is False and filters and not pages:
             raise ValueError(f"{where}: product filters need a Merchant Center feed; turn on retail for the campaign.")
+        if retail and pages:
+            raise ValueError(f"{where}: page filters are for a campaign without a product feed; a retail asset group "
+                             "filters products.")
         if retail or filters:  # a retail group serves only with a filter tree: none given is "All products"
             for item in listing_groups.asset_group_items(launch.cid, launch.ids, key, filters):
                 item.ref = f"{ref}.listing_filters"

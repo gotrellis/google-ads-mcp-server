@@ -26,7 +26,8 @@ ACTIONS = ("BID", "SPLIT", "UNSPLIT", "EXCLUDE", "INCLUDE", "REPLACE_TREE")
 #: value is changed by rebuilding (REPLACE_TREE, SPLIT, UNSPLIT), Google's way for listing groups.
 CHANGES: dict[str, frozenset[str]] = {
     "AdGroupCriterion": frozenset({"cpc_bid_micros"}),
-    "AssetGroupListingGroupFilter": frozenset(f"case_value.{member}" for member, _ in listing_groups._MEMBER.values()),
+    "AssetGroupListingGroupFilter": frozenset({*(f"case_value.{member}" for member, _ in listing_groups._MEMBER.values()),
+                                               "case_value.webpage"}),
 }
 
 TOOL = Tool(
@@ -45,7 +46,11 @@ TOOL = Tool(
         "REPLACE_TREE {ad_group_id | asset_group_id, tree} replaces the whole tree in one request: tree null is one group "
         "of all products, else {dimension, children: [{value (null: Everything else, exactly one per split), bid?, "
         "excluded?, dimension?, children?, status?, URL options?}]}, under Manual CPC a group without bid takes the ad "
-        "group's default bid; send it alone for that group. Find them with search on "
+        "group's default bid; send it alone for that group. A Performance Max asset group without a product feed filters "
+        "pages instead: tree {pages: [{url_contains: [text]} | {labels: [page feed label]}]}, each entry one filter (all "
+        "its conditions match), a page matching any serves, all of one kind; [] serves every page; Google needs the "
+        "campaign's text customization on, and labels need the page feed on the campaign (manage_assets PAGE_FEED). "
+        "Find them with search on "
         "ad_group_criterion where type = LISTING_GROUP, or on asset_group_listing_group_filter." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -166,8 +171,9 @@ def _rebuilt(client: Any, cid: str, trees: dict[str, list[dict[str, Any]]], seen
             if len(items) > 1:
                 raise ValueError("REPLACE_TREE replaces the whole tree; send it alone for that ad group or asset group.")
             default = int(_area.current(client, cid, "ad_group", owner, ["cpc_bid_micros"]).get("cpc_bid_micros") or 0) if manual else 0
+            pages = listing_groups.read_pages(client, cid, owner) if "/assetGroups/" in owner else []
             out += listing_groups.replace_items(cid, ids, owner, tree, items[0]["tree"], manual_cpc=manual,
-                                                default_bid_micros=default or None)
+                                                default_bid_micros=default or None, old_pages=pages)
             continue
         changed = set()
         for item in items:

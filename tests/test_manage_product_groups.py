@@ -53,7 +53,7 @@ def _brand_tree():
 class _TreeAds(FakeAds):
     """FakeAds that also answers the tree read: the ad group's listing groups, the asset group's filters."""
 
-    def __init__(self, nodes=(), filters=(), strategy="MANUAL_CPC"):
+    def __init__(self, nodes=(), filters=(), strategy="MANUAL_CPC", pages=()):
         state = {
             AG: ("ad_group", {"campaign": CAMPAIGN, "name": "Rugs"}),
             CAMPAIGN: ("campaign", {"bidding_strategy_type": strategy}),
@@ -62,12 +62,14 @@ class _TreeAds(FakeAds):
             **{f.resource_name: ("asset_group_listing_group_filter", {}) for f in filters},
         }
         super().__init__(state)
-        self.nodes, self.filters, self.tree_reads = list(nodes), list(filters), 0
+        self.nodes, self.filters, self.pages, self.tree_reads = list(nodes), list(filters), list(pages), 0
 
     def search(self, customer_id, query):
         if "ad_group_criterion.ad_group =" in query:
             self.tree_reads += 1
             return [NS(ad_group_criterion=n) for n in self.nodes]
+        if "listing_source = 'WEBPAGE'" in query:
+            return [NS(asset_group_listing_group_filter=f) for f in self.pages]
         if "asset_group_listing_group_filter.asset_group =" in query:
             self.tree_reads += 1
             return [NS(asset_group_listing_group_filter=f) for f in self.filters]
@@ -336,6 +338,26 @@ class UnsplitAndReplaceTests(unittest.TestCase):
         ops = [op["asset_group_listing_group_filter_operation"] for op in _ops(ads)]
         self.assertEqual([op.get("remove") for op in ops[:3]], [_filter(2), _filter(3), _filter(1)])
         self.assertEqual([op["create"]["type"] for op in ops[3:]], ["SUBDIVISION", "UNIT_EXCLUDED", "UNIT_INCLUDED"])
+
+    def test_page_filters_replace_in_one_request_with_lines_in_words(self):
+        old = AssetGroupListingGroupFilter(resource_name=_filter(9), id=9, type_="UNIT_INCLUDED", listing_source="WEBPAGE",
+                                           case_value={"webpage": {"conditions": [{"url_contains": "/old"}]}})
+        ads = _TreeAds(pages=[old])
+        ads.state[_filter(9)] = ("asset_group_listing_group_filter", {})
+        out = _call(ads, items=[{"asset_group_id": "5", "action": "REPLACE_TREE",
+                                 "tree": {"pages": [{"url_contains": ["/sale", "summer"]}]}}])
+        ops = [op["asset_group_listing_group_filter_operation"] for op in _ops(ads)]
+        self.assertEqual(ops[0], {"remove": _filter(9)})
+        self.assertEqual(ops[1]["create"], {
+            "asset_group": GROUP, "type": "UNIT_INCLUDED", "listing_source": "WEBPAGE",
+            "case_value": {"webpage": {"conditions": [{"url_contains": "/sale"}, {"url_contains": "summer"}]}}})
+        lines = [(c["operation"], c["primary_key_readable"], c["value_readable"]) for c in out["change_items"]]
+        self.assertIn(("REMOVE", 'Page filter: pages whose URL contains "/old"', "removed"), lines)
+        self.assertIn(("CREATE", 'Page filter: pages whose URL contains "/sale" and "summer"',
+                       'pages whose URL contains "/sale" and "summer"'), lines)
+        with self.assertRaisesRegex(ValueError, "one kind"):
+            _call(_TreeAds(), items=[{"asset_group_id": "5", "action": "REPLACE_TREE",
+                                      "tree": {"pages": [{"url_contains": "/sale"}, {"labels": ["summer"]}]}}])
 
     def test_replace_tree_goes_alone_and_is_checked_as_at_launch(self):
         with self.assertRaisesRegex(ValueError, "alone"):
