@@ -369,6 +369,11 @@ def radius(target: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("A radius is more than 0, in MILES or KILOMETERS.")
     fields: dict[str, Any] = {"proximity.radius": distance, "proximity.radius_units": units}
     if isinstance(target.get("address"), dict) and target["address"]:
+        from google.ads.googleads.v26.common.types.criteria import AddressInfo
+
+        known = list(AddressInfo.meta.fields)
+        if (unknown := sorted(set(target["address"]) - set(known))):
+            raise ValueError(f"An address takes {', '.join(known)}; not {', '.join(unknown)}.")
         fields.update({f"proximity.address.{k}": v for k, v in target["address"].items()})
     elif target.get("latitude") is not None and target.get("longitude") is not None:
         fields.update({"proximity.geo_point.latitude_in_micro_degrees": round(float(target["latitude"]) * 1e6),
@@ -378,15 +383,16 @@ def radius(target: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
-def audience(cid: str, answer: Any, segments: Iterable[str] = ("user_list", "user_interest", "combined_audience")
-             ) -> dict[str, Any]:
-    """One audience segment of ``segments`` ({user_list | user_interest | combined_audience: id}, bid_modifier?)."""
+def audience(cid: str, answer: Any, segments: Iterable[str] = ("user_list", "user_interest", "combined_audience"),
+             label: str | None = None) -> dict[str, Any]:
+    """One audience segment of ``segments`` ({user_list | user_interest | combined_audience: id}, bid_modifier?).
+    ``label`` names the id in a refusal as the caller's input calls it (``audience_id``); else the segment's key."""
     segments = tuple(segments)
     given = [k for k in segments if isinstance(answer, dict) and answer.get(k)]
     if len(given) != 1:
         raise ValueError(f"An audience names one segment: {', '.join(segments)} (with its id).")
     field, segment = SEGMENTS[given[0]]
-    fields: dict[str, Any] = {field: f"customers/{cid}/{segment}/{digits(answer[given[0]], given[0])}"}
+    fields: dict[str, Any] = {field: f"customers/{cid}/{segment}/{digits(answer[given[0]], label or given[0])}"}
     if answer.get("bid_modifier") is not None:
         fields["bid_modifier"] = float(answer["bid_modifier"])
     return fields
@@ -499,6 +505,8 @@ def ad_schedule(slot: dict[str, Any], bid_adjustments: bool = True) -> dict[str,
     if day not in DAYS:
         raise ValueError("An ad schedule's day is MONDAY to SUNDAY.")
     try:
+        if any(isinstance(slot[k], float) and not slot[k].is_integer() for k in ("start_hour", "end_hour")):
+            raise ValueError  # int(9.5) would be 9: a half hour is start_minute 30
         start, end = int(slot["start_hour"]), int(slot["end_hour"])
     except (KeyError, TypeError, ValueError):
         raise ValueError("An ad schedule needs start_hour and end_hour: whole hours 0-24, e.g. 9 and 17.") from None

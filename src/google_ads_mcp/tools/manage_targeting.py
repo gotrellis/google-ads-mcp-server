@@ -155,11 +155,12 @@ def _criterion_fields(client: Any, cid: str, item: dict[str, Any], kind: str) ->
         if not (item.get("audience_id") or item.get("custom_audience_id")):
             raise ValueError("AUDIENCE needs audience_id (a user list) or custom_audience_id (a custom segment).")
         segment, word = ("custom_audience", "Custom segment") if item.get("custom_audience_id") else ("user_list", "Audience")
-        fields = settings.audience(cid, {segment: item.get("custom_audience_id") or item["audience_id"]}, [segment])
+        fields = settings.audience(cid, {segment: item.get("custom_audience_id") or item["audience_id"]}, [segment],
+                                   "custom_audience_id" if segment == "custom_audience" else "audience_id")
         return fields, [(fields[settings.SEGMENTS[segment][0]], word)]
     if kind in ("USER_INTEREST", "COMBINED_AUDIENCE"):
         segment = kind.lower()
-        fields = settings.audience(cid, {segment: _need(item, f"{segment}_id", kind)}, [segment])
+        fields = settings.audience(cid, {segment: _need(item, f"{segment}_id", kind)}, [segment], f"{segment}_id")
         return fields, [(fields[settings.SEGMENTS[segment][0]], _word(kind))]
     if kind == "LIFE_EVENT":
         fields = settings.life_event(_need(item, "life_event_id", kind))
@@ -203,10 +204,15 @@ def _criterion_fields(client: Any, cid: str, item: dict[str, Any], kind: str) ->
     raise ValueError(f"{kind} can't be added; use SET_ADJUSTMENT for devices.")
 
 
-def _places_on_ad_group(client: Any, cid: str, campaign: str) -> bool:
-    """Whether the campaign's ad groups hold their own locations and languages (Demand Gen, per-ad-group targeting)."""
-    now = _area.current(client, cid, "campaign", campaign, ["advertising_channel_type", "demand_gen_campaign_settings.upgraded_targeting"])
-    return now.get("advertising_channel_type") == "DEMAND_GEN" and bool(now.get("demand_gen_campaign_settings.upgraded_targeting"))
+def _places_on_ad_group(client: Any, cid: str, campaign: str, known: dict[str, bool]) -> bool:
+    """Whether the campaign's ad groups hold their own locations and languages (Demand Gen, per-ad-group targeting);
+    ``known`` keeps the answer per campaign for the call."""
+    if campaign not in known:
+        now = _area.current(client, cid, "campaign", campaign, ["advertising_channel_type",
+                                                                "demand_gen_campaign_settings.upgraded_targeting"])
+        known[campaign] = (now.get("advertising_channel_type") == "DEMAND_GEN"
+                           and bool(now.get("demand_gen_campaign_settings.upgraded_targeting")))
+    return known[campaign]
 
 
 def _device(client: Any, cid: str, item: dict[str, Any], ad_group: str | None, campaign: str) -> ItemChange:
@@ -264,6 +270,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     changes: list[ItemChange] = []
     pending: list[tuple[ItemChange, _area.Parts]] = []
     seen: dict[str, tuple[str, int]] = {}
+    places: dict[str, bool] = {}
     for index, item in enumerate(_area.items_of(arguments)):
         campaign_id = _area.digits(item.get("campaign_id"), "campaign_id")
         campaign = f"customers/{cid}/campaigns/{campaign_id}"
@@ -277,7 +284,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                 raise ValueError("Devices are always targeted; use SET_ADJUSTMENT (0 excludes a device).")
             changes.append(_noted(client, cid, campaign, "DEVICE", _device(client, cid, item, ad_group, campaign), seen))
             continue
-        if ad_group and (kind in CAMPAIGN_ONLY or kind in ("LOCATION", "LANGUAGE") and not _places_on_ad_group(client, cid, campaign)):
+        if ad_group and (kind in CAMPAIGN_ONLY or kind in ("LOCATION", "LANGUAGE") and not _places_on_ad_group(client, cid, campaign, places)):
             if kind in CAMPAIGN_ONLY:
                 raise ValueError(f"{_word(kind)} is set on the campaign, not the ad group: give campaign_id without ad_group_id.")
             raise ValueError(f"{_word(kind)} is set on the campaign here: only a Demand Gen campaign with per-ad-group targeting "

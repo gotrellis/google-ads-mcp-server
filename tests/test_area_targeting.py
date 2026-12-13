@@ -225,6 +225,23 @@ class NewKindTests(unittest.TestCase):
                                                      "address": {"city_name": "Austin", "country_code": "US"}})
         self.assertEqual(_lines(out), [("10 miles around Austin, US", "added")])
 
+    def test_radius_by_coordinates(self):
+        ads = FakeAds({})
+        _call(ads, items=[{"campaign_id": "11", "kind": "PROXIMITY", "action": "ADD", "radius": 5,
+                           "latitude": 30.2672, "longitude": -97.7431}])
+        self.assertEqual(_create(ads)["proximity"], {"radius": 5.0, "radius_units": "KILOMETERS", "geo_point": {
+            "latitude_in_micro_degrees": 30_267_200, "longitude_in_micro_degrees": -97_743_100}})
+
+    def test_an_unknown_address_key_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, r"An address takes .*city_name.*; not town"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "PROXIMITY", "action": "ADD", "radius": 10,
+                                       "address": {"town": "Austin", "country_code": "US"}}])
+
+    def test_an_audience_id_refusal_names_the_input_key(self):
+        for key in ("audience_id", "custom_audience_id"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f"^{key} must be digits"):
+                _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "AUDIENCE", "action": "ADD", key: "abc"}])
+
     def test_radius_needs_a_place(self):
         with self.assertRaisesRegex(ValueError, "address or latitude"):
             _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "PROXIMITY", "action": "ADD", "radius": 10}])
@@ -297,6 +314,28 @@ class ModeStatusBidTests(unittest.TestCase):
         self.assertEqual(ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"]["update"],
                          {"resource_name": key, "cpm_bid_micros": 4_500_000})
 
+    def test_set_bid_follows_the_strategy(self):
+        key = f"customers/{CID}/adGroupCriteria/7~888"
+        for strategy, path, warned in (("MANUAL_CPV", "cpv_bid_micros", False), ("MANUAL_CPC", "cpc_bid_micros", False),
+                                       ("TARGET_SPEND", "cpc_bid_micros", True)):
+            ads = FakeAds({key: ("ad_group_criterion", {"display_name": "Shoes", path: 0}),
+                           **_campaign_state(channel="VIDEO" if strategy == "MANUAL_CPV" else "SEARCH", strategy=strategy)})
+            out = _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "AUDIENCE", "action": "SET_BID",
+                                     "criterion_id": "888", "bid": 0.25}])
+            with self.subTest(strategy=strategy):
+                self.assertEqual(ads.requests[0]["mutate_operations"][0]["ad_group_criterion_operation"]["update"],
+                                 {"resource_name": key, path: 250_000})
+                self.assertEqual(bool(out["change_items"][0]["warnings"]), warned)
+
+    def test_hours_are_whole(self):
+        with self.assertRaisesRegex(ValueError, "whole hours"):
+            _call(FakeAds({}), items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY",
+                                       "start_hour": 9.5, "end_hour": 17}])
+        ads = FakeAds({})
+        _call(ads, items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY",
+                           "start_hour": 9.0, "end_hour": "17"}])
+        self.assertEqual((_create(ads)["ad_schedule"]["start_hour"], _create(ads)["ad_schedule"]["end_hour"]), (9, 17))
+
     def test_quarter_hour_schedule(self):
         ads = FakeAds({})
         out = _call(ads, items=[{"campaign_id": "11", "kind": "AD_SCHEDULE", "action": "ADD", "day": "MONDAY", "start_hour": 9,
@@ -321,6 +360,21 @@ class AdGroupLocationTests(unittest.TestCase):
         ads = FakeAds(_campaign_state(channel="DEMAND_GEN", upgraded=True))
         _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "LOCATION", "action": "ADD", "location_id": "2840"}])
         self.assertEqual(_group_create(ads), {"ad_group": GROUP, "location": {"geo_target_constant": "geoTargetConstants/2840"}})
+
+    def test_demand_gen_ad_group_language(self):
+        _planning._LANGUAGES["english"] = ("languageConstants/1000", "English")
+        ads = FakeAds(_campaign_state(channel="DEMAND_GEN", upgraded=True))
+        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "LANGUAGE", "action": "ADD", "language": "English"}])
+        self.assertEqual(_group_create(ads), {"ad_group": GROUP, "language": {"language_constant": "languageConstants/1000"}})
+
+    def test_the_campaign_is_read_once_for_many_ad_group_places(self):
+        ads = FakeAds(_campaign_state(channel="DEMAND_GEN", upgraded=True))
+        queries = []
+        search = ads.search
+        ads.search = lambda customer_id, query: queries.append(query) or search(customer_id, query)
+        _call(ads, items=[{"campaign_id": "11", "ad_group_id": "7", "kind": "LOCATION", "action": "ADD", "location_id": loc}
+                          for loc in ("2840", "2124", "2826")])
+        self.assertEqual(sum("upgraded_targeting" in q for q in queries), 1)
 
     def test_search_ad_group_location_refused(self):
         with self.assertRaisesRegex(ValueError, "Demand Gen campaign with per-ad-group targeting"):

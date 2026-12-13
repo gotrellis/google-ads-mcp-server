@@ -238,10 +238,10 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
             items.append(created)
             criterion({"user_list.user_list": created.key}, f"audience {created.name}", created.ref)
             continue
-        ident = _area.digits(entry[segment], segment)
-        field, resource_segment = SEGMENTS[segment]
-        criterion({field: _rn(cid, resource_segment, ident)}, f"audience {segment.replace('_', ' ')} {ident}",
-                  f"{ref}.audiences[{i}]")
+        # The shared builder (D68); Demand Gen ad groups take no audience bid adjustment, so only the segment goes in.
+        fields = settings.audience(cid, {segment: entry[segment]}, SEGMENTS, segment)
+        ident = next(iter(fields.values())).rsplit("/", 1)[-1]
+        criterion(fields, f"audience {segment.replace('_', ' ')} {ident}", f"{ref}.audiences[{i}]")
     for demo in a.get("demographics") or []:
         field, value = demographic(demo, where)
         criterion({field: value, "negative": True}, f"excluded {value.lower()}")
