@@ -35,6 +35,14 @@ def _ns(**kw):
     return SimpleNamespace(**kw)
 
 
+class NegativePlacementTests(unittest.TestCase):
+    def test_placements_at_campaign_or_ad_group_level_are_refused_in_words(self):
+        for level in ("CAMPAIGN", "AD_GROUP"):
+            with self.subTest(level=level), self.assertRaisesRegex(ValueError, "placement exclusion list .* manage_targeting"):
+                _call(manage_negative_keywords, FakeAds({}), operation="CREATE", level=level, target_id="11",
+                      placements=[{"url": "example.com"}])
+
+
 class ReplaceTests(unittest.TestCase):
     def test_replace_match_type_one_call(self):
         ads = KeywordFake(_state())
@@ -51,6 +59,21 @@ class ReplaceTests(unittest.TestCase):
                         items=[{"ad_group_id": "7", "criterion_id": "555", "match_type": "EXACT"}], exempt_policy_keys=[KEY])
         self.assertIs(ads.requests[-1]["partial_failure"], False)  # all or nothing
         self.assertIn("status", applied)
+
+    def test_replace_carries_landing_pages_and_url_options(self):
+        state = _state()
+        state[KW][1].update({"final_urls": ["https://a.com/rugs"], "final_mobile_urls": ["https://m.a.com/rugs"],
+                             "tracking_url_template": "{lpurl}?k=1", "final_url_suffix": "src=kw",
+                             "url_custom_parameters": [{"key": "season", "value": "winter"}]})
+        ads = KeywordFake(state)
+        _call(manage_keywords, ads, operation="REPLACE",
+              items=[{"ad_group_id": "7", "criterion_id": "555", "match_type": "EXACT", "final_url_suffix": "src=new"}])
+        create = _ops(ads)[0]["create"]
+        self.assertEqual({k: create[k] for k in ("final_urls", "final_mobile_urls", "tracking_url_template",
+                                                 "final_url_suffix", "url_custom_parameters")},
+                         {"final_urls": ["https://a.com/rugs"], "final_mobile_urls": ["https://m.a.com/rugs"],
+                          "tracking_url_template": "{lpurl}?k=1", "final_url_suffix": "src=new",
+                          "url_custom_parameters": [{"key": "season", "value": "winter"}]})
 
     def test_replace_text_and_refuses_a_keyword_already_there(self):
         ads = KeywordFake(_state())
@@ -143,10 +166,21 @@ class BrandTests(unittest.TestCase):
             _call(manage_shared_negative_lists, FakeAds({}), operation="CREATE", items=[{"name": "B", "type": "BRAND"}])
 
     def test_add_and_remove_brands(self):
-        ads = FakeAds({})
+        member = f"customers/{CID}/sharedCriteria/44~13"
+        beta = _ns(shared_criterion=_ns(resource_name=member, brand=_ns(entity_id="13", display_name="Beta")))
+        ads = ScopeFake({SET: ("shared_set", {"type": "BRANDS"})}, {"FROM shared_criterion": []})
         _call(manage_shared_negative_lists, ads, operation="ADD_BRANDS", items=[{"shared_set_id": "44", "brands": [{"id": "13", "name": "Beta"}]}])
         self.assertEqual(_ops(ads)[0]["create"], {"shared_set": SET, "brand": {"entity_id": "13"}})
-        member = f"customers/{CID}/sharedCriteria/44~13"
+        ads = ScopeFake({SET: ("shared_set", {"type": "BRANDS"})}, {"FROM shared_criterion": [beta]})
+        out = _call(manage_shared_negative_lists, ads, operation="ADD_BRANDS", items=[{"shared_set_id": "44", "brands": [
+            {"id": "13", "name": "Beta"}, {"id": "14", "name": "Gamma"}, {"id": "14", "name": "Gamma"}]}])
+        self.assertEqual(_ops(ads), [{"create": {"shared_set": SET, "brand": {"entity_id": "14"}}}])  # Beta there, Gamma once
+        self.assertEqual([s["name"] for s in out["skipped"]], ["Beta", "Gamma"])
+        for kind, message in (("NEGATIVE_KEYWORDS", "is a negative keyword list; brands go only in a brand list"),
+                              ("", "was not found")):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, message):
+                _call(manage_shared_negative_lists, ScopeFake({SET: ("shared_set", {"type": kind})} if kind else {}, {}),
+                      operation="ADD_BRANDS", items=[{"shared_set_id": "44", "brands": [{"id": "13", "name": "Beta"}]}])
         ads = ScopeFake({}, {"FROM shared_criterion": [_ns(shared_criterion=_ns(resource_name=member, brand=_ns(entity_id="13", display_name="Beta")))]})
         out = _call(manage_shared_negative_lists, ads, operation="REMOVE_BRANDS", items=[{"shared_set_id": "44", "brands": ["13"]}])
         self.assertEqual(_ops(ads), [{"remove": member}])

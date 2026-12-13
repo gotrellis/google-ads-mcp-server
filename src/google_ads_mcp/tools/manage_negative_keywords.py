@@ -241,6 +241,10 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     level = str(arguments.get("level") or "").upper()
     if level not in LEVELS:
         raise ValueError("level must be CAMPAIGN, AD_GROUP, SHARED_SET or ACCOUNT.")
+    if level in ("CAMPAIGN", "AD_GROUP") and arguments.get("placements") is not None:
+        raise ValueError("Placements are excluded in a placement exclusion list (manage_shared_negative_lists CREATE type "
+                         "PLACEMENT, then level SHARED_SET here), or on the campaign or ad group with manage_targeting "
+                         "(kind PLACEMENT, exclude: true); level CAMPAIGN and AD_GROUP take keywords.")
     account = level == "ACCOUNT"
     if account:  # the account's negatives are the items of its one list
         level = "SHARED_SET"

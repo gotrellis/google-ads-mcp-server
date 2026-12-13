@@ -8,7 +8,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from . import _area
+from . import _area, _engine
 from ._engine import ItemChange
 from .manage_negative_keywords import _attached, _search
 
@@ -70,11 +70,40 @@ def _brand_member(cid: str, parent: str, shared: str, brand_id: str, name: str, 
                       labels={"brand.entity_id": "brand"}, shown_as={brand_id: name})
 
 
-def _remove_brands(client: Any, cid: str, rn: str, shared: str, item: dict[str, Any]) -> list[ItemChange]:
+def _brands_in(client: Any, cid: str, rn: str) -> dict[str, Any]:
+    """Brand id -> its shared criterion, for each brand in the list."""
     rows = _search(client, cid, "SELECT shared_criterion.resource_name, shared_criterion.brand.entity_id, "
                    f"shared_criterion.brand.display_name FROM shared_criterion WHERE shared_criterion.shared_set = '{rn}' "
                    "AND shared_criterion.type = 'BRAND'")
-    there = {str(r.shared_criterion.brand.entity_id): r.shared_criterion for r in rows}
+    return {str(r.shared_criterion.brand.entity_id): r.shared_criterion for r in rows}
+
+
+#: A list's type in words, for a refusal.
+TYPE_WORDS = {"NEGATIVE_KEYWORDS": "negative keyword", "NEGATIVE_PLACEMENTS": "placement exclusion",
+              "ACCOUNT_LEVEL_NEGATIVE_KEYWORDS": "account negative keyword"}
+
+
+def _add_brands(client: Any, cid: str, rn: str, shared: str, item: dict[str, Any], start: int,
+                skipped: list[dict[str, Any]]) -> list[ItemChange]:
+    """New brands in a brand list; a brand already there is skipped and said so."""
+    kind = str(_area.current(client, cid, "shared_set", rn, ["type"]).get("type") or "")
+    if kind in ("", *_engine.UNSET_ENUMS):
+        raise ValueError(f"List {shared} was not found in this account.")
+    if kind != "BRANDS":
+        raise ValueError(f"List {shared} is a {TYPE_WORDS.get(kind, kind.lower().replace('_', ' '))} list; brands go only in "
+                         "a brand list (CREATE type BRAND).")
+    there, out = set(_brands_in(client, cid, rn)), []
+    for brand_id, name in _brands(item):
+        if brand_id in there:
+            skipped.append({"shared_set_id": shared, "brand_id": brand_id, "name": name, "reason": "already in the list"})
+            continue
+        there.add(brand_id)
+        out.append(_brand_member(cid, rn, shared, brand_id, name, start + len(out)))
+    return out
+
+
+def _remove_brands(client: Any, cid: str, rn: str, shared: str, item: dict[str, Any]) -> list[ItemChange]:
+    there = _brands_in(client, cid, rn)
     out = []
     for brand_id, _ in _brands(item):
         if brand_id not in there:
@@ -125,6 +154,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         raise ValueError("operation must be CREATE, RENAME, REMOVE, ATTACH, DETACH, ADD_BRANDS or REMOVE_BRANDS.")
     changes: list[ItemChange] = []
     pending: list[tuple[ItemChange, _area.Parts]] = []
+    skipped: list[dict[str, Any]] = []
     for index, item in enumerate(_area.items_of(arguments)):
         if operation == "CREATE":
             name = str(item.get("name") or "").strip()
@@ -150,7 +180,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                       entity="Shared exclusion list", name_field="name"))
             continue
         if operation == "ADD_BRANDS":
-            changes += [_brand_member(cid, rn, shared, b, n, len(changes) + i) for i, (b, n) in enumerate(_brands(item))]
+            changes += _add_brands(client, cid, rn, shared, item, len(changes), skipped)
             continue
         if operation == "REMOVE_BRANDS":
             changes += _remove_brands(client, cid, rn, shared, item)
@@ -178,4 +208,5 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                                       name=name, reads=["status"]))
         pending.append((changes[-1], [(rn, "List"), " on ", (f"customers/{cid}/campaigns/{campaign}", "campaign")]))
     _area.name_all(client, cid, pending)
-    return _area.respond(client, arguments, cid, changes, atomic=operation == "CREATE" and any(c.temp_id for c in changes))
+    return _area.respond(client, arguments, cid, changes, {"skipped": skipped} if skipped else None,
+                         atomic=operation == "CREATE" and any(c.temp_id for c in changes))

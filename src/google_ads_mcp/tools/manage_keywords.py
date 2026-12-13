@@ -32,7 +32,7 @@ TOOL = Tool(
         "final_url; keywords already in the ad group are skipped. UPDATE (ad_group_id + criterion_id): status "
         "(ENABLED/PAUSED), cpc_bid, final_url. REMOVE (ad_group_id + criterion_id): can't be undone, pausing is the "
         "safer choice. REPLACE (ad_group_id + criterion_id + text and/or match_type): Google can't change a keyword's text "
-        "or match type in place, so this adds the new one (same bid, landing page and status) and removes the old in one "
+        "or match type in place, so this adds the new one (same bid, status, landing pages and URL options unless given) and removes the old in one "
         "all-or-nothing step; the new keyword starts without the old one's history. Create and update also take "
         "tracking_template, final_url_suffix, custom_parameters [{key, value}] (\"\" or [] clears), mobile_final_urls. "
         "exempt_policy_keys apply to a create (and a replace's new keyword), not to updates. Money in the account's currency." + _area.PREVIEW_NOTE
@@ -111,11 +111,16 @@ def _bid_warnings(client: Any, cid: str, ad_group: str, fields: dict[str, Any], 
     return [note] if note else []
 
 
+#: What a replaced keyword's successor carries over from it (its own values win).
+CARRIED = ("final_urls", "final_mobile_urls", "tracking_url_template", "final_url_suffix", "url_custom_parameters")
+
+
 def _replace(client: Any, cid: str, ad_group: str, key: str, item: dict[str, Any], known: dict[str, set], seen: dict,
              n: int) -> list[ItemChange]:
-    """The new keyword's create and the old one's remove: bid, landing page and status carry over, URL options as given."""
+    """The new keyword's create and the old one's remove: bid, status, landing pages and URL options carry over unless
+    the item gives its own."""
     old = _area.current(client, cid, "ad_group_criterion", key,
-                        ["keyword.text", "keyword.match_type", "cpc_bid_micros", "final_urls", "status"])
+                        ["keyword.text", "keyword.match_type", "cpc_bid_micros", "status", *CARRIED])
     if not old.get("keyword.text"):
         raise ValueError(f"Keyword {key.rsplit('~', 1)[-1]} was not found in this ad group.")
     match = str(item.get("match_type") or old["keyword.match_type"]).upper()
@@ -135,8 +140,7 @@ def _replace(client: Any, cid: str, ad_group: str, key: str, item: dict[str, Any
         fields["cpc_bid_micros"] = _area.micros(item["cpc_bid"], "cpc_bid")
     elif old.get("cpc_bid_micros"):
         fields["cpc_bid_micros"] = int(old["cpc_bid_micros"])
-    if old.get("final_urls") and not item.get("final_url"):
-        fields["final_urls"] = list(old["final_urls"])
+    fields.update({path: old[path] for path in CARRIED if old.get(path)})
     fields.update(_url_fields(item, True))
     create = ItemChange(resource="ad_group_criterion", key=f"customers/{cid}/adGroupCriteria/{key.split('/')[3].split('~')[0]}~-{n + 1}",
                         operation="CREATE", fields=fields, entity="Keyword", name=f"{text} ({match.lower()})", labels=LABELS,
