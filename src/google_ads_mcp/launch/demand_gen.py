@@ -85,9 +85,22 @@ def _card(launch: Launch, card: Any, i: int, final_urls: Any, where: str, ref: s
 
 
 def same_shapes(made: list[tuple[str, tuple[str, ...]]], where: str) -> None:
-    """Refuses new cards (``_card`` answers) whose images are not all of the same shapes."""
-    if len({shapes for _, shapes in made}) > 1:
-        raise ValueError(f"{where}: every card must have images of the same shapes.")
+    """Refuses new cards (``_card`` answers) with no landscape or square image shape in common: Google shows a carousel
+    in one aspect ratio across its cards (AdError.MISMATCHED_ASPECT_RATIOS); a card may carry another shape beside it.
+    (Unproven live which of a card's shapes Google matches on; Part L.)"""
+    shared = {"landscape_image", "square_image"}
+    for _, shapes in made:
+        shared &= set(shapes)
+    if made and not shared:
+        raise ValueError(f"{where}: every card needs an image of the same shape (all landscape, or all square).")
+
+
+def check_images(counts: dict[str, int], where: str) -> None:
+    """An image ad's images (shape answer -> how many it will hold): a landscape or square one, at most MAX_IMAGES."""
+    if not (counts.get("landscape_images") or counts.get("square_images")):
+        raise ValueError(f"{where}: an image ad needs a landscape or square image.")
+    if sum(counts.values()) > MAX_IMAGES:
+        raise ValueError(f"{where}: {sum(counts.values())} images; the most is {MAX_IMAGES}, all shapes together.")
 
 
 def _cards(launch: Launch, a: dict[str, Any], where: str, ref: str) -> list[dict[str, str]]:
@@ -137,11 +150,7 @@ def _ad(launch: Launch, group_key: str, ad: dict[str, Any], where: str, ref: str
         chars = CARD_CHARS if kind == "CAROUSEL" else LONG_CHARS
         fields[f"{info}.description"] = {"text": _text(a["description"], f"{where}: the description", chars)}
     if kind == "IMAGE":
-        if not (a.get("landscape_images") or a.get("square_images")):
-            raise ValueError(f"{where}: an image ad needs a landscape or square image.")
-        total = sum(len(a.get(k) or []) for k in IMAGES)
-        if total > MAX_IMAGES:
-            raise ValueError(f"{where}: {total} images; the most is {MAX_IMAGES}, all shapes together.")
+        check_images({k: len(a.get(k) or []) for k in IMAGES}, where)
         for answer, (field, field_type) in IMAGES.items():
             if a.get(answer):
                 fields[f"{info}.{field}"] = [{"asset": launch.image(e, field_type, f"{where}: image {i}",
@@ -247,6 +256,8 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
                 items.append(item)
     for j, ad in enumerate(ads):
         with refused.part(f"{ref}.ads[{j}]"):
+            if ad is not None and not isinstance(ad, dict):
+                raise ValueError(f"Ad {j + 1} in {where} must be an object holding its answers.")
             items += _ad(launch, key, dict(ad or {}), f"ad {j + 1} in {where}", f"{ref}.ads[{j}]", feed=feed)
     refused.check()
     return items
@@ -292,7 +303,8 @@ def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemCh
     refused = Refusals()
     for index, group in enumerate(groups):
         with refused.part(f"ad_groups[{index}]"):
-            items += _ad_group(launch, campaign_key, group or {}, index, ad_group_level=ad_group_level, feed=feed)
+            items += _ad_group(launch, campaign_key, {} if group is None else group, index,
+                               ad_group_level=ad_group_level, feed=feed)
     refused.check()
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")

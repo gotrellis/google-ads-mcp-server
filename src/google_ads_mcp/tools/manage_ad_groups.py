@@ -107,7 +107,12 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
     """The channel fields of an update (a strategy, or all seven selected channels) and the card's warnings."""
     if item.get("channels") is not None and item.get("selected_channels") is not None:
         raise ValueError(f"{where}: give channels (a strategy) or selected_channels, not both.")
-    campaign = str(_area.current(client, cid, "ad_group", key, ["campaign"]).get("campaign") or "")
+    paths = {c: f"{CONTROLS}.selected_channels.{c}" for c in CHANNELS}
+    # Its campaign and, for channels chosen one by one, its channels now: one read.
+    chosen_now = [] if item.get("channels") is not None else [f"{CONTROLS}.channel_config", f"{CONTROLS}.channel_strategy",
+                                                              *paths.values()]
+    now = _area.current(client, cid, "ad_group", key, ["campaign", *chosen_now])
+    campaign = str(now.get("campaign") or "")
     kind = _area.current(client, cid, "campaign", campaign, ["advertising_channel_type"]).get(
         "advertising_channel_type") if campaign else None
     if kind and kind != "DEMAND_GEN":  # not found: the engine says so
@@ -128,9 +133,6 @@ def _channels(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
         raise ValueError(f"{where}: unknown channel {unknown[0]!r}; choose from {', '.join(CHANNELS)}.")
     if not all(isinstance(v, bool) for v in named.values()):
         raise ValueError(f"{where}: each channel in selected_channels is true or false.")
-    paths = {c: f"{CONTROLS}.selected_channels.{c}" for c in CHANNELS}
-    now = _area.current(client, cid, "ad_group", key, [f"{CONTROLS}.channel_config", f"{CONTROLS}.channel_strategy",
-                                                       *paths.values()])
     strategy = now.get(f"{CONTROLS}.channel_strategy")
     strategy = None if strategy in ("UNSPECIFIED", "UNKNOWN", 0) else strategy  # unset: Google's default
     warnings = [] if now.get(f"{CONTROLS}.channel_config") == "SELECTED_CHANNELS" else [

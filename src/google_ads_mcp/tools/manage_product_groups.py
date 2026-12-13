@@ -153,11 +153,11 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
                          f"({restructured} given); send the others in another call.")
     try:
         changes += _rebuilt(client, cid, trees, seen)
-    except ValueError:
+    except ValueError as exc:
         if arguments.get("validate_only", True) is not False:
             raise
         # The same items passed their preview, so the tree changed since (the group was removed, split or excluded).
-        return [TextContent(type="text", text=json.dumps(_engine.stale(cid)))]
+        return [TextContent(type="text", text=json.dumps(_engine.stale(cid, str(exc))))]
     return _area.respond(client, arguments, cid, changes, atomic=bool(trees))
 
 

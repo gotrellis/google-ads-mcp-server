@@ -63,7 +63,7 @@ def _compatible(name: str, info: Any, resource: str, selectable_with: set[str]) 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     resource = str(arguments["resource"]).strip()
-    fields = [str(name).strip() for name in arguments.get("fields") or []]
+    fields = [str(name).strip() for name in arguments.get("fields") or [] if name is not None and str(name).strip()]
     names = [resource, *dict.fromkeys(fields)]
     query = f"SELECT {_SELECT} WHERE name IN ({', '.join(_quoted(name) for name in names)})"
     service = client.get_service("GoogleAdsFieldService")

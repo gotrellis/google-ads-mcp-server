@@ -419,6 +419,23 @@ class RecommendationTests(unittest.TestCase):
         self.assertEqual((done["status"], op), ("APPLIED", {"resource_name": REC, "responsive_search_ad": {"ad": ad}}))
         self.assertEqual(done["results"][0]["note"], f"{manage_recommendations.ADDED} Google no longer offers the recommendation.")
 
+    def test_a_suggested_ads_landing_page_and_paths_are_shown_and_checked(self):
+        def rec(url):
+            ad = NS(final_urls=[url], responsive_search_ad=NS(
+                headlines=[NS(text="Shoes", pinned_field=None)], descriptions=[NS(text="Run", pinned_field=None)],
+                path1="shoes", path2=""))
+            return _rec("RESPONSIVE_SEARCH_AD", NS(ad=ad), ad_group=AG1)
+
+        ads = RecFake(_state(), rec("https://example.com/shoes"))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        shown = {line["field_readable"]: line["value_readable"] for line in out["change_items"]}
+        self.assertEqual((shown["landing page"], shown["path 1"]), ("https://example.com/shoes", "shoes"))
+        self.assertNotIn("path 2", shown)
+        ads.recs = [rec("https://example.com/sale")]  # Google's suggestion changed after the person saw it
+        done = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}], validate_only=False,
+                     checksum=out["checksum"])
+        self.assertEqual(done["status"], "STALE")
+
     def test_added_callouts_settle_applied_even_while_the_recommendation_is_still_offered(self):
         callouts = [NS(callout_asset=NS(callout_text="Free shipping"))]
         ads = RecFake(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts, recommended_customer_callout_assets=[])))

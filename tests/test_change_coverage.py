@@ -1,7 +1,7 @@
 """Nothing silently missing after launch: every field Google lets an advertiser change on the in-scope resources is
-changeable through a ``manage_*`` tool (its ``CHANGES``) or listed in ``tools/change_exclusions.yaml`` with its reason.
-A reason ``pending: F<n>`` marks a field a later task of the plan builds; that task deletes the line. A new field in a
-future Google version fails here until someone places it.
+changeable through a ``manage_*`` tool (its ``CHANGES``) or listed in ``tools/change_exclusions.yaml`` with its reason
+(out by decision, or Google's to keep; never "pending"). A new field in a future Google version fails here until someone
+places it.
 
 Run with: ``uv run python -m unittest tests.test_change_coverage``
 """
@@ -116,6 +116,32 @@ class ChangeCoverageTests(unittest.TestCase):
             for path, reason in paths.items():
                 self.assertTrue(str(reason or "").strip(), f"{resource}.{path} has no reason")
                 self.assertNotIn(path, changes.get(resource, ()), f"{resource}.{path} is changeable and excluded")
+
+    def test_no_pending_exclusions_left(self):
+        """Every reason is out by decision or forbidden by Google; none waits for a later task."""
+        pending = {f"{resource}.{path}" for resource, paths in _excluded().items() for path, reason in paths.items()
+                   if str(reason).strip().lower().startswith("pending") or "pending:" in str(reason).lower()}
+        self.assertEqual(pending, set())
+
+    def test_no_exclusion_overlaps_a_change(self):
+        """An excluded message with a changed field inside it (or a changed message with an excluded field inside)
+        says two things about the same field."""
+        overlaps = set()
+        for resource, paths in _excluded().items():
+            for excluded in paths:
+                for changed in _changes().get(resource, ()):
+                    if changed.startswith(excluded + ".") or excluded.startswith(changed + "."):
+                        overlaps.add(f"{resource}: {excluded} / {changed}")
+        self.assertEqual(overlaps, set())
+
+    def test_exclusions_name_real_fields(self):
+        """A stale line (a field Google renamed, removed or made immutable) would hide nothing and mislead."""
+        stale = set()
+        for resource, paths in _excluded().items():
+            changeable = coverage.changeable_paths(_resource(coverage.prefix(resource)), depth=4)
+            stale |= {f"{resource}.{path}" for path in paths
+                      if not any(c == path or c.startswith(path + ".") for c in changeable)}
+        self.assertEqual(stale, set())
 
 
 if __name__ == "__main__":

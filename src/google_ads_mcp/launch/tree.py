@@ -20,7 +20,7 @@ from .. import settings
 from ..settings import demographic
 from ..settings import text as _text
 from ..settings import urls as _urls
-from ..tools._area import micros
+from ..settings import micros
 from ..tools._media import MAX_SEARCH_IMAGES
 from ..tools._engine import ItemChange
 from . import steps

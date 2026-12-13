@@ -231,6 +231,22 @@ class CreateCampaignStructureTests(unittest.TestCase):
             "exempt_policy_violation_keys")
         self.assertEqual(keys, [{"policy_name": "TRADEMARKS", "violating_text": "Acme"}])
 
+    def test_an_exemption_can_name_its_item_by_its_place_in_the_tree(self):
+        """A temporary key shifts when anything before it leaves the tree; the place (``ref``) is the caller's own."""
+        tree = _tree()
+        tree["ad_groups"][0]["keywords"].append({"text": "trail shoes", "match_type": "EXACT"})
+        ads = LaunchAds()
+        exempt = [{"ref": "ad_groups[0].keywords[1]", "policy_name": "TRADEMARKS", "violating_text": "trail"}]
+        _call(ads, tree=tree, exempt_policy_keys=exempt)
+        exempted = [body for op in ads.requests[0]["mutate_operations"] for body in op.values()
+                    if body.get("exempt_policy_violation_keys")]
+        self.assertEqual([body["create"]["keyword"]["text"] for body in exempted], ["trail shoes"])
+        tree["ad_groups"][0]["negative_keywords"] = [{"text": "cheap", "match_type": "BROAD"},
+                                                     {"text": "free", "match_type": "BROAD"}]  # both on the group's ref
+        for ref, words in (("ad_groups[0]", "names 2 or more"), ("ad_groups[3].keywords[0]", "names no ad or keyword")):
+            with self.subTest(ref=ref), self.assertRaisesRegex(ValueError, words):
+                _call(LaunchAds(), tree=tree, exempt_policy_keys=[{"ref": ref, "policy_name": "X"}])
+
     def test_exemption_for_an_item_that_cannot_be_exempted_is_refused(self):
         exempt = [{"item_key": f"customers/{CID}/campaigns/-2", "policy_name": "X", "violating_text": "y"}]
         with self.assertRaisesRegex(ValueError, "only ads and keywords"):
@@ -468,7 +484,7 @@ class CeilingMessageTests(unittest.TestCase):
         from google_ads_mcp.tools import _limits
 
         with self.assertRaisesRegex(ValueError, "the most is"):
-            _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros() / 1_000_000 + 1))
+            _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros("USD") / 1_000_000 + 1))
 
 
 class PartRefusalTests(unittest.TestCase):
@@ -562,6 +578,16 @@ class PartRefusalTests(unittest.TestCase):
                 out = _call(ads, campaign_type=campaign_type, tree={"campaign_id": "111", key: [good, "Runners"]})
                 self.assertEqual(self._refs(out), {f"{key}[1]": f"{word} 2 must be an object holding its answers."})
         self.assertEqual(ads.requests, [])
+
+    def test_a_new_performance_max_campaign_with_a_group_that_is_not_an_object(self):
+        from tests import test_launch_performance_max as pmax
+
+        out = _call(LaunchAds(), campaign_type="PERFORMANCE_MAX", tree={**pmax._tree(), "asset_groups": ["Sale"]})
+        self.assertEqual(self._refs(out), {"asset_groups[0]": "Asset group 1 must be an object holding its answers."})
+
+    def test_campaign_answers_that_are_not_an_object_are_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "^Give the campaign's answers"):
+            _call(LaunchAds(), tree={**_tree(), "campaign": "Summer sale"})
 
     def test_googles_preview_refusals_carry_no_source(self):
         out = _call(LaunchAds(refuse=_google_refusal(("Too long.", 5, None, None))), tree=_tree())

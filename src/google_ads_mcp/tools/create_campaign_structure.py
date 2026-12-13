@@ -41,7 +41,7 @@ TOOL = Tool(
         "(manage_campaigns), its ad groups (manage_ad_groups) and its ads (manage_ads) set to ENABLED, with the "
         "person's approval. Video, Smart and Local Services campaigns cannot be created here. A budget far above the account's largest is refused as a likely typo: ask, and only if the person "
         "confirms call again with allow_large_change=true. Money in the account's currency. exempt_policy_keys "
-        "[{item_key, policy_name, violating_text}] asks Google to exempt policy findings the preview showed as "
+        "[{ref (or item_key), policy_name, violating_text}] asks Google to exempt policy findings the preview showed as "
         "exemptible: only after the person explicitly agreed, having seen the policy and the text." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -58,10 +58,11 @@ TOOL = Tool(
             },
             "exempt_policy_keys": {
                 "type": "array",
-                "items": {"type": "object", "properties": {"item_key": {"type": "string"},
+                "items": {"type": "object", "properties": {"ref": {"type": "string"},
+                                                          "item_key": {"type": "string"},
                                                           "policy_name": {"type": "string"},
                                                           "violating_text": {"type": "string"}},
-                          "required": ["item_key", "policy_name"]},
+                          "required": ["policy_name"]},
             },
             **_area.COMMON_PROPERTIES,
         },
@@ -75,8 +76,9 @@ def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bo
     ``fill_defaults`` only a missing required answer is asked for: every optional one takes Google's default."""
     launch_tree.check_children(campaign_type, tree)
     parts: list[tuple[str, str, dict[str, Any]]] = []
-    if not tree.get("campaign_id"):
-        parts.append(("campaign", steps.KINDS[campaign_type][0], dict(tree.get("campaign") or {})))
+    campaign = tree.get("campaign")
+    if not tree.get("campaign_id") and (campaign is None or isinstance(campaign, dict)):  # else the builder refuses it
+        parts.append(("campaign", steps.KINDS[campaign_type][0], dict(campaign or {})))
     child_key = launch_tree.CHILD_KEY[campaign_type]
     groups = list(tree.get(child_key) or [])
     if not groups:
@@ -88,7 +90,8 @@ def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bo
         parts.append((f"{child_key}[{i}]", kinds[1], dict(group or {})))
         if len(kinds) > 2:  # Demand Gen: each ad group's ads, a launch level of their own
             ads = list((group or {}).get("ads") or []) or [{}]
-            parts += [(f"{child_key}[{i}].ads[{j}]", kinds[2], dict(ad or {})) for j, ad in enumerate(ads)]
+            parts += [(f"{child_key}[{i}].ads[{j}]", kinds[2], dict(ad or {})) for j, ad in enumerate(ads)
+                      if ad is None or isinstance(ad, dict)]
     for where, kind, answers in parts:
         questions = steps.missing_required(kind, answers) if fill_defaults else steps.next_questions(kind, answers)
         if questions:
@@ -99,9 +102,19 @@ def _needs(cid: str, campaign_type: str, tree: dict[str, Any], fill_defaults: bo
 
 
 def _exemptions(items: list[_engine.ItemChange], keys: list[dict[str, Any]]) -> None:
+    """Each exemption on the ad or keyword it names: by ``ref`` (its place in the tree, which stays put when another
+    part is dropped) or by ``item_key`` (a temporary key, which shifts then)."""
     by_key = {item.key: item for item in items}
     for entry in keys or []:
-        item = by_key.get(str(entry.get("item_key") or ""))
+        if entry.get("ref"):
+            named = [i for i in items if i.ref == str(entry["ref"]).strip() and i.resource in EXEMPTIBLE]
+            if len(named) != 1:
+                raise ValueError(f"A policy exemption's ref {entry['ref']!r} "
+                                 f"{'names no ad or keyword' if not named else 'names 2 or more items'} of this launch; "
+                                 "give the ref of one ad or keyword (as the preview's refusal gave it).")
+            item = named[0]
+        else:
+            item = by_key.get(str(entry.get("item_key") or ""))
         if item is None or item.resource not in EXEMPTIBLE:
             raise ValueError(f"Policy exemptions are for only ads and keywords of this launch; "
                              f"{entry.get('item_key')!r} is not one.")

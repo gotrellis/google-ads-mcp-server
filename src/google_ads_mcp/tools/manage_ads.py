@@ -343,10 +343,7 @@ def _demand_gen_fields(launch: Launch, kind: str, item: dict[str, Any], ad: dict
                                                     for i, e in enumerate(images, 1)]
     if kind == "IMAGE":
         counts = {shape: len(item[shape]) if item.get(shape) is not None else ad["images"][shape] for shape in demand_gen.IMAGES}
-        if not (counts["landscape_images"] or counts["square_images"]):
-            raise ValueError(f"{where}: an image ad needs a landscape or square image; keep one of them.")
-        if sum(counts.values()) > demand_gen.MAX_IMAGES:
-            raise ValueError(f"{where}: {sum(counts.values())} images; the most is {demand_gen.MAX_IMAGES}, all shapes together.")
+        demand_gen.check_images(counts, where)
         for shape, (field, _type) in demand_gen.IMAGES.items():
             if item.get(shape) is not None:
                 fields[f"{info}.{field}"] = [_existing(cid, e, f"{where}: image {i}") for i, e in enumerate(item[shape], 1)]

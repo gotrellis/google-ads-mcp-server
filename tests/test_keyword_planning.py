@@ -12,6 +12,7 @@ from unittest import mock
 
 import grpc
 from google.ads.googleads.errors import GoogleAdsException
+from google.ads.googleads.v26.common.types.keyword_plan_common import KeywordPlanHistoricalMetrics, MonthlySearchVolume
 
 from google_ads_mcp.tools import _planning, find_locations, keyword_ideas, keyword_volumes
 
@@ -34,26 +35,20 @@ def _languages_client(rows=None):
     return client, service
 
 
-_MONTHS = {"OCTOBER": 11, "NOVEMBER": 12}  # MonthOfYear values: JANUARY = 2
-
-
-def _month(name: str) -> SimpleNamespace:
-    return SimpleNamespace(name=name, value=_MONTHS[name])
-
-
 def _metrics(**overrides):
+    """Google's own message, so an answer Google leaves unset reads as Google's default (a key given None is unset)."""
     base = {
         "avg_monthly_searches": 33100,
         "monthly_search_volumes": [
-            SimpleNamespace(year=2026, month=_month("OCTOBER"), monthly_searches=27100),
-            SimpleNamespace(year=2026, month=_month("NOVEMBER"), monthly_searches=33100),
+            MonthlySearchVolume(year=2026, month="OCTOBER", monthly_searches=27100),
+            MonthlySearchVolume(year=2026, month="NOVEMBER", monthly_searches=33100),
         ],
-        "competition": SimpleNamespace(name="HIGH"),
+        "competition": "HIGH",
         "competition_index": 100,
         "low_top_of_page_bid_micros": 768090,
         "high_top_of_page_bid_micros": 3500000,
     }
-    return SimpleNamespace(**{**base, **overrides})
+    return KeywordPlanHistoricalMetrics(**{k: v for k, v in {**base, **overrides}.items() if v is not None})
 
 
 class PaceTests(unittest.TestCase):
@@ -185,6 +180,12 @@ class MetricsRowTests(unittest.TestCase):
             },
         )
 
+    def test_unspecified_competition_is_none_and_missing_volume_is_none(self):
+        row = _planning.metrics_row("x", _metrics(avg_monthly_searches=None, competition=None, competition_index=None), "")
+        self.assertEqual((row["avg_monthly_searches"], row["competition"], row["competition_index"]), (None, None, None))
+        row = _planning.metrics_row("x", _metrics(avg_monthly_searches=0, competition="UNKNOWN"), "")
+        self.assertEqual((row["avg_monthly_searches"], row["competition"]), (0, None))  # a real 0 stays 0
+
     def test_a_zero_bid_is_unknown_not_free(self):
         row = _planning.metrics_row("x", _metrics(low_top_of_page_bid_micros=0, high_top_of_page_bid_micros=0), "")
         self.assertEqual((row["top_of_page_bid_low"], row["top_of_page_bid_high"]), (None, None))
@@ -268,6 +269,12 @@ class KeywordIdeasTests(_ToolTest):
         out = self._call(keywords=["rugs"])
         self.assertEqual(len(out["ideas"]), 50)
         self.assertEqual(self.client.idea_service.generate_keyword_ideas.call_args.kwargs["request"]["page_size"], 50)
+
+    def test_text_limit_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "^limit must be a whole number from 1 to 1000.$"):
+            self._call(keywords=["rugs"], limit="lots")
+        self.client.idea_service.generate_keyword_ideas.return_value = [_idea(f"k{n}") for n in range(5)]
+        self.assertEqual(len(self._call(keywords=["rugs"], limit="3")["ideas"]), 3)
 
     def test_limit_stops_reading(self):
         self.client.idea_service.generate_keyword_ideas.return_value = [_idea(f"k{n}") for n in range(50)]

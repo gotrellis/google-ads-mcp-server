@@ -390,6 +390,15 @@ class StaleTests(unittest.TestCase):
                 self.assertEqual(out["status"], "STALE")
                 self.assertEqual(len(ads.requests), 1)  # only the preview reached Google
 
+    def test_stale_on_confirm_says_why(self):
+        args = {"items": [{"ad_group_id": "7", "criterion_id": "2", "action": "EXCLUDE"}]}
+        ads = _TreeAds(_brand_tree())
+        proposal = _call(ads, **args)
+        ads.nodes = [_shopping_node(1, "SUBDIVISION"), _shopping_node(3, "UNIT", 1, {"product_brand": {}}, bid=300_000)]
+        out = _call(ads, **args, validate_only=False, checksum=proposal["checksum"])
+        self.assertEqual(out["status"], "STALE")
+        self.assertRegex(out["message"], r"^The items changed in Google Ads since the preview .*: .*2 was not found")
+
     def test_a_bad_preview_still_raises(self):
         with self.assertRaisesRegex(ValueError, "was not found"):
             _call(_TreeAds(_brand_tree()), items=[{"ad_group_id": "7", "criterion_id": "99", "action": "EXCLUDE"}])

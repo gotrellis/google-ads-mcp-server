@@ -163,15 +163,22 @@ def month_labels(metrics: Any) -> list[str]:
     return [f"{v.year}-{int(v.month.value) - 1:02d}" for v in _known_months(metrics)]
 
 
+def _given(metrics: Any, name: str) -> Any:
+    """An optional number Google may leave out (too little data): None then, never the 0 an unset field reads as."""
+    return getattr(metrics, name) if name in metrics else None
+
+
 def metrics_row(text: str, metrics: Any, currency: str) -> dict[str, Any]:
     """One keyword's numbers, flat, with money in the account's currency; the trend is bare counts
-    in the order of ``settings.trend_months`` (labels per keyword made a 200-idea answer too big for chat)."""
+    in the order of ``settings.trend_months`` (labels per keyword made a 200-idea answer too big for chat). What Google
+    doesn't know (no volume, competition UNSPECIFIED / UNKNOWN) is None."""
+    competition = metrics.competition.name
     return {
         "keyword": text,
-        "avg_monthly_searches": metrics.avg_monthly_searches,
+        "avg_monthly_searches": _given(metrics, "avg_monthly_searches"),
         "monthly_searches": [v.monthly_searches for v in _known_months(metrics)],
-        "competition": metrics.competition.name,
-        "competition_index": metrics.competition_index,
+        "competition": None if competition in ("UNSPECIFIED", "UNKNOWN") else competition,
+        "competition_index": _given(metrics, "competition_index"),
         "top_of_page_bid_low": _money(metrics.low_top_of_page_bid_micros),
         "top_of_page_bid_high": _money(metrics.high_top_of_page_bid_micros),
         "currency": currency,

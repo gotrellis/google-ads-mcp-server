@@ -1,7 +1,6 @@
 # Fields Google lets an advertiser change on the resources Qore manages (design §5.1) that no manage_* tool's
-# CHANGES reaches yet, each with its reason. tests/test_change_coverage.py reads this file.
-# A reason "pending: F<n>" marks a field that task F<n> of the finish-Google-Ads plan builds: that task deletes the line
-# when its tool's CHANGES reaches the field. Any other reason is out by decision (D61, D66, D74, D75).
+# CHANGES reaches, each with its reason: out by decision (D61, D66, D74, D75) or not Google's to let us change.
+# tests/test_change_coverage.py reads this file; a field a tool should change goes in its CHANGES, never here as "pending".
 # A message path (Ad: app_ad) covers every field inside it.
 
 Campaign:
@@ -18,7 +17,7 @@ Campaign:
   fixed_cpm.target_frequency_info: "Fixed CPM is the strategy of reservation Video buys booked with Google (booking_details, v26), not a self-serve strategy (unproven live; Part L)"
   hotel_setting: "out of scope: travel campaigns (D61)"
   keyword_match_type: "campaign-level broad match is replaced by AI Max and now errors (launch exclusions, research 01)"
-  local_campaign_setting.location_source_type: "pending: F18 (Local campaigns no longer exist; decide out or build)"
+  local_campaign_setting.location_source_type: "out of scope: Google retired Local campaigns into Performance Max"
   local_services_campaign_settings: "out of scope: Local Services campaigns (D61)"
   manual_cpa: "out of scope: Local Services campaigns (D61); Google supports it only for Local Services campaigns"
   maximize_conversion_value.cpc_bid_ceiling_micros: "Google: \"Mutable for portfolio bidding strategies only\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
@@ -103,14 +102,14 @@ Ad:
   legacy_responsive_display_ad.short_headline: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
   legacy_responsive_display_ad.square_logo_image: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
   legacy_responsive_display_ad.square_marketing_image: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
-  local_ad.call_to_actions: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.descriptions: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.headlines: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.logo_images: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.marketing_images: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.path1: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.path2: "pending: F18 (Local campaigns no longer exist; decide out or build)"
-  local_ad.videos: "pending: F18 (Local campaigns no longer exist; decide out or build)"
+  local_ad.call_to_actions: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.descriptions: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.headlines: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.logo_images: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.marketing_images: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.path1: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.path2: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.videos: "out of scope: Google retired Local campaigns into Performance Max"
   shopping_comparison_listing_ad.headline: "Comparison shopping service ads, not a merchant's own ads; Qore's users are ecommerce sellers (D66)."
   shopping_product_ad: "Google: shopping product ads are not mutable and carry no content of their own (ad types table); they can only be paused or removed"
   shopping_smart_ad: "out of scope: Smart campaigns (D61) (Smart Shopping)"

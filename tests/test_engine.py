@@ -463,7 +463,7 @@ class CreateCeilingTests(unittest.TestCase):
         from google_ads_mcp.tools import _limits
 
         item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
-                          fields={"amount_micros": _limits.max_amount_micros() + 1}, name="Summer budget", temp_id=True)
+                          fields={"amount_micros": _limits.max_amount_micros("USD") + 1}, name="Summer budget", temp_id=True)
         with self.assertRaises(ValueError) as ctx:
             self._prepare(item)
         self.assertIn("Summer budget", str(ctx.exception))
@@ -473,11 +473,35 @@ class CreateCeilingTests(unittest.TestCase):
         from google_ads_mcp.tools import _limits
 
         item = ItemChange(resource="ad_group_criterion", key=f"customers/{CID}/adGroupCriteria/1~-2", operation="CREATE",
-                          fields={"keyword.text": "shoes", "cpc_bid_micros": _limits.max_cpc_bid_micros() + 1},
+                          fields={"keyword.text": "shoes", "cpc_bid_micros": _limits.max_cpc_bid_micros("USD") + 1},
                           name="keyword 'shoes'")
         with self.assertRaises(ValueError) as ctx:
             self._prepare(item)
         self.assertIn("keyword 'shoes'", str(ctx.exception))
+
+    def test_krw_budget_under_ceiling(self):
+        """Review Focus 4: an ordinary budget in a currency of small units is not a typo. 20 million won a day (about
+        14,000 dollars) was over the dollar ceiling as a number; scaled to won it passes, and the ceiling still holds."""
+        from google_ads_mcp.tools import _limits
+
+        budget = 20_000_000 * 1_000_000
+        self.assertGreater(budget, _limits.max_amount_micros("USD"))
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"amount_micros": budget}, name="Seoul budget", temp_id=True)
+        _engine._prepare([item], {}, "KRW", allow_large_change=False)
+        item.fields["amount_micros"] = _limits.max_amount_micros("KRW") + 1
+        with self.assertRaisesRegex(ValueError, "Seoul budget.*ceiling"):
+            _engine._prepare([item], {}, "KRW", allow_large_change=False)
+        self.assertEqual(_limits.max_cpc_bid_micros("krw"), _limits.max_cpc_bid_micros("USD") * 1000)
+
+    def test_usd_ceiling_unchanged(self):
+        from google_ads_mcp.tools import _limits
+
+        self.assertEqual((_limits.max_amount_micros("USD"), _limits.max_cpc_bid_micros("USD")),
+                         (10_000_000_000_000, 10_000_000_000))
+        with self.assertLogs("google_ads_mcp.tools._limits", "WARNING") as logged:
+            self.assertEqual(_limits.max_amount_micros("XYZ"), 10_000_000_000_000)  # unknown: the dollar value
+        self.assertIn("XYZ", logged.output[0])
 
     def test_a_create_under_the_ceiling_passes(self):
         item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",

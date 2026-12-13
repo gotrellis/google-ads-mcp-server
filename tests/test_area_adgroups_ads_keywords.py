@@ -234,7 +234,7 @@ class DemandGenAdTests(unittest.TestCase):
         self.assertEqual(info, {"business_name": {"text": "Acme"}, "description": {"text": "Fast"}})
 
     def test_new_cards_must_share_image_shapes(self):
-        with self.assertRaisesRegex(ValueError, "same shapes"):
+        with self.assertRaisesRegex(ValueError, "the same shape"):
             _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "96", "cards": [
                 {"headline": "A", "square_image": {"asset_id": "31"}},
                 {"headline": "B", "landscape_image": {"asset_id": "32"}}]}])
@@ -497,6 +497,17 @@ class ChannelTests(unittest.TestCase):
         sent = op["update"]["demand_gen_ad_group_settings"]["channel_controls"]["selected_channels"]
         self.assertEqual({c for c, v in sent.items() if v}, {"youtube_shorts", "gmail"})
         self.assertEqual(len(out["change_items"]), 7)
+
+    def test_a_channel_change_reads_the_ad_group_once_before_the_preview(self):
+        ads = KeywordFake(_channel_state("SELECTED_CHANNELS", on=("gmail", "display")))
+        queries = []
+        search = ads.search
+        ads.search = lambda customer_id, query: queries.append(query) or search(customer_id, query)
+        _call(manage_ad_groups, ads, items=[{"ad_group_id": "7", "selected_channels": {"display": False}}])
+        # its campaign and channels in one read, the campaign's type, the preview's own read, the serving state
+        self.assertEqual([q.split(" FROM ", 1)[1].split()[0] for q in queries], ["ad_group", "campaign", "ad_group", "ad_group"])
+        self.assertIn("ad_group.campaign,", queries[0])
+        self.assertIn("channel_controls.channel_config", queries[0])
 
     def test_from_all_channels_the_unnamed_ones_stay_on(self):
         ads = KeywordFake(_channel_state("CHANNEL_STRATEGY", "ALL_CHANNELS"))

@@ -52,6 +52,9 @@ ASSET_LABELS = {"callout_asset.callout_text": "callout", "sitelink_asset.link_te
                 "sitelink_asset.description1": "description line 1", "sitelink_asset.description2": "description line 2",
                 "final_urls": "landing page"}
 RSA_LABELS = {"responsive_search_ad.headlines": "headlines", "responsive_search_ad.descriptions": "descriptions"}
+#: What else a suggested new ad carries (sent whole with the apply): shown, and so in the checksum.
+NEW_AD_LABELS = {"ad.final_urls": "landing page", "ad.responsive_search_ad.path1": "path 1",
+                 "ad.responsive_search_ad.path2": "path 2"}
 TARGET_LABEL = {"cpa": "Target CPA", "roas": "Target ROAS"}
 #: The result note on something an apply made that no read finds (its ad, asset, a goal): Google accepting it settles it.
 ADDED = "Google added it; it shows in the account within a few minutes."
@@ -404,8 +407,11 @@ def _plan_rsa(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, 
               "ad.responsive_search_ad.descriptions": _engine._plain(rsa.descriptions)}
     if not fields["ad.responsive_search_ad.headlines"]:
         raise ValueError("Google's suggested ad came back empty; it can't be shown, so it isn't applied.")
+    extra = {"ad.final_urls": list(getattr(ad, "final_urls", None) or []),
+             "ad.responsive_search_ad.path1": getattr(rsa, "path1", ""), "ad.responsive_search_ad.path2": getattr(rsa, "path2", "")}
+    fields.update({p: v for p, v in extra.items() if v})
     change = ItemChange(resource="ad_group_ad", key=f"{rec.resource_name}/ad", operation="CREATE", fields=fields, entity="Responsive search ad",
-                        name="Google's suggested ad", labels={f"ad.{p}": label for p, label in RSA_LABELS.items()},
+                        name="Google's suggested ad", labels={**{f"ad.{p}": label for p, label in RSA_LABELS.items()}, **NEW_AD_LABELS},
                         warnings=["Google adds it enabled, so it can serve at once."], accepted_note=ADDED)
     return [change], {"responsive_search_ad": {"ad": ad}}
 

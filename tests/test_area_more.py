@@ -64,7 +64,7 @@ class AssetTests(unittest.TestCase):
                                                 "callout_text": "Free shipping"}])
         self.assertEqual(_ops(ads)[0]["asset_operation"]["create"]["callout_asset"], {"callout_text": "Free shipping"})
         self.assertEqual(_ops(ads)[1]["campaign_asset_operation"]["create"]["field_type"], "CALLOUT")
-        self.assertIn("Free shipping", [l["value_readable"] for l in out["change_items"]])
+        self.assertIn("Free shipping", [line["value_readable"] for line in out["change_items"]])
 
     def test_sitelink_needs_text_and_url(self):
         with self.assertRaisesRegex(ValueError, "link_text"):

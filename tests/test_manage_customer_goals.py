@@ -102,6 +102,15 @@ class CustomerGoalTests(unittest.TestCase):
         self.assertEqual(applied["results"][0]["outcome"], "applied")
         self.assertEqual(applied["results"][0]["item_key"], RET_CONFIG)
 
+    def test_a_link_made_between_preview_and_confirm_is_stale(self):
+        fake = FakeServices()
+        preview = _call(fake, items=[{"campaign_id": "11", "customer_acquisition": "TARGET_SPECIFIC"}])
+        fake.state[NCA_CONFIG] = ("campaign_goal_config", {NCA: "TARGET_ALL"})  # someone linked it in Google Ads
+        out = _call(fake, items=[{"campaign_id": "11", "customer_acquisition": "TARGET_SPECIFIC"}], validate_only=False,
+                    checksum=preview["checksum"])
+        self.assertEqual(out["status"], "STALE")
+        self.assertEqual(len(fake.requests), 1)  # only the preview reached Google
+
     def test_retention_already_linked_is_unchanged(self):
         fake = FakeServices(configs={RET_CONFIG: ("campaign_goal_config", {RET: "TARGET_ALL"})})
         out = _call(fake, items=[{"campaign_id": "11", "retention": "TARGET_ALL"}])

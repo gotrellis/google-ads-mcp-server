@@ -68,8 +68,8 @@ All `manage_*` tools run on one engine (`tools/_engine.py`), following Google's 
    `unknown` (could not be confirmed). Nothing else counts as done.
 
 Only the fields asked for are in the update mask. Amounts are in the account's currency; a change more than 5× up or
-down needs `allow_large_change`, and absolute ceilings (`GOOGLE_ADS_MAX_CPC_BID_MICROS`, `GOOGLE_ADS_MAX_AMOUNT_MICROS`)
-catch unit mistakes. Recommendations have no dry run at Google, so their preview is built from reads and only types that
+down needs `allow_large_change`, and absolute ceilings (`GOOGLE_ADS_MAX_CPC_BID_MICROS`, `GOOGLE_ADS_MAX_AMOUNT_MICROS`,
+in US dollar micros, scaled to the account's currency by `tools/_limits.py` `FACTORS`) catch unit mistakes. Recommendations have no dry run at Google, so their preview is built from reads and only types that
 show every value they change are applied.
 
 Writes call the official `google-ads` SDK mutate services directly. Pass

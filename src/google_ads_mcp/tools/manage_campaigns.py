@@ -104,7 +104,11 @@ KEYS = frozenset({*OWN_KEYS, *settings.BID_KEYS, *settings.CAMPAIGN_KEYS})
 CHANGES: dict[str, frozenset[str]] = {
     "Campaign": frozenset({"status", "name", "start_date_time", "end_date_time", "campaign_budget", *EMPTY_STRATEGIES,
                            "pmax_campaign_settings.brand_targeting_overrides",  # holds only the switch below
-                           *_SETTING_PATHS}),
+                           # The automation list goes whole, but only each type's status is set; a video crawl setting
+                           # goes back as Google holds it (excluded in change_exclusions.yaml).
+                           *(_SETTING_PATHS - {"asset_automation_settings"}),
+                           "asset_automation_settings.asset_automation_type",
+                           "asset_automation_settings.asset_automation_status"}),
     "CampaignConversionGoal": frozenset({"biddable"}),
     "ConversionGoalCampaignConfig": frozenset({"goal_config_level", "custom_conversion_goal"}),
 }

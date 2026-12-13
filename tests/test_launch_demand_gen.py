@@ -310,8 +310,14 @@ class AdTests(unittest.TestCase):
 
     def test_carousel_cards_must_share_their_shapes(self):
         cards = [{"landscape_image": {"asset_id": "800"}, "headline": "One"}, *_cards(1)]
-        with self.assertRaisesRegex(ValueError, "same shapes"):
+        with self.assertRaisesRegex(ValueError, "the same shape"):
             _build(_tree(None, _group(_carousel(cards=cards))))
+
+    def test_carousel_cards_sharing_one_shape_pass(self):
+        """Google's rule is one aspect ratio across the cards: a card may carry another shape beside the shared one."""
+        cards = [{"landscape_image": {"asset_id": "800"}, "square_image": {"asset_id": "801"}, "headline": "One"},
+                 *_cards(1)]
+        _build(_tree(None, _group(_carousel(cards=cards))))
 
     def test_product_ad_with_the_feed_gets_all_products(self):
         campaign = _campaign(product_feed=True, merchant_id="123456")
@@ -350,10 +356,17 @@ class PartRefusalTests(unittest.TestCase):
         self.assertIn("carousel ads aren't available", refs["ad_groups[0].ads[1]"])
 
     def test_an_ad_group_that_is_not_an_object_is_refused_in_words(self):
+        for bad in ("Runners", 0, "", []):  # falsy ones too: not read as an empty group missing its name
+            with self.subTest(bad=bad), self.assertRaises(launch_tree.LaunchRefusal) as caught:
+                _build({"campaign_id": "555", "ad_groups": [_group(), bad]})
+            self.assertEqual(caught.exception.refusals,
+                             [("ad_groups[1]", "Ad group 2 must be an object holding its answers.")])
+
+    def test_an_ad_that_is_not_an_object_is_refused_in_words(self):
         with self.assertRaises(launch_tree.LaunchRefusal) as caught:
-            _build({"campaign_id": "555", "ad_groups": [_group(), "Runners"]})
+            _build({"campaign_id": "555", "ad_groups": [_group(_ad(), "Shoes")]})
         self.assertEqual(caught.exception.refusals,
-                         [("ad_groups[1]", "Ad group 2 must be an object holding its answers.")])
+                         [("ad_groups[0].ads[1]", "Ad 2 in ad group 'Runners' must be an object holding its answers.")])
 
 
 if __name__ == "__main__":

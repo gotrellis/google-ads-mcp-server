@@ -15,10 +15,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-# The tools package first: importing launch.tree first meets the launch <-> tools import cycle half-built.
-from google_ads_mcp.tools._engine import _digest_bytes
 from google_ads_mcp import settings
 from google_ads_mcp.launch import tree as launch_tree
+from google_ads_mcp.tools._engine import _digest_bytes
 from tests import test_launch_demand_gen as dg
 from tests import test_launch_performance_max as pmax
 from tests import test_launch_shopping as shopping

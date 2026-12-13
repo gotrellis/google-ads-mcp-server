@@ -476,18 +476,19 @@ def _jump(old: Any, new: Any) -> bool:
     )
 
 
-def _ceiling(path: str) -> int:
-    """Absolute backstop for an amount, whatever its current value: a bid or a budget/target."""
-    return _limits.max_cpc_bid_micros() if path.endswith(("cpc_bid_micros", "cpc_bid_ceiling_micros")) else _limits.max_amount_micros()
+def _ceiling(path: str, currency: str) -> int:
+    """Absolute backstop for an amount in the account's currency, whatever its current value: a bid or a budget/target."""
+    bid = path.endswith(("cpc_bid_micros", "cpc_bid_ceiling_micros"))
+    return _limits.max_cpc_bid_micros(currency) if bid else _limits.max_amount_micros(currency)
 
 
 def _check_ceilings(item: ItemChange, currency: str) -> None:
     for path, value in item.fields.items():
-        if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path):
+        if path.endswith("_micros") and isinstance(value, int | float) and value > _ceiling(path, currency):
             where = f"{item.name}: " if item.name else ""
             raise ValueError(
                 f"{where}{item.labels.get(path) or _field_label(path)} {_readable(path, value, currency)} is over the "
-                f"safety ceiling (the most is {_readable(path, _ceiling(path), currency)}); check the amount "
+                f"safety ceiling (the most is {_readable(path, _ceiling(path, currency), currency)}); check the amount "
                 "(amounts are in the account's currency, not micros)."
             )
 
@@ -818,13 +819,15 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
     return {**base, "outcome": "not_applied", "now": nows, "reason": f"Google kept {shown}."}
 
 
-def stale(customer_id: str) -> dict[str, Any]:
-    """The confirm answer when the items changed since the preview: nothing is written."""
+def stale(customer_id: str, reason: str = "") -> dict[str, Any]:
+    """The confirm answer when the items changed since the preview: nothing is written. ``reason``, when the change
+    is known (a product group gone), is said too, so the person needn't preview again to learn it."""
+    why = f": {reason.rstrip('.')}." if reason else "."
     return {
         "status": "STALE",
         "customer_id": customer_id,
         "results": [],
-        "message": "The items changed in Google Ads since the preview (or the parameters differ). Nothing was "
+        "message": f"The items changed in Google Ads since the preview (or the parameters differ){why} Nothing was "
         "written; preview again.",
     }
 
