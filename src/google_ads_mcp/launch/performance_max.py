@@ -37,7 +37,8 @@ IMAGES = {
     "portrait_images": ("PORTRAIT_MARKETING_IMAGE", "portrait image", (0, 20)),
 }
 LOGOS = {"logos": ("LOGO", "square logo"), "landscape_logos": ("LANDSCAPE_LOGO", "landscape logo")}
-MAX_LOGOS, BUSINESS_NAME_CHARS, MAX_VIDEOS, NAME_CHARS, PATH_CHARS = 5, 25, 15, 128, 15
+MAX_LOGOS, MAX_VIDEOS, NAME_CHARS, PATH_CHARS = 5, 15, 128, 15
+BUSINESS_NAME_CHARS = settings.BUSINESS_NAME_CHARS
 MAX_SEARCH_THEMES, SEARCH_THEME_WORDS = 50, 10
 #: Any of these in an asset group makes it a group with custom assets, which then needs Google's full set.
 CUSTOM_ASSETS = (*TEXTS, *IMAGES, *LOGOS, "business_name", "videos")
@@ -103,6 +104,8 @@ def _campaign(launch: Launch, answers: dict[str, Any], group: dict[str, Any]) ->
     a = _require("pmax_campaign", answers, "The campaign")
     refuse_lifecycle(a)
     budget, campaign, rest = head[0], head[1], head[2:]  # campaign_items gives the new budget, then the campaign
+    launch.assets += [i for i in rest if i.resource == "asset"]  # new sitelinks and callouts go before the campaign too
+    rest = [i for i in rest if i.resource != "asset"]
     fields, brand_on, retail = campaign.fields, bool(a["brand_guidelines"]), bool(a.get("retail"))
     fields["brand_guidelines_enabled"] = brand_on
     keys = [*settings.AUTOMATION, "main_color", "accent_color", "font"]

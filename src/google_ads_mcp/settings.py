@@ -8,14 +8,32 @@ prioritization); the criteria and asset builders below make the fields of one cr
 
 from __future__ import annotations
 
+import datetime
 import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from google.ads.googleads.v26.enums.types.call_conversion_reporting_state import CallConversionReportingStateEnum
+from google.ads.googleads.v26.enums.types.lead_form_call_to_action_type import LeadFormCallToActionTypeEnum
+from google.ads.googleads.v26.enums.types.lead_form_desired_intent import LeadFormDesiredIntentEnum
+from google.ads.googleads.v26.enums.types.lead_form_field_user_input_type import LeadFormFieldUserInputTypeEnum
+from google.ads.googleads.v26.enums.types.lead_form_post_submit_call_to_action_type import (
+    LeadFormPostSubmitCallToActionTypeEnum,
+)
+from google.ads.googleads.v26.enums.types.price_extension_price_qualifier import PriceExtensionPriceQualifierEnum
+from google.ads.googleads.v26.enums.types.price_extension_price_unit import PriceExtensionPriceUnitEnum
+from google.ads.googleads.v26.enums.types.price_extension_type import PriceExtensionTypeEnum
+from google.ads.googleads.v26.enums.types.promotion_extension_occasion import PromotionExtensionOccasionEnum
+
 LINK_TEXT_CHARS, SITELINK_DESCRIPTION_CHARS, CALLOUT_CHARS, SNIPPET_VALUE_CHARS = 25, 35, 25, 25
 SNIPPET_VALUES = (3, 10)
+PROMOTION_TARGET_CHARS, PROMOTION_CODE_CHARS, PRICE_TEXT_CHARS, BUSINESS_NAME_CHARS, PHONE_CHARS = 20, 15, 25, 25, 25
+PRICE_OFFERS, MAX_ASSET_SCHEDULES, MAX_LEAD_FORM_QUESTIONS = (3, 8), 42, 5
+LEAD_FORM_CHARS = {"business_name": 25, "call_to_action_description": 30, "headline": 30, "description": 200,
+                   "post_submit_headline": 30, "post_submit_description": 200}
+LEAD_FORM_REQUIRED = ("business_name", "call_to_action_description", "headline", "description")
 MATCH_TYPES = ("EXACT", "PHRASE", "BROAD")
 KEYWORD_CHARS, KEYWORD_WORDS = 80, 10
 NETWORK_CHANNELS = ("OWNED_AND_OPERATED", "SEARCH_PARTNER", "GOOGLE_DISPLAY")
@@ -454,31 +472,298 @@ def demographic(demo: Any, where: str) -> tuple[str, str]:
     return f"{DEMOGRAPHICS[demo['type']]}.type_", value
 
 
-# Assets: the fields of one asset.
+# Assets: the fields of one asset. ``partial`` (a change to an asset that exists) builds only the answers given, and an
+# optional one given as "" clears it; a new asset (``partial`` False) needs every required answer.
 
-def sitelink(answer: dict[str, Any]) -> tuple[dict[str, Any], str]:
+_Spec = dict[str, tuple[str, Callable[[Any], Any], bool]]
+
+
+def _asset(answer: dict[str, Any], partial: bool, what: str, spec: _Spec) -> dict[str, Any]:
+    """``spec``: answer key -> (field path, build, required)."""
+    out: dict[str, Any] = {}
+    for key, (path, build, required) in spec.items():
+        value = answer.get(key)
+        if value is None or (value == "" and not partial):
+            if required and not partial:
+                raise ValueError(f"{what} needs {key}.")
+            continue
+        out[path] = None if value == "" and not required else build(value)
+    return out
+
+
+def _enum(options: Iterable[str], what: str) -> Callable[[Any], str]:
+    options = tuple(options)
+
+    def build(value: Any) -> str:
+        out = str(value or "").strip().upper()
+        if out not in options:
+            raise ValueError(f"{what} is one of {', '.join(options)}.")
+        return out
+    return build
+
+
+def _names(enum_type: Any) -> tuple[str, ...]:
+    return tuple(e.name for e in enum_type if e.name not in ("UNSPECIFIED", "UNKNOWN"))
+
+
+PROMOTION_OCCASIONS = _names(PromotionExtensionOccasionEnum.PromotionExtensionOccasion)
+PRICE_TYPES = _names(PriceExtensionTypeEnum.PriceExtensionType)
+PRICE_QUALIFIERS = _names(PriceExtensionPriceQualifierEnum.PriceExtensionPriceQualifier)
+PRICE_UNITS = _names(PriceExtensionPriceUnitEnum.PriceExtensionPriceUnit)
+CALL_CONVERSIONS = _names(CallConversionReportingStateEnum.CallConversionReportingState)
+LEAD_FORM_ACTIONS = _names(LeadFormCallToActionTypeEnum.LeadFormCallToActionType)
+LEAD_FORM_AFTER = _names(LeadFormPostSubmitCallToActionTypeEnum.LeadFormPostSubmitCallToActionType)
+LEAD_FORM_INTENTS = _names(LeadFormDesiredIntentEnum.LeadFormDesiredIntent)
+LEAD_FORM_INPUTS = _names(LeadFormFieldUserInputTypeEnum.LeadFormFieldUserInputType)
+
+
+def _said(value: Any, what: str) -> str:
+    """Text whose length Google checks itself."""
+    out = str(value or "").strip()
+    if not out:
+        raise ValueError(f"{what} is empty.")
+    return out
+
+
+def date(value: Any, what: str) -> str:
+    """A date as Google takes it on an asset: YYYY-MM-DD."""
+    out = str(value or "").strip()
+    try:
+        datetime.date.fromisoformat(out)
+    except ValueError:
+        raise ValueError(f"{what} is a date, YYYY-MM-DD.") from None
+    if len(out) != 10:
+        raise ValueError(f"{what} is a date, YYYY-MM-DD.")
+    return out
+
+
+def asset_schedule(slots: Any) -> list[dict[str, Any]]:
+    """The days and hours an asset may show (an ad schedule's slots, without bid adjustments)."""
+    if not isinstance(slots, list) or len(slots) > MAX_ASSET_SCHEDULES:
+        raise ValueError(f"schedule is a list of up to {MAX_ASSET_SCHEDULES} slots: day, start_hour, end_hour.")
+    out = []
+    for slot in slots:
+        if not isinstance(slot, dict):
+            raise ValueError("A schedule slot is {day, start_hour, end_hour, start_minute?, end_minute?}.")
+        out.append({k.removeprefix("ad_schedule."): v for k, v in ad_schedule(slot, bid_adjustments=False).items()})
+    return out
+
+
+def _scheduled(prefix: str) -> _Spec:
+    """Start date, end date, and days and hours: on sitelinks, callouts and promotions."""
+    return {"start_date": (f"{prefix}.start_date", lambda v: date(v, "start_date"), False),
+            "end_date": (f"{prefix}.end_date", lambda v: date(v, "end_date"), False),
+            "schedule": (f"{prefix}.ad_schedule_targets", asset_schedule, False)}
+
+
+def _asset_urls(answer: dict[str, Any], partial: bool, what: str) -> dict[str, Any]:
+    """An asset's landing page (required), mobile page and URL options."""
+    out = _asset(answer, partial, what, {"final_urls": ("final_urls", lambda v: urls(v, what), True),
+                                         "final_mobile_urls": ("final_mobile_urls", lambda v: urls(v, what), False)})
+    return {**out, **url_options(answer)[0]}
+
+
+def _money(currency: str, what: str) -> Callable[[Any], dict[str, Any]]:
+    def build(value: Any) -> dict[str, Any]:
+        if not currency:
+            raise ValueError("The account's currency is not known, so an amount can't be set.")
+        return {"currency_code": currency, "amount_micros": micros(value, what)}
+    return build
+
+
+def _flat(fields: dict[str, Any]) -> dict[str, Any]:
+    """Money as its two leaf fields (``...money_amount_off.amount_micros``), so a change line reads as money."""
+    out = {}
+    for path, value in fields.items():
+        if isinstance(value, dict) and "amount_micros" in value:
+            out |= {f"{path}.{k}": v for k, v in value.items()}
+        else:
+            out[path] = value
+    return out
+
+
+def sitelink(answer: dict[str, Any], partial: bool = False) -> tuple[dict[str, Any], str]:
     """A sitelink's fields and its link text."""
-    link = text(answer.get("link_text"), "A sitelink's link text", LINK_TEXT_CHARS)
-    fields = {"sitelink_asset.link_text": link, "final_urls": urls(answer.get("final_urls"), f"sitelink '{link}'")}
-    d1, d2 = answer.get("description1"), answer.get("description2")
-    if bool(d1) != bool(d2):
-        raise ValueError(f"sitelink '{link}' needs both descriptions or neither.")
-    if d1:
-        fields["sitelink_asset.description1"] = text(d1, f"sitelink '{link}' description 1", SITELINK_DESCRIPTION_CHARS)
-        fields["sitelink_asset.description2"] = text(d2, f"sitelink '{link}' description 2", SITELINK_DESCRIPTION_CHARS)
-    return fields, link
+    link = str(answer.get("link_text") or "").strip()
+    what = f"sitelink '{link}'" if link else "The sitelink"
+    fields = _asset(answer, partial, what, {
+        "link_text": ("sitelink_asset.link_text", lambda v: text(v, "A sitelink's link text", LINK_TEXT_CHARS), True),
+        "description1": ("sitelink_asset.description1", lambda v: text(v, f"{what} description 1", SITELINK_DESCRIPTION_CHARS), False),
+        "description2": ("sitelink_asset.description2", lambda v: text(v, f"{what} description 2", SITELINK_DESCRIPTION_CHARS), False),
+        **_scheduled("sitelink_asset")})
+    if not partial and bool(answer.get("description1")) != bool(answer.get("description2")):
+        raise ValueError(f"{what} needs both descriptions or neither.")
+    return {**fields, **_asset_urls(answer, partial, what)}, link
 
 
-def callout(answer: Any) -> tuple[dict[str, Any], str]:
-    callout_text = text(answer, "A callout", CALLOUT_CHARS)
-    return {"callout_asset.callout_text": callout_text}, callout_text
+def callout(answer: Any, partial: bool = False) -> tuple[dict[str, Any], str]:
+    """A callout's fields and text; the answer is the text alone, or {callout_text, start_date, end_date, schedule}."""
+    answer = answer if isinstance(answer, dict) else {"callout_text": answer}
+    fields = _asset(answer, partial, "The callout", {
+        "callout_text": ("callout_asset.callout_text", lambda v: text(v, "A callout", CALLOUT_CHARS), True),
+        **_scheduled("callout_asset")})
+    return fields, str(answer.get("callout_text") or "").strip()
 
 
-def snippet(answer: dict[str, Any]) -> dict[str, Any]:
-    values = [text(v, f"snippet '{answer.get('header')}' value", SNIPPET_VALUE_CHARS) for v in answer.get("values") or []]
-    if not SNIPPET_VALUES[0] <= len(values) <= SNIPPET_VALUES[1]:
-        raise ValueError(f"snippet '{answer.get('header')}' needs 3 to 10 values.")
-    return {"structured_snippet_asset.header": str(answer["header"]), "structured_snippet_asset.values": values}
+def _snippet_values(values: Any, header: Any) -> list[str]:
+    out = [text(v, f"snippet '{header}' value", SNIPPET_VALUE_CHARS) for v in values or []]
+    if not SNIPPET_VALUES[0] <= len(out) <= SNIPPET_VALUES[1]:
+        raise ValueError(f"snippet '{header}' needs 3 to 10 values.")
+    return out
+
+
+def snippet(answer: dict[str, Any], partial: bool = False) -> dict[str, Any]:
+    header = answer.get("header")
+    return _asset(answer, partial, f"snippet '{header}'", {
+        "header": ("structured_snippet_asset.header", lambda v: text(v, "A snippet's header", SNIPPET_VALUE_CHARS), True),
+        "values": ("structured_snippet_asset.values", lambda v: _snippet_values(v, header), True)})
+
+
+def promotion(answer: dict[str, Any], currency: str, partial: bool = False) -> tuple[dict[str, Any], str]:
+    """A promotion: what is on offer, a percent or an amount off, an optional code or minimum order, its occasion and
+    dates. Percent 20 means 20% (Google's 200,000)."""
+    target = str(answer.get("promotion_target") or "").strip()
+    what = f"promotion '{target}'" if target else "The promotion"
+    if answer.get("up_to") is False:  # "up to" off: cleared on a change, left out of a new one
+        answer = {**answer, "up_to": ""}
+    for pair in (("percent_off", "money_amount_off"), ("promotion_code", "orders_over_amount")):
+        given = [k for k in pair if answer.get(k) not in (None, "")]
+        if len(given) > 1:
+            raise ValueError(f"{what}: give {pair[0]} or {pair[1]}, not both.")
+        if pair[0] == "percent_off" and not partial and not given:
+            raise ValueError(f"{what} needs percent_off or money_amount_off.")
+    fields = _asset(answer, partial, what, {
+        "promotion_target": ("promotion_asset.promotion_target", lambda v: text(v, "A promotion's item", PROMOTION_TARGET_CHARS), True),
+        "percent_off": ("promotion_asset.percent_off", lambda v: round(_percent(v, f"{what} percent_off", 1, 100) * 10_000), False),
+        "money_amount_off": ("promotion_asset.money_amount_off", _money(currency, f"{what} money_amount_off"), False),
+        "up_to": ("promotion_asset.discount_modifier", lambda v: "UP_TO", False),
+        "occasion": ("promotion_asset.occasion", _enum(PROMOTION_OCCASIONS, "occasion"), False),
+        "promotion_code": ("promotion_asset.promotion_code", lambda v: text(v, f"{what} code", PROMOTION_CODE_CHARS), False),
+        "orders_over_amount": ("promotion_asset.orders_over_amount", _money(currency, f"{what} orders_over_amount"), False),
+        "language_code": ("promotion_asset.language_code", lambda v: text(v, "language_code", 10), False),
+        "redemption_start_date": ("promotion_asset.redemption_start_date", lambda v: date(v, "redemption_start_date"), False),
+        "redemption_end_date": ("promotion_asset.redemption_end_date", lambda v: date(v, "redemption_end_date"), False),
+        "terms_and_conditions_text": ("promotion_asset.terms_and_conditions_text", str, False),
+        "terms_and_conditions_url": ("promotion_asset.terms_and_conditions_uri", lambda v: urls([v], what)[0], False),
+        **_scheduled("promotion_asset")})
+    fields = {**_flat(fields), **_asset_urls(answer, partial, what)}
+    off = (f"{float(answer['percent_off']):g}% off" if answer.get("percent_off") not in (None, "")
+           else f"{answer['money_amount_off']} {currency} off" if answer.get("money_amount_off") else "")
+    return fields, " ".join(p for p in (off, target) if p)
+
+
+def _offer(offer: Any, currency: str, i: int) -> dict[str, Any]:
+    what = f"price offer {i}"
+    if not isinstance(offer, dict):
+        raise ValueError(f"{what} is {{header, description, price, unit?, final_url}}.")
+    out = _asset(offer, False, what, {
+        "header": ("header", lambda v: text(v, f"{what} header", PRICE_TEXT_CHARS), True),
+        "description": ("description", lambda v: text(v, f"{what} description", PRICE_TEXT_CHARS), True),
+        "price": ("price", _money(currency, f"{what} price"), True),
+        "unit": ("unit", _enum(PRICE_UNITS, f"{what} unit"), False),
+        "final_url": ("final_url", lambda v: urls([v], what)[0], True),
+        "final_mobile_url": ("final_mobile_url", lambda v: urls([v], what)[0], False)})
+    return out
+
+
+def price(answer: dict[str, Any], currency: str, partial: bool = False) -> tuple[dict[str, Any], str]:
+    """A price list: its type, qualifier, language and 3 to 8 offers (header, description, price, unit, page)."""
+
+    def offers(values: Any) -> list[dict[str, Any]]:
+        if not isinstance(values, list) or not PRICE_OFFERS[0] <= len(values) <= PRICE_OFFERS[1]:
+            raise ValueError(f"A price list needs {PRICE_OFFERS[0]} to {PRICE_OFFERS[1]} offers.")
+        return [_offer(o, currency, i) for i, o in enumerate(values, 1)]
+
+    fields = _asset(answer, partial, "The price list", {
+        "price_type": ("price_asset.type_", _enum(PRICE_TYPES, "price_type"), True),
+        "price_qualifier": ("price_asset.price_qualifier", _enum(PRICE_QUALIFIERS, "price_qualifier"), False),
+        "language_code": ("price_asset.language_code", lambda v: text(v, "language_code", 10), True),
+        "offers": ("price_asset.price_offerings", offers, True)})
+    headers = [str(o.get("header")) for o in answer.get("offers") or [] if isinstance(o, dict)]
+    return fields, ", ".join(headers)
+
+
+def call(answer: dict[str, Any], cid: str, partial: bool = False) -> tuple[dict[str, Any], str]:
+    """A phone number to call, its country, how calls count as conversions, and when it shows."""
+    fields = _asset(answer, partial, "The call asset", {
+        "country_code": ("call_asset.country_code", _country, True),
+        "phone_number": ("call_asset.phone_number", lambda v: text(v, "phone_number", PHONE_CHARS), True),
+        "call_conversions": ("call_asset.call_conversion_reporting_state", _enum(CALL_CONVERSIONS, "call_conversions"), False),
+        "conversion_action_id": ("call_asset.call_conversion_action",
+                                 lambda v: f"customers/{cid}/conversionActions/{digits(v, 'conversion_action_id')}", False),
+        "schedule": ("call_asset.ad_schedule_targets", asset_schedule, False)})
+    return fields, str(answer.get("phone_number") or "").strip()
+
+
+def _country(value: Any) -> str:
+    out = str(value or "").strip().upper()
+    if len(out) != 2 or not out.isalpha():
+        raise ValueError("country_code is the two-letter country code, e.g. US.")
+    return out
+
+
+def _lead_fields(values: Any) -> list[dict[str, Any]]:
+    """What the form asks, in order: Google's input types (FULL_NAME, EMAIL...), or {input_type, answers} for one a
+    person picks from a list."""
+    if not isinstance(values, list) or not values:
+        raise ValueError("fields is the list of what the form asks, e.g. FULL_NAME, EMAIL, PHONE_NUMBER.")
+    out = []
+    for value in values:
+        value = value if isinstance(value, dict) else {"input_type": value}
+        entry: dict[str, Any] = {"input_type": _enum(LEAD_FORM_INPUTS, "A lead form field")(value.get("input_type"))}
+        if value.get("answers"):
+            entry["single_choice_answers"] = {"answers": [_said(a, "An answer") for a in value["answers"]]}
+        out.append(entry)
+    return out
+
+
+def _questions(values: Any) -> list[dict[str, Any]]:
+    if not isinstance(values, list) or len(values) > MAX_LEAD_FORM_QUESTIONS:
+        raise ValueError(f"custom_questions is a list of up to {MAX_LEAD_FORM_QUESTIONS} {{question, answers?}}.")
+    out = []
+    for q in values:
+        q = q if isinstance(q, dict) else {"question": q}
+        entry: dict[str, Any] = {"custom_question_text": _said(q.get("question"), "A custom question")}
+        if q.get("answers"):
+            entry["single_choice_answers"] = {"answers": [_said(a, "An answer") for a in q["answers"]]}
+        out.append(entry)
+    return out
+
+
+def lead_form(answer: dict[str, Any], cid: str, partial: bool = False) -> tuple[dict[str, Any], str]:
+    """A lead form: what it says before and after it is sent, and the details it asks for. Leads are downloaded in
+    Google Ads (no webhook)."""
+    chars = LEAD_FORM_CHARS
+    fields = _asset(answer, partial, "The lead form", {
+        **{key: (f"lead_form_asset.{key}", lambda v, k=key: text(v, k, chars[k]), key in LEAD_FORM_REQUIRED) for key in chars},
+        "call_to_action_type": ("lead_form_asset.call_to_action_type", _enum(LEAD_FORM_ACTIONS, "call_to_action_type"), True),
+        "privacy_policy_url": ("lead_form_asset.privacy_policy_url", lambda v: urls([v], "The lead form")[0], True),
+        "fields": ("lead_form_asset.fields", _lead_fields, True),
+        "custom_questions": ("lead_form_asset.custom_question_fields", _questions, False),
+        "post_submit_call_to_action_type": ("lead_form_asset.post_submit_call_to_action_type",
+                                            _enum(LEAD_FORM_AFTER, "post_submit_call_to_action_type"), False),
+        "desired_intent": ("lead_form_asset.desired_intent", _enum(LEAD_FORM_INTENTS, "desired_intent"), False),
+        "background_image_asset_id": ("lead_form_asset.background_image_asset",
+                                      lambda v: f"customers/{cid}/assets/{digits(v, 'background_image_asset_id')}", False),
+        "final_urls": ("final_urls", lambda v: urls(v, "The lead form"), False)})
+    return fields, str(answer.get("headline") or "").strip()
+
+
+def business_name(value: Any) -> tuple[dict[str, Any], str]:
+    name = text(value, "A business name", BUSINESS_NAME_CHARS)
+    return {"text_asset.text": name}, name
+
+
+def page_feed(answer: dict[str, Any], partial: bool = False) -> dict[str, Any]:
+    """One page of a page feed (a Performance Max URL list): its address and labels."""
+    def labels(values: Any) -> list[str]:
+        if not isinstance(values, list):
+            raise ValueError("labels is a list of words that group the pages.")
+        return [_said(v, "A page label") for v in values]
+
+    return _asset(answer, partial, "A page feed URL", {
+        "page_url": ("page_feed_asset.page_url", lambda v: urls([v], "A page feed URL")[0], True),
+        "labels": ("page_feed_asset.labels", labels, False)})
 
 
 def _bidding_setting(a: dict[str, Any], cid: str) -> Built:

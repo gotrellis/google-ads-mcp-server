@@ -219,7 +219,28 @@ def _automation(v: Any) -> str:
                      f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none"
 
 
+_MINUTES = {"ZERO": "00", "FIFTEEN": "15", "THIRTY": "30", "FORTY_FIVE": "45"}
+
+
+def _slot(s: dict[str, Any]) -> str:
+    """An asset's days and hours as read or asked (Google's JSON leaves out an hour of 0)."""
+    def at(hour: str, minute: str) -> str:
+        return f"{int(s.get(hour) or 0)}:{_MINUTES.get(str(s.get(minute) or 'ZERO'), '00')}"
+    return f"{str(s.get('day_of_week')).title()} {at('start_hour', 'start_minute')}-{at('end_hour', 'end_minute')}"
+
+
+def _offer(o: dict[str, Any]) -> str:
+    price = o.get("price") or {}
+    unit = f" {_enum_words(str(o['unit'])).lower()}" if o.get("unit") not in (None, *UNSET_ENUMS) else ""
+    return f"{o.get('header')} ({o.get('description')}): {money(price.get('amount_micros') or 0, str(price.get('currency_code') or ''))}{unit}"
+
+
 WORDS: dict[str, Callable[[Any], str]] = {
+    "ad_schedule_targets": lambda v: ", ".join(_slot(s) for s in v) or "all days and hours",
+    "percent_off": lambda v: _percent(v / 10_000),
+    "price_offerings": lambda v: "; ".join(_offer(o) for o in v) or "none",
+    "fields": lambda v: ", ".join(_enum_words(str(f.get("input_type"))).lower() for f in v) or "none",  # a lead form's
+    "custom_question_fields": lambda v: " | ".join(str(q.get("custom_question_text")) for q in v) or "none",
     "target_roas": lambda v: _percent(v * 100),
     "location_fraction_micros": lambda v: _percent(v / 10_000),
     "target_roas_tolerance_percent_millis": lambda v: _percent(v / 1000),
@@ -599,6 +620,19 @@ def _result_name(result: Any) -> str:
         return getattr(result, "resource_name", "")
 
 
+def _message(value: Any) -> Any:
+    """A message in one form whether asked or read: Google's JSON leaves out fields at their default (0, "", false)
+    and writes 64-bit numbers (an amount in micros) as text."""
+    if isinstance(value, dict):
+        out = {k: _message(v) for k, v in value.items()}
+        return {k: v for k, v in out.items() if v not in (None, "", 0, [], {}) and v not in UNSET_ENUMS}
+    if isinstance(value, list):
+        return [_message(v) for v in value]
+    if isinstance(value, str) and re.fullmatch(r"-?\d+", value):
+        return float(value)
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else value
+
+
 def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     """Whether what was read back is what was asked: numbers as numbers (0 == 0.0), within ``tolerance``."""
     asked, read = _comparable(asked), _comparable(read)
@@ -607,7 +641,7 @@ def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     if isinstance(asked, int | float) and isinstance(read, int | float) and not isinstance(asked, bool):
         return math.isclose(asked, read, rel_tol=1e-9, abs_tol=max(tolerance, 1e-9))
     if isinstance(asked, list | dict):  # a message as asked and as read
-        return json.dumps(asked, sort_keys=True, default=str) == json.dumps(read, sort_keys=True, default=str)
+        return json.dumps(_message(asked), sort_keys=True, default=str) == json.dumps(_message(read), sort_keys=True, default=str)
     return str(asked) == str(read)
 
 

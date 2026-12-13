@@ -70,6 +70,8 @@ _JPEG_FRAMES = {
 
 #: Google's largest image file (5120 KB).
 MAX_IMAGE_BYTES = 5_242_880
+#: Images one Search campaign takes (campaign-level AD_IMAGE links).
+MAX_SEARCH_IMAGES = 20
 CHAT_ONLY = "A new image is attached in chat (image_upload_id); a skill uses an image already in the account (asset_id)."
 
 

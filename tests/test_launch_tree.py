@@ -162,6 +162,26 @@ class TreeTests(unittest.TestCase):
         self.assertLess(order.index("ad_group"), order.index("ad_group_criterion"))
 
 
+class SearchImageTests(unittest.TestCase):
+    def test_images_go_on_the_campaign_through_the_shared_image_builder(self):
+        from tests.test_launch_images import _png
+
+        square = {"image_base64": _png(300, 300), "filename": "square.png"}
+        items = launch_tree.build_search_tree(CID, _tree(images=[square, square, {"asset_id": "71"}]))
+        links = [i.fields for i in _by(items, "campaign_asset") if i.fields["field_type"] == "AD_IMAGE"]
+        self.assertEqual(len(links), 3)
+        self.assertEqual(len([i for i in _by(items, "asset") if "image_asset.data" in i.fields]), 1)  # same file once
+        self.assertEqual(links[2]["asset"], f"customers/{CID}/assets/71")
+
+    def test_a_wrong_shape_or_21_images_is_refused(self):
+        from tests.test_launch_images import _png
+
+        with self.assertRaisesRegex(ValueError, "image 1"):
+            launch_tree.build_search_tree(CID, _tree(images=[{"image_base64": _png(128, 400), "filename": "tall.png"}]))
+        with self.assertRaisesRegex(ValueError, "at most 20"):
+            launch_tree.build_search_tree(CID, _tree(images=[{"asset_id": str(i)} for i in range(21)]))
+
+
 class AudienceTests(unittest.TestCase):
     def test_search_launch_with_combined_audience(self):
         items = launch_tree.build_search_tree(CID, _tree(audiences=[{"combined_audience": "9"}, {"user_interest": "80432"}]))

@@ -158,7 +158,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             label, _, chars = TEXTS[kind]
             if kind == "BUSINESS_NAME" and reads.group_campaign(group)[1]:
                 raise ValueError(f"{_capital(where)}: its campaign uses brand guidelines, so the business name is set on "
-                                 "the campaign, not the asset group.")
+                                 "the campaign (manage_assets, kind BUSINESS_NAME, level CAMPAIGN), not the asset group.")
             if action == "ADD":
                 text = _text(item.get("text"), f"{_capital(where)}: the {label}", chars)
                 owner = links.setdefault(group, pmax._Links(launch, group, group=True, where=where))

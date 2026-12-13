@@ -247,11 +247,21 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("languageConstants/1000", [i.fields.get("language.language_constant") for i in items])
 
     def test_search_only_answers_send_nothing(self):
-        campaign = _campaign(sitelinks=[{"link_text": "Sale", "final_urls": ["https://example.com"]}],
+        campaign = _campaign(snippets=[{"header": "Brands", "values": ["A", "B", "C"]}],
                              audiences=[{"user_list": "5"}], audience_mode="TARGETING", ip_exclusions=["1.2.3.4"])
         items = _build(_tree(campaign=campaign))
-        self.assertFalse([i for i in items if "sitelink_asset.link_text" in i.fields or "user_list.user_list" in i.fields
+        self.assertFalse([i for i in items if "structured_snippet_asset.header" in i.fields or "user_list.user_list" in i.fields
                           or "ip_block.ip_address" in i.fields])
+
+    def test_pmax_launch_sitelinks(self):
+        campaign = _campaign(sitelinks=[{"link_text": "Sale", "final_urls": ["https://example.com/sale"],
+                                         "start_date": "2026-11-27"}], callouts=["Free delivery"])
+        items = _build(_tree(campaign=campaign))
+        self.assertEqual(sorted(_links(items, "campaign_asset")), ["BUSINESS_NAME", "CALLOUT", "LOGO", "SITELINK"])
+        sitelink = next(i for i in _by(items, "asset") if "sitelink_asset.link_text" in i.fields)
+        self.assertEqual(sitelink.fields["sitelink_asset.start_date"], "2026-11-27")
+        kinds = [i.resource for i in items]
+        self.assertNotIn("asset", kinds[kinds.index("campaign"):])  # every new asset before the campaign
 
     def test_channel_prioritization_is_a_question(self):
         self.assertEqual(steps.question("pmax_campaign", "channel_prioritization").kind, "object")

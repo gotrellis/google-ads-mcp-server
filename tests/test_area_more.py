@@ -77,6 +77,176 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(_ops(ads)[0]["campaign_asset_operation"], {"remove": key})
 
 
+class AssetEditTests(unittest.TestCase):
+    """Edits in place, link pauses, and the promotion, price, call, lead form, business name and page feed kinds."""
+
+    SITELINK = f"customers/{CID}/assets/77"
+
+    def _state(self, **extra):
+        return {self.SITELINK: ("asset", {"sitelink_asset.link_text": "Shop", "sitelink_asset.description1": "Old copy",
+                                          "sitelink_asset.description2": "Two", "final_urls": ["https://a.com"],
+                                          "name": "", "text_asset.text": "", "youtube_video_asset.youtube_video_title": ""}),
+                f"customers/{CID}/campaigns/11": ("campaign", {"name": "Brand", "advertising_channel_type": "SEARCH",
+                                                               "brand_guidelines_enabled": False}), **extra}
+
+    def test_update_sitelink_keeps_asset_id(self):
+        ads = FakeAds(self._state())
+        args = {"items": [{"kind": "SITELINK", "action": "UPDATE", "level": "ACCOUNT", "asset_id": "77",
+                           "description1": "Free returns"}]}
+        out = _call(manage_assets, ads, **args)
+        op = _ops(ads)[0]["asset_operation"]
+        self.assertEqual(len(_ops(ads)), 1)  # no new asset, no unlink
+        self.assertEqual(op["update"], {"resource_name": self.SITELINK, "sitelink_asset": {"description1": "Free returns"}})
+        self.assertEqual(op["update_mask"], {"paths": ["sitelink_asset.description1"]})
+        line = out["change_items"][0]
+        self.assertEqual((line["primary_key_readable"], line["field_readable"], line["original_value_readable"],
+                          line["value_readable"]), ('Sitelink "Shop"', "description 1", "Old copy", "Free returns"))
+        done = _call(manage_assets, ads, **args, validate_only=False, checksum=out["checksum"])
+        self.assertEqual(done["results"][0]["outcome"], "applied")
+        self.assertEqual(done["results"][0]["item_key"], self.SITELINK)
+
+    def test_an_image_or_business_name_is_replaced_not_edited(self):
+        for kind, extra in (("IMAGE", {"image_base64": "abc"}), ("VIDEO", {"youtube_video_id": "dQw4w9WgXcQ"}),
+                            ("BUSINESS_NAME", {"business_name": "Acme"})):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "replace it: add a new one and remove the old link"):
+                _call(manage_assets, FakeAds(self._state()), items=[{"kind": kind, "action": "UPDATE", "level": "ACCOUNT",
+                                                                      "asset_id": "77", **extra}])
+
+    def test_an_image_is_renamed_and_declared_made_with_ai(self):
+        ads = FakeAds(self._state())
+        out = _call(manage_assets, ads, items=[{"kind": "IMAGE", "action": "UPDATE", "level": "ACCOUNT", "asset_id": "77",
+                                                "name": "Hero", "ai_generated": True}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["update"]["synthetic_content_info"],
+                         {"advertiser_attestation": {"status": "IS_SYNTHETIC"}})
+        self.assertIn(("made with AI", "Yes"), [(ln["field_readable"], ln["value_readable"]) for ln in out["change_items"]])
+
+    def test_pause_link(self):
+        link = f"customers/{CID}/campaignAssets/11~77~SITELINK"
+        ads = FakeAds(self._state(**{link: ("campaign_asset", {"status": "ENABLED"})}))
+        out = _call(manage_assets, ads, items=[{"kind": "SITELINK", "action": "PAUSE", "level": "CAMPAIGN",
+                                                "campaign_id": "11", "asset_id": "77"}])
+        op = _ops(ads)[0]["campaign_asset_operation"]
+        self.assertEqual((op["update"], op["update_mask"]), ({"resource_name": link, "status": "PAUSED"}, {"paths": ["status"]}))
+        line = out["change_items"][0]
+        self.assertEqual((line["primary_key_readable"], line["original_value_readable"], line["value_readable"]),
+                         ('Sitelink "Shop" on campaign "Brand"', "Enabled", "Paused"))
+        account = f"customers/{CID}/customerAssets/77~CALLOUT"
+        ads = FakeAds(self._state(**{account: ("customer_asset", {"status": "PAUSED"})}))
+        _call(manage_assets, ads, items=[{"kind": "CALLOUT", "action": "ENABLE", "level": "ACCOUNT", "asset_id": "77"}])
+        self.assertEqual(_ops(ads)[0]["customer_asset_operation"]["update"], {"resource_name": account, "status": "ENABLED"})
+
+    def test_an_asset_in_an_asset_group_is_not_paused_here(self):
+        with self.assertRaisesRegex(ValueError, "manage_asset_groups"):
+            _call(manage_assets, FakeAds({}), items=[{"kind": "ASSET", "action": "PAUSE", "level": "ASSET_GROUP",
+                                                      "asset_group_id": "5", "asset_id": "77", "field_type": "HEADLINE"}])
+
+    def test_promotion_percent_off_with_dates(self):
+        ads = FakeAds(self._state())
+        out = _call(manage_assets, ads, items=[{
+            "kind": "PROMOTION", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "promotion_target": "Running shoes",
+            "percent_off": 20, "occasion": "BLACK_FRIDAY", "start_date": "2026-11-27", "end_date": "2026-11-30",
+            "final_urls": ["https://a.com/sale"]}])
+        create = _ops(ads)[0]["asset_operation"]["create"]
+        self.assertEqual(create["promotion_asset"], {"promotion_target": "Running shoes", "percent_off": 200_000,
+                                                     "occasion": "BLACK_FRIDAY", "start_date": "2026-11-27",
+                                                     "end_date": "2026-11-30"})
+        self.assertEqual(_ops(ads)[1]["campaign_asset_operation"]["create"]["field_type"], "PROMOTION")
+        shown = {ln["field_readable"]: ln["value_readable"] for ln in out["change_items"]}
+        self.assertEqual((shown["discount"], shown["occasion"], shown["start date"]), ("20%", "Black friday", "2026-11-27"))
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Promotion "20% off Running shoes" on campaign "Brand"')
+        with self.assertRaisesRegex(ValueError, "percent_off or money_amount_off, not both"):
+            _call(manage_assets, FakeAds(self._state()), items=[{
+                "kind": "PROMOTION", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "promotion_target": "Shoes",
+                "percent_off": 20, "money_amount_off": 10, "final_urls": ["https://a.com"]}])
+
+    def test_promotion_amount_off_is_in_the_account_currency(self):
+        ads = FakeAds(self._state())
+        out = _call(manage_assets, ads, items=[{"kind": "PROMOTION", "action": "ADD", "level": "ACCOUNT",
+                                                "promotion_target": "Shoes", "money_amount_off": 15,
+                                                "final_urls": ["https://a.com"]}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["create"]["promotion_asset"]["money_amount_off"],
+                         {"currency_code": "USD", "amount_micros": 15_000_000})
+        self.assertIn(("discount", "15.00 USD"), [(ln["field_readable"], ln["value_readable"]) for ln in out["change_items"]])
+
+    def test_price_three_offers_minimum(self):
+        offer = {"header": "Trail", "description": "Grippy soles", "price": 89.99, "final_url": "https://a.com/trail"}
+        item = {"kind": "PRICE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "price_type": "PRODUCT_CATEGORIES",
+                "language_code": "en"}
+        with self.assertRaisesRegex(ValueError, "3 to 8 offers"):
+            _call(manage_assets, FakeAds(self._state()), items=[{**item, "offers": [offer, offer]}])
+        ads = FakeAds(self._state())
+        out = _call(manage_assets, ads, items=[{**item, "offers": [offer, {**offer, "header": "Road"}, {**offer, "header": "Kids"}]}])
+        offers = _ops(ads)[0]["asset_operation"]["create"]["price_asset"]["price_offerings"]
+        self.assertEqual(offers[0]["price"], {"currency_code": "USD", "amount_micros": 89_990_000})
+        prices = next(ln["value_readable"] for ln in out["change_items"] if ln["field_readable"] == "prices")
+        self.assertIn("Trail (Grippy soles): 89.99 USD", prices)
+
+    def test_a_price_list_read_back_as_googles_json_counts_as_applied(self):
+        from google_ads_mcp.tools import _engine
+
+        asked = [{"header": "Trail", "price": {"currency_code": "USD", "amount_micros": 89_990_000}, "final_url": "https://a.com"}]
+        read = [{"header": "Trail", "price": {"currency_code": "USD", "amount_micros": "89990000"}, "final_url": "https://a.com"}]
+        self.assertTrue(_engine._same(asked, read))
+        slot = [{"day_of_week": "MONDAY", "start_hour": 0, "start_minute": "ZERO", "end_hour": 9, "end_minute": "ZERO"}]
+        self.assertTrue(_engine._same(slot, [{k: v for k, v in slot[0].items() if k != "start_hour"}]))
+        self.assertFalse(_engine._same(asked, [{**read[0], "header": "Road"}]))
+
+    def test_business_name_on_brand_guidelines_campaign(self):
+        pmax = f"customers/{CID}/campaigns/12"
+        state = self._state(**{pmax: ("campaign", {"name": "Spring", "advertising_channel_type": "PERFORMANCE_MAX",
+                                                   "brand_guidelines_enabled": True})})
+        ads = FakeAds(state)
+        out = _call(manage_assets, ads, items=[{"kind": "BUSINESS_NAME", "action": "ADD", "level": "CAMPAIGN",
+                                                "campaign_id": "12", "business_name": "Acme Shoes"}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["create"]["text_asset"], {"text": "Acme Shoes"})
+        link = _ops(ads)[1]["campaign_asset_operation"]["create"]
+        self.assertEqual((link["campaign"], link["field_type"]), (pmax, "BUSINESS_NAME"))
+        self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Business name "Acme Shoes" on campaign "Spring"')
+        state[pmax][1]["brand_guidelines_enabled"] = False
+        with self.assertRaisesRegex(ValueError, "manage_asset_groups"):
+            _call(manage_assets, FakeAds(state), items=[{"kind": "BUSINESS_NAME", "action": "ADD", "level": "CAMPAIGN",
+                                                         "campaign_id": "12", "business_name": "Acme Shoes"}])
+
+    def test_a_lead_form_goes_on_a_campaign_only(self):
+        with self.assertRaisesRegex(ValueError, "A lead form goes on a campaign"):
+            _call(manage_assets, FakeAds({}), items=[{"kind": "LEAD_FORM", "action": "ADD", "level": "ACCOUNT"}])
+
+    def test_a_call_asset_names_its_conversion_action_on_an_edit(self):
+        action = f"customers/{CID}/conversionActions/5"
+        ads = FakeAds(self._state(**{f"customers/{CID}/assets/78": ("asset", {"call_asset.phone_number": "555 0100",
+                                                                               "call_asset.call_conversion_action": ""}),
+                                     action: ("conversion_action", {"name": "Phone calls"})}))
+        out = _call(manage_assets, ads, items=[{"kind": "CALL", "action": "UPDATE", "level": "ACCOUNT", "asset_id": "78",
+                                                "conversion_action_id": "5"}])
+        line = out["change_items"][0]
+        self.assertEqual((line["primary_key_readable"], line["value_readable"]),
+                         ('Call asset "555 0100"', 'conversion action "Phone calls"'))
+
+    def test_a_new_page_feed_with_its_pages_on_a_campaign(self):
+        ads = FakeAds(self._state())
+        out = _call(manage_assets, ads, items=[{"kind": "PAGE_FEED", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+                                                "name": "Sale pages", "urls": ["https://a.com/sale", "https://a.com/new"]}])
+        kinds = [next(iter(op)) for op in _ops(ads)]
+        self.assertEqual(kinds, ["asset_set_operation", "asset_operation", "asset_operation", "asset_set_asset_operation",
+                                 "asset_set_asset_operation", "campaign_asset_set_operation"])
+        feed = _ops(ads)[0]["asset_set_operation"]["create"]
+        self.assertEqual((feed["name"], feed["type_"]), ("Sale pages", "PAGE_FEED"))
+        self.assertEqual(_ops(ads)[5]["campaign_asset_set_operation"]["create"],
+                         {"campaign": f"customers/{CID}/campaigns/11", "asset_set": feed["resource_name"]})
+        named = [ln["primary_key_readable"] for ln in out["change_items"]]
+        self.assertIn('URL https://a.com/sale in page feed "Sale pages"', named)
+        self.assertIn('Page feed "Sale pages" on campaign "Brand"', named)
+        temp = [feed["resource_name"], *(op["asset_operation"]["create"]["resource_name"] for op in _ops(ads)[1:3])]
+        self.assertEqual(len(set(temp)), 3)
+
+    def test_a_page_comes_out_of_a_feed(self):
+        key = f"customers/{CID}/assetSetAssets/9~78"
+        ads = FakeAds({key: ("asset_set_asset", {"status": "ENABLED"})})
+        _call(manage_assets, ads, items=[{"kind": "PAGE_FEED", "action": "REMOVE", "level": "ACCOUNT", "asset_set_id": "9",
+                                          "asset_id": "78"}])
+        self.assertEqual(_ops(ads)[0]["asset_set_asset_operation"], {"remove": key})
+
+
 class ExperimentTests(unittest.TestCase):
     def test_promote_is_reported_as_running_at_google(self):
         key = f"customers/{CID}/experiments/3"

@@ -235,6 +235,22 @@ pmax_campaign:
                   [Oswald, Oswald], [Playfair Display, Playfair Display], [Roboto Slab, Roboto Slab]]
         when: brand_guidelines == true
 
+  - step: Sitelinks and callouts
+    questions:
+      - key: sitelinks
+        path: asset.sitelink_asset
+        covers: [asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2,
+                 asset.final_urls, asset.final_mobile_urls, asset.tracking_url_template, asset.final_url_suffix,
+                 asset.url_custom_parameters]
+        text: Add sitelinks? (link text up to 25 characters, two descriptions up to 35, a final URL; optional start and
+          end dates and days and hours)
+        kind: list
+      - key: callouts
+        path: asset.callout_asset
+        covers: [asset.callout_asset.callout_text]
+        text: Add callouts? (up to 25 characters each)
+        kind: list
+
   - step: Budget
     questions:
       - key: budget_type

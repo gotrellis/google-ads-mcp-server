@@ -21,6 +21,7 @@ from ..settings import demographic
 from ..settings import text as _text
 from ..settings import urls as _urls
 from ..tools._area import micros
+from ..tools._media import MAX_SEARCH_IMAGES
 from ..tools._engine import ItemChange
 from . import steps
 
@@ -282,6 +283,22 @@ def _campaign_assets(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name
         add(fields, "CALLOUT", f"callout '{text}'")
     for snippet in a.get("snippets") or []:
         add(settings.snippet(snippet), "STRUCTURED_SNIPPET", f"snippet '{snippet['header']}'")
+    pictures = a.get("images") or []
+    if len(pictures) > MAX_SEARCH_IMAGES:
+        raise ValueError(f"{len(pictures)} images; Google takes at most {MAX_SEARCH_IMAGES} per campaign.")
+    from . import images  # it builds on this module
+
+    seen: dict[str, str] = {}
+    for i, entry in enumerate(pictures):
+        what = f"image {i + 1}"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{what}: give an image as {{asset_id}} or {{image_base64, filename}}.")
+        made, asset_key = images.image_ref(cid, ids, entry, "AD_IMAGE", what, seen=seen)
+        if made:
+            out.append(made)
+        out.append(ItemChange(resource="campaign_asset", key=_rn(cid, "campaignAssets", f"{campaign}~{asset_key}~AD_IMAGE"),
+                              operation="CREATE", fields={"campaign": campaign, "asset": asset_key, "field_type": "AD_IMAGE"},
+                              name=f"{what} on '{name}'"))
     return out
 
 
