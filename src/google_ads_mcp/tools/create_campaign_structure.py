@@ -173,18 +173,15 @@ def _feed_is_empty(client: Any, cid: str, merchant_id: str, feed_label: str | No
 
 
 def _no_match_warnings(client: Any, cid: str, campaign_type: str, tree: dict[str, Any],
-                       items: list[_engine.ItemChange]) -> None:
+                       items: list[_engine.ItemChange], now: dict[str, Any] | None = None) -> None:
     """Preview only: a product group or filter whose value no product in the named feed has is warned on its own item,
     and a tree that is absent or All products on a feed with no product is warned on its root (never a refusal). A feed
     that cannot be read leaves one warning on the tree. Adding to an existing campaign takes the feed from that
-    campaign's own Shopping setting (one read; a campaign without one is not checked)."""
+    campaign's Shopping setting, read with its status (``now``; None when that read failed)."""
     campaign = tree.get("campaign") or {}
     if tree.get("campaign_id"):
-        key = f"customers/{cid}/campaigns/{_area.digits(tree['campaign_id'], 'campaign_id')}"
-        try:
-            now = _area.current(client, cid, "campaign", key, ["shopping_setting.merchant_id", "shopping_setting.feed_label"])
-        except Exception:
-            if items:
+        if now is None or (not now.get("shopping_setting.merchant_id") and campaign_type != "DEMAND_GEN"):
+            if items:  # a Shopping or Performance Max campaign always has a feed: not readable is worth saying
                 items[0].warnings.append("Couldn't check the campaign's products.")
             return
         campaign = {"merchant_id": now.get("shopping_setting.merchant_id") or None,
@@ -284,10 +281,15 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     if needs:
         return [TextContent(type="text", text=json.dumps(needs))]
 
-    existing = None
+    existing, now = None, None
     if tree.get("campaign_id"):
         key = f"customers/{cid}/campaigns/{_area.digits(tree['campaign_id'], 'campaign_id')}"
-        existing = str(_area.current(client, cid, "campaign", key, ["status"]).get("status") or "")
+        paths = ["status", "shopping_setting.merchant_id", "shopping_setting.feed_label"]
+        try:
+            now = _area.current(client, cid, "campaign", key, paths)
+        except Exception:  # the feed check is optional: fall back to the status alone (which refuses as before)
+            now = None
+        existing = str((now if now is not None else _area.current(client, cid, "campaign", key, ["status"])).get("status") or "")
         if not existing:
             raise ValueError(f"Campaign {tree['campaign_id']} was not found in this account.")
     try:
@@ -307,7 +309,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
 
     validate_only = arguments.get("validate_only", True) is not False
     if validate_only:
-        _no_match_warnings(client, cid, campaign_type, tree, items)
+        _no_match_warnings(client, cid, campaign_type, tree, items, now)
     answer = _engine.run(
         client, cid, items, validate_only=validate_only, checksum=arguments.get("checksum"),
         currency=str(arguments.get("_account_currency") or ""), allow_large_change=bool(arguments.get("allow_large_change")),

@@ -469,6 +469,22 @@ class ExistingCampaignFeedTests(unittest.TestCase):
         warnings = [w for i in out["change_items"] for w in i["warnings"]]
         self.assertIn("Couldn't check the campaign's products.", warnings)
 
+    def test_existing_shopping_campaign_without_a_merchant_id_warns(self):
+        from tests.test_launch_shopping import _group
+
+        ads = FeedAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "ENABLED"})
+        out = _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group()]})
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertIn("Couldn't check the campaign's products.", [w for i in out["change_items"] for w in i["warnings"]])
+
+    def test_preview_reads_the_existing_campaign_once(self):
+        from tests.test_launch_shopping import _group
+
+        ads = self._ads()
+        _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group()]})
+        self.assertEqual(len([q for q in ads.queries if "shopping_setting" in q]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
