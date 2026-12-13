@@ -485,6 +485,29 @@ class ExistingCampaignFeedTests(unittest.TestCase):
         _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group()]})
         self.assertEqual(len([q for q in ads.queries if "shopping_setting" in q]), 1)
 
+    def _warnings(self, out):
+        return [w for i in out["change_items"] for w in i["warnings"]]
+
+    def test_search_into_an_existing_campaign_is_never_warned_about_products(self):
+        class Failing(FeedAds):
+            def search(self, customer_id, query):
+                if "shopping_setting" in query:
+                    raise RuntimeError("read refused")
+                return super().search(customer_id, query)
+
+        for ads in (self._ads(), self._ads(Failing)):
+            ads.state[f"customers/{CID}/campaigns/111"][1].pop("shopping_setting.merchant_id", None)
+            out = _call(ads, tree={"campaign_id": "111", "ad_groups": _tree()["ad_groups"]})
+            self.assertNotIn("Couldn't check the campaign's products.", self._warnings(out))
+
+    def test_existing_pmax_campaign_without_a_merchant_id_warns(self):
+        from tests.test_launch_performance_max import _group
+
+        ads = FeedAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "ENABLED"})
+        out = _call(ads, campaign_type="PERFORMANCE_MAX", tree={"campaign_id": "111", "asset_groups": [_group()]})
+        self.assertIn("Couldn't check the campaign's products.", self._warnings(out))
+
 
 if __name__ == "__main__":
     unittest.main()

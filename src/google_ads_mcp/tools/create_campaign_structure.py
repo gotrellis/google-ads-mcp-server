@@ -180,7 +180,9 @@ def _no_match_warnings(client: Any, cid: str, campaign_type: str, tree: dict[str
     campaign's Shopping setting, read with its status (``now``; None when that read failed)."""
     campaign = tree.get("campaign") or {}
     if tree.get("campaign_id"):
-        if now is None or (not now.get("shopping_setting.merchant_id") and campaign_type != "DEMAND_GEN"):
+        if campaign_type not in ("SHOPPING", "PERFORMANCE_MAX"):  # no feed is normal for the others
+            return
+        if now is None or not now.get("shopping_setting.merchant_id"):
             if items:  # a Shopping or Performance Max campaign always has a feed: not readable is worth saying
                 items[0].warnings.append("Couldn't check the campaign's products.")
             return
