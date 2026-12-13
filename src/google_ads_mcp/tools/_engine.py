@@ -77,6 +77,8 @@ class ItemChange:
     operation_extra: dict[str, Any] = field(default_factory=dict)
     #: Where the item sits in a launch tree (``ad_groups[0].keywords[2]``), echoed on its result and refusal.
     ref: str = ""
+    #: A removal Google can't undo (``_area.removal``): its change line says ``"permanent": true``.
+    permanent: bool = False
 
 
 def _plain(value: Any) -> Any:
@@ -140,13 +142,29 @@ def _nested(fields: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _operation(item: ItemChange) -> dict[str, Any]:
+#: Resources whose create and update take policy exemptions -> the operation field that wraps the keys (None: the keys
+#: sit on the operation itself).
+EXEMPTIBLE = {"ad_group_ad": "policy_validation_parameter", "ad": "policy_validation_parameter", "ad_group_criterion": None}
+
+
+def _extra(item: ItemChange, exemptions: list[dict[str, str]]) -> dict[str, Any]:
+    """The operation's own fields beside the resource: the item's, and the call's policy exemptions where they go."""
+    if not exemptions or item.resource not in EXEMPTIBLE:
+        return item.operation_extra
+    keys = {"exempt_policy_violation_keys": list(exemptions)}
+    wrapper = EXEMPTIBLE[item.resource]
+    # ponytail: the call's keys replace an item's own; no caller sets both (the launch sets per-item keys, runs without).
+    return {**item.operation_extra, **({wrapper: keys} if wrapper else keys)}
+
+
+def _operation(item: ItemChange, exemptions: list[dict[str, str]] | tuple = ()) -> dict[str, Any]:
     kind = f"{item.resource}_operation"
     if item.operation == "UPDATE":
-        return {kind: {"update": {"resource_name": item.key, **_nested(item.fields)}, "update_mask": {"paths": list(item.fields)}}}
+        return {kind: {"update": {"resource_name": item.key, **_nested(item.fields)}, "update_mask": {"paths": list(item.fields)},
+                       **_extra(item, list(exemptions))}}
     if item.operation == "CREATE":
         body = _nested(item.fields)
-        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body, **item.operation_extra}}
+        return {kind: {"create": {"resource_name": item.key, **body} if item.temp_id else body, **_extra(item, list(exemptions))}}
     if item.operation == "REMOVE":
         return {kind: {"remove": item.key}}
     raise ValueError(f"Unknown operation {item.operation!r}.")
@@ -345,6 +363,7 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "original_value_readable": item.name or item.key,
                     "item_key": item.key,
                     "warnings": list(item.warnings),
+                    **({"permanent": True} if item.permanent else {}),
                 }
             )
             continue
@@ -618,12 +637,13 @@ def run(
     allow_large_change: bool = False,
     send: Callable[[], tuple[dict[int, str], list[Any]]] | None = None,
     atomic: bool = False,
+    exemptions: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Preview or confirm ``items`` on one account; see the module docstring.
 
     ``send`` replaces the Mutate call for changes Google makes another way (applying a recommendation): it returns
     (item index -> Google's refusal, results). Google has no dry run for those, so the preview is built from reads
-    alone.
+    alone. ``exemptions`` (policy violation keys) go on every create and update of an ad or keyword.
     """
     if not items:
         raise ValueError("Give at least one item to change.")
@@ -633,7 +653,7 @@ def run(
     own = OWN_SERVICE.get(items[0].resource)
     service = client.get_service(own[0] if own else "GoogleAdsService")
     mutate = getattr(service, own[1] if own else "mutate")
-    operations = [_operation(item) for item in items]
+    operations = [_operation(item, exemptions or ()) for item in items]
     sent = [next(iter(op.values())) for op in operations] if own else operations  # what the request carries
     key = "operations" if own else "mutate_operations"
     current = read_current(client, customer_id, items)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from mcp.types import TextContent
@@ -10,7 +11,7 @@ from mcp.types import TextContent
 # Re-exported: every area tool reads them as _area.digits / _area.micros.
 from ..settings import digits as digits
 from ..settings import micros as micros
-from . import _engine
+from . import _engine, _planning
 from ._engine import ItemChange
 
 #: Inputs every area tool takes, after its own ``items`` / ``operation`` (Google's Ads MCP conventions).
@@ -106,8 +107,6 @@ def name_all(client: Any, cid: str, pending: list[tuple[ItemChange, Parts]]) -> 
 def resource_name(value: Any, cid: str, segment: str) -> str:
     """A resource name of this account and kind (``customers/{cid}/{segment}/...``); refuses anything else, so a
     quote or another account's item never reaches a query."""
-    import re
-
     text = str(value or "").strip()
     if not re.fullmatch(rf"customers/{cid}/{re.escape(segment)}/[A-Za-z0-9_~-]+", text):
         raise ValueError(f"'{text[:60]}' is not a {segment} resource name of this account.")
@@ -123,11 +122,74 @@ def items_of(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
-def status(value: Any) -> str:
+def status(value: Any, allowed: tuple[str, ...] = ("ENABLED", "PAUSED")) -> str:
+    """The status asked for; REMOVED only where the caller allows it (``removal`` then builds the change)."""
     text = str(value or "").upper()
-    if text not in ("ENABLED", "PAUSED"):
-        raise ValueError("status must be ENABLED or PAUSED.")
+    if text not in allowed:
+        raise ValueError(f"status must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
     return text
+
+
+#: ``exempt_policy_keys`` for a tool that writes ads or keywords (``create_campaign_structure`` names the item too).
+EXEMPT_PROPERTY: dict[str, Any] = {
+    "type": "array",
+    "description": "Policy findings to exempt, [{policy_name, violating_text}] as the preview showed them exemptible; "
+    "only after the person explicitly agreed, having seen the policy and the text. Sent with every ad and keyword this "
+    "call creates or changes.",
+    "items": {"type": "object", "properties": {"policy_name": {"type": "string"}, "violating_text": {"type": "string"}},
+              "required": ["policy_name"]},
+}
+
+
+def exemptions(arguments: dict[str, Any]) -> list[dict[str, str]]:
+    """The call's policy violation keys, as Google takes them."""
+    keys = arguments.get("exempt_policy_keys") or []
+    if not isinstance(keys, list) or not all(isinstance(k, dict) and str(k.get("policy_name") or "").strip() for k in keys):
+        raise ValueError("exempt_policy_keys: give a list of {policy_name, violating_text} as the preview showed them.")
+    return [{"policy_name": str(k["policy_name"]).strip(), "violating_text": str(k.get("violating_text") or "")} for k in keys]
+
+
+_KEYWORDS = " AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.negative = FALSE"
+#: Resource-name segment -> what removing one stops: (child resource, what a person calls one, extra filter).
+STOPS = {
+    "campaigns": (("ad_group", "ad group", ""), ("ad_group_criterion", "keyword", _KEYWORDS + " AND ad_group.status != 'REMOVED'")),
+    "adGroups": (("ad_group_ad", "ad", ""), ("ad_group_criterion", "keyword", _KEYWORDS)),
+    "assetGroups": (("asset_group_asset", "asset", ""),),
+}
+
+
+def _resource_of(segment: str) -> str:
+    """``campaignBudgets`` -> ``campaign_budget``, ``adGroupCriteria`` -> ``ad_group_criterion``."""
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", segment).lower()
+    if snake.endswith("criteria"):
+        return snake.removesuffix("criteria") + "criterion"
+    return snake[:-3] + "y" if snake.endswith("ies") else snake.removesuffix("s")
+
+
+def removal(client: Any, cid: str, rn: str, kind: str) -> ItemChange:
+    """A REMOVE of ``rn`` (a ``kind``: "campaign", "ad group"...) whose card says it is permanent and, for a campaign,
+    ad group or asset group, what it stops. A count that can't be read is left out: a count is never worth a refusal."""
+    parts = str(rn).split("/")
+    segment = parts[2] if len(parts) > 2 else ""
+    rn = resource_name(rn, cid, segment)
+    resource = _resource_of(segment)
+    # ponytail: reads status to confirm the removal; a kind with no status (user_list) clears ``reads`` after.
+    change = ItemChange(resource=resource, key=rn, operation="REMOVE", entity=kind[:1].upper() + kind[1:], reads=["status"],
+                        permanent=True, warnings=[f"Removing this {kind} is permanent: Google can't restore it."])
+    service = client.get_service("GoogleAdsService")
+    stops = []
+    try:
+        for child, word, extra in STOPS.get(segment, ()):
+            query = (f"SELECT {child}.resource_name FROM {child} WHERE {resource}.resource_name = '{rn}' "
+                     f"AND {child}.status != 'REMOVED'{extra}")
+            count = len(_planning.with_retry(lambda q=query: list(service.search(customer_id=cid, query=q))))
+            if count:
+                stops.append(f"{count} {word}{'' if count == 1 else 's'}")
+    except Exception:
+        stops = []
+    if stops:
+        change.warnings.append(f"It also stops {' and '.join(stops)}.")
+    return change
 
 
 def current(client: Any, cid: str, resource: str, key: str, paths: list[str]) -> dict[str, Any]:
@@ -202,6 +264,7 @@ def respond(
         currency=str(arguments.get("_account_currency") or ""),
         allow_large_change=bool(arguments.get("allow_large_change")),
         atomic=atomic,
+        exemptions=exemptions(arguments),
     )
     if answer.get("status") == "REFUSED":
         # A refused preview stays a tool error here: Qore raises no approval card for an error.

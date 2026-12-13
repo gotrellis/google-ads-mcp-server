@@ -272,6 +272,23 @@ class ListValueTests(unittest.TestCase):
         self.assertEqual(_engine._comparable([{"text": "A"}, {"text": "B"}]), ["A", "B"])
 
 
+class ExemptionTests(unittest.TestCase):
+    KEY = {"policy_name": "X", "violating_text": "y"}
+
+    def test_keys_go_where_each_operation_takes_them(self):
+        new_kw = ItemChange(resource="ad_group_criterion", key="customers/1/adGroupCriteria/7~-1", operation="CREATE",
+                            fields={"keyword.text": "x"})
+        ad = ItemChange(resource="ad_group_ad", key="customers/1/adGroupAds/7~9", operation="UPDATE", fields={"status": "PAUSED"})
+        budget = ItemChange(resource="campaign_budget", key=BUDGET, operation="UPDATE", fields={"amount_micros": 1})
+        removed = ItemChange(resource="ad_group_ad", key="customers/1/adGroupAds/7~9", operation="REMOVE")
+        self.assertEqual(_engine._operation(new_kw, [self.KEY])["ad_group_criterion_operation"]["exempt_policy_violation_keys"],
+                         [self.KEY])
+        self.assertEqual(_engine._operation(ad, [self.KEY])["ad_group_ad_operation"]["policy_validation_parameter"],
+                         {"exempt_policy_violation_keys": [self.KEY]})
+        self.assertNotIn("policy_validation_parameter", _engine._operation(budget, [self.KEY])["campaign_budget_operation"])
+        self.assertEqual(_engine._operation(removed, [self.KEY]), {"ad_group_ad_operation": {"remove": removed.key}})
+
+
 class DisplayTests(unittest.TestCase):
     def test_a_removal_reads_as_removed(self):
         item = ItemChange(resource="ad_group_criterion", key="k", operation="REMOVE", entity="Keyword", name="wool rugs")

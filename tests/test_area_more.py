@@ -450,5 +450,63 @@ class MediaRuleTests(unittest.TestCase):
         self.assertTrue(any("no spend" in w for line in out["change_items"] for w in line["warnings"]))
 
 
+
+class _CountingAds(FakeAds):
+    """FakeAds that also answers the removal's count reads: ``children`` maps a child resource to its row count."""
+
+    def __init__(self, state, children):
+        super().__init__(state)
+        self.children = children
+
+    def search(self, customer_id, query):
+        for child, count in self.children.items():
+            if f"FROM {child} WHERE" in query:
+                return [NS(**{child: NS(resource_name=f"x/{i}")}) for i in range(count)]
+        return super().search(customer_id, query)
+
+
+class SharedRemoveTests(unittest.TestCase):
+    """Removing is permanent and says what goes with it; exemptions ride ad and keyword writes."""
+
+    def test_status_allows_removed_only_when_asked(self):
+        from google_ads_mcp.tools import _area
+        with self.assertRaisesRegex(ValueError, "ENABLED or PAUSED"):
+            _area.status("REMOVED")
+        self.assertEqual(_area.status("removed", allowed=("ENABLED", "PAUSED", "REMOVED")), "REMOVED")
+
+    def test_campaign_removal_warns_and_counts(self):
+        from google_ads_mcp.tools import _area
+        campaign = f"customers/{CID}/campaigns/11"
+        ads = _CountingAds({campaign: ("campaign", {"name": "Brand", "status": "ENABLED"})},
+                           {"ad_group": 3, "ad_group_criterion": 41})
+        change = _area.removal(_client(ads), CID, campaign, "campaign")
+        out = json.loads(_area.respond(_client(ads), {"customer_id": CID}, CID, [change])[0].text)
+        line = out["change_items"][0]
+        self.assertIn("Removing this campaign is permanent: Google can't restore it.", line["warnings"])
+        self.assertIn("It also stops 3 ad groups and 41 keywords.", line["warnings"])
+        self.assertIs(line["permanent"], True)
+        self.assertEqual(_ops(ads)[0], {"campaign_operation": {"remove": campaign}})
+
+    def test_a_count_that_cant_be_read_is_left_out(self):
+        from google_ads_mcp.tools import _area
+
+        class Broken(FakeAds):
+            def search(self, customer_id, query):
+                raise RuntimeError("down")
+
+        change = _area.removal(_client(Broken({})), CID, f"customers/{CID}/adGroups/7", "ad group")
+        self.assertEqual(change.warnings, ["Removing this ad group is permanent: Google can't restore it."])
+        self.assertEqual((change.resource, change.permanent), ("ad_group", True))
+
+    def test_exemptions_ride_an_ad_update(self):
+        from tests.test_area_adgroups_ads_keywords import KeywordFake, _state
+        ads = KeywordFake(_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "headlines": ["New 1", "New 2", "New 3"]}],
+              exempt_policy_keys=[{"policy_name": "X", "violating_text": "y"}])
+        op = _ops(ads)[0]["ad_operation"]
+        self.assertEqual(op["policy_validation_parameter"]["exempt_policy_violation_keys"],
+                         [{"policy_name": "X", "violating_text": "y"}])
+
+
 if __name__ == "__main__":
     unittest.main()
