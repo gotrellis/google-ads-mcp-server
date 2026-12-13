@@ -300,6 +300,8 @@ WORDS: dict[str, Callable[[Any], str]] = {
     "inclusive_operands": _visited,  # a website visitor list's (rule_based_user_list.flexible_rule_user_list)
     "exclusive_operands": _left_out,
     "rules": _combined,  # a combined list's (logical_user_list.rules)
+    # a remarketing list's conversion actions (basic_user_list.actions), named by the item's ``shown_as``
+    "actions": lambda v: ", ".join(str(a.get("conversion_action") or a.get("remarketing_action")) for a in v) or "none",
     "target_restrictions": lambda v: ", ".join(
         f"{_enum_words(str(r.get('targeting_dimension')))}: {'observation' if r.get('bid_only') else 'targeting'}"
         for r in v) or "none",

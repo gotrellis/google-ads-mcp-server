@@ -159,7 +159,6 @@ AssetGroupListingGroupFilter:
 
 UserList:
   account_user_list_status: "Google: whether a list shared with this account is still shared; the list's owner revokes it (v26), not this account"
-  basic_user_list.actions: "out by decision (F11): a list fed by conversion or remarketing actions; Qore makes website visitor lists from URL rules (manage_audiences REMARKETING_LIST), and buyers are left out by the order confirmation page (exclude_urls)"
   closing_reason: "Google sets it: \"only populated on lists that were automatically closed due to inactivity\" and cleared when the list opens again (v26); manage_audiences opens a list with membership_status OPEN"
   crm_based_user_list.app_id: "out of scope: App campaigns (D61); Google: only for customer lists of mobile advertising ids (v26)"
   crm_based_user_list.data_source_type: "Google: \"Only customers on the allow-list can create third-party sourced CRM lists\" (v26); Qore's customer lists are first party, set when made"

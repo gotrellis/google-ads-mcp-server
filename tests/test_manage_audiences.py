@@ -350,6 +350,35 @@ class RemarketingListTests(unittest.TestCase):
         self.assertEqual(lines["left out"], ("Not those who visited a page whose URL contains /thank-you in the last 45 days",
                                              "no one"))
 
+    def test_remarketing_list_of_people_who_bought(self):
+        action = f"customers/{CID}/conversionActions/"
+        ads, _ = _lists()
+        ads.state.update({action + "41": ("conversion_action", {"name": "Purchase"}),
+                          action + "42": ("conversion_action", {"name": "Add to cart"})})
+        out = _list_call(ads, items=[{"kind": "REMARKETING_LIST", "action": "ADD", "name": "Bought in 30 days",
+                                      "conversion_action_ids": ["41", "42"], "membership_days": 30}])
+        create = ads.requests[0]["mutate_operations"][0]["user_list_operation"]["create"]
+        self.assertEqual(create, {"name": "Bought in 30 days", "membership_status": "OPEN", "membership_life_span": 30,
+                                  "basic_user_list": {"actions": [{"conversion_action": action + "41"},
+                                                                  {"conversion_action": action + "42"}]}})
+        lines = {line["field_readable"]: line["value_readable"] for line in out["change_items"]}
+        self.assertEqual(lines["people who completed"], '"Purchase", "Add to cart"')
+        self.assertEqual(lines["membership days"], "30")
+
+    def test_a_conversion_list_takes_new_days_and_no_pages(self):
+        ads, _ = _lists(**{LIST: {"name": "Bought", "type_": "REMARKETING", "membership_life_span": 30}})
+        out = _list_call(ads, items=[{"kind": "REMARKETING_LIST", "action": "UPDATE", "user_list_id": "77",
+                                      "membership_days": 60}])
+        op = ads.requests[0]["mutate_operations"][0]["user_list_operation"]
+        self.assertEqual((op["update_mask"], op["update"]["membership_life_span"]), ({"paths": ["membership_life_span"]}, 60))
+        self.assertEqual(out["change_items"][0]["original_value_readable"], "30")
+        with self.assertRaisesRegex(ValueError, "conversion_action_ids"):
+            _list_call(ads, items=[{"kind": "REMARKETING_LIST", "action": "UPDATE", "user_list_id": "77",
+                                    "urls": [{"value": "/shoes"}]}])
+        with self.assertRaisesRegex(ValueError, "not both"):
+            _list_call(ads, items=[{"kind": "REMARKETING_LIST", "action": "ADD", "name": "X", "urls": [{"value": "/a"}],
+                                    "conversion_action_ids": ["41"]}])
+
     def test_past_visitors_added_count_as_asked(self):
         from google_ads_mcp.tools._engine import _same_field
 

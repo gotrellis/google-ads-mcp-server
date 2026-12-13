@@ -24,7 +24,7 @@ CHANGES: dict[str, frozenset[str]] = {
     "CustomAudience": frozenset({"name", "description", "type_", "members"}),
     "UserList": frozenset({"name", "description", "membership_status", "membership_life_span", "eligible_for_search",
                            "rule_based_user_list.flexible_rule_user_list", "rule_based_user_list.prepopulation_status",
-                           "logical_user_list.rules"}),
+                           "logical_user_list.rules", "basic_user_list.actions"}),
 }
 
 KINDS = ("CUSTOM_SEGMENT", "REMARKETING_LIST", "COMBINED_AUDIENCE", "LOOKALIKE", "CUSTOMER_LIST")
@@ -49,6 +49,9 @@ TOOL = Tool(
         "form: people who also visited these are left out, e.g. the order confirmation page), membership_days 1-540 "
         "(default 30), include_past_visitors? (adds the last 30 days' visitors)}; UPDATE any of those (urls and "
         "exclude_urls replace those rules, exclude_urls [] leaves no one out; membership_days alone keeps the rules). "
+        "Or a REMARKETING_LIST of people who completed a conversion (e.g. bought): ADD {name, description?, "
+        "conversion_action_ids (ids from search on conversion_action), membership_days 1-540 (default 30)}; UPDATE "
+        "conversion_action_ids (replaces them) or membership_days. "
         "COMBINED_AUDIENCE (a combination of the account's lists): ADD {name, description?, all_of?, any_of?, none_of?: [user_list_id]}, all_of or any_of "
         "required; UPDATE replaces the combination. LOOKALIKE (Demand Gen): ADD {name, seed_user_list_ids, "
         "expansion_level NARROW | BALANCED | BROAD, country_codes}. CUSTOMER_LIST: ADD {name, description?, "
@@ -86,6 +89,7 @@ LOOKALIKE_FIXED = ("seed_user_list_ids", "expansion_level", "country_codes")
 LABELS = {"type_": "type", "membership_status": "membership", "membership_life_span": "membership days",
           "eligible_for_search": "eligible for Search", RULES + "inclusive_operands": "visitors",
           RULES + "exclusive_operands": "left out", RULES + "inclusive_rule_operator": "",
+          "basic_user_list.actions": "people who completed",
           "rule_based_user_list.prepopulation_status": "past visitors", "logical_user_list.rules": "lists",
           "lookalike_user_list.seed_user_list_ids": "seed lists", "lookalike_user_list.expansion_level": "reach",
           "lookalike_user_list.country_codes": "countries", "crm_based_user_list.upload_key_type": "matched on",
@@ -206,23 +210,41 @@ def _url_rule(entries: Any, days: int, where: str) -> dict[str, Any]:
     return {"rule": {"rule_type": "OR_OF_ANDS", "rule_item_groups": groups}, "lookback_window_days": days}
 
 
-def _visitors(client: Any, cid: str, rn: str | None, item: dict[str, Any], where: str) -> dict[str, Any]:
-    """A website visitor list's rule fields: who it takes (urls), who it leaves out (exclude_urls) and for how many
-    days. A change keeps what it doesn't give: the list's days, its other rules."""
+def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], where: str) -> dict[str, Any]:
+    """A remarketing list's fields: from website pages (rule-based: who it takes by urls, who it leaves out by
+    exclude_urls) or from conversion actions (people who completed one, a basic list), and for how many days. A change
+    keeps what it doesn't give: the list's days, its other rules."""
     days = _days(item["membership_days"], where) if item.get("membership_days") is not None else None
-    urls, excluded = item.get("urls"), item.get("exclude_urls")
-    if urls is not None and (not isinstance(urls, list) or not urls) or rn is None and urls is None:
-        raise ValueError(f"{where}: urls is a list of at least one {{operator, value}}: the pages its visitors saw.")
+    urls, excluded, actions = item.get("urls"), item.get("exclude_urls"), item.get("conversion_action_ids")
+    if actions is not None and (urls is not None or excluded is not None):
+        raise ValueError(f"{where}: a remarketing list is made from pages (urls) or from conversion actions "
+                         "(conversion_action_ids), not both.")
+    if actions is not None and (not isinstance(actions, list) or not actions):
+        raise ValueError(f"{where}: conversion_action_ids is a list of at least one conversion action id.")
+    if urls is not None and (not isinstance(urls, list) or not urls) or rn is None and urls is None and actions is None:
+        raise ValueError(f"{where}: urls is a list of at least one {{operator, value}}: the pages its visitors saw "
+                         "(or conversion_action_ids for people who completed a conversion).")
     if excluded is not None and not isinstance(excluded, list):
         raise ValueError(f"{where}: exclude_urls is a list of {{operator, value}}, or [] to leave no one out.")
     now: dict[str, Any] = {}
-    if rn is not None and (urls, excluded, days) != (None, None, None):
-        now = _area.current(client, cid, "user_list", rn, [RULES + "inclusive_operands", RULES + "exclusive_operands"])
-        if not now.get(RULES + "inclusive_operands"):
-            raise ValueError(f"{where}: this list has no website rules to change; Google Ads made it another way.")
+    if rn is not None and (urls, excluded, days, actions) != (None, None, None, None):
+        now = _area.current(client, cid, "user_list", rn, ["type_", RULES + "inclusive_operands", RULES + "exclusive_operands"])
+    if actions is not None or now.get("type_") == "REMARKETING":  # a basic list: its own days, no page rules
+        if urls is not None or excluded is not None or item.get("include_past_visitors"):
+            raise ValueError(f"{where}: this list is made from conversion actions; give conversion_action_ids "
+                             "(past visitors are added to website lists only).")
+        fields: dict[str, Any] = {} if actions is None else {"basic_user_list.actions": [
+            {"conversion_action": f"customers/{cid}/conversionActions/{_area.digits(a, f'{where}: a conversion action id')}"}
+            for a in actions]}
+        if days is not None or rn is None:
+            fields["membership_life_span"] = days or DEFAULT_DAYS
+        return fields
+    if now and not now.get(RULES + "inclusive_operands"):
+        raise ValueError(f"{where}: this list has no website rules or conversion actions to change; Google Ads made it "
+                         "another way.")
     kept_days = next((int(o["lookback_window_days"]) for o in now.get(RULES + "inclusive_operands") or []
                       if o.get("lookback_window_days")), DEFAULT_DAYS)
-    fields: dict[str, Any] = {}
+    fields = {}
     for path, given in (("inclusive_operands", urls), ("exclusive_operands", excluded)):
         if given is not None:
             fields[RULES + path] = [_url_rule(given, days or kept_days, where)] if given else []
@@ -266,7 +288,7 @@ def _list_fields(client: Any, cid: str, kind: str, item: dict[str, Any], rn: str
     if kind == "REMARKETING_LIST":
         if item.get("include_past_visitors"):
             fields["rule_based_user_list.prepopulation_status"] = "REQUESTED"
-        fields |= _visitors(client, cid, rn, item, where)
+        fields |= _remarketing(client, cid, rn, item, where)
     elif kind == "COMBINED_AUDIENCE":
         rules = _combination(cid, item, where)
         if rn is None and rules is None:
@@ -287,20 +309,24 @@ def _list_fields(client: Any, cid: str, kind: str, item: dict[str, Any], rn: str
 
 
 def _named(client: Any, cid: str, changes: list[ItemChange]) -> None:
-    """Names, on the change lines, for the lists a combined list (before and after) or a lookalike is made from."""
-    combined, seeds = [], []
+    """Names, on the change lines, for what a list is made from (before and after): a combined list's lists, a
+    lookalike's seed lists, a remarketing list's conversion actions."""
+    refs, seeds = [], []
     for change in changes:
-        rules = list(change.fields.get("logical_user_list.rules") or [])
-        if rules and change.operation == "UPDATE":
-            rules += _area.current(client, cid, "user_list", change.key, ["logical_user_list.rules"]).get(
-                "logical_user_list.rules") or []
-        combined += [str(o.get("user_list")) for r in rules for o in r.get("rule_operands") or []]
+        for path, key in (("logical_user_list.rules", "rule_operands"), ("basic_user_list.actions", None)):
+            given = list(change.fields.get(path) or [])
+            if given and change.operation == "UPDATE":
+                given += _area.current(client, cid, "user_list", change.key, [path]).get(path) or []
+            parts = [o for r in given for o in r.get(key) or []] if key else given
+            refs += [str(o.get("user_list") or o.get("conversion_action") or o.get("remarketing_action")) for o in parts]
         seeds += [str(s) for s in change.fields.get("lookalike_user_list.seed_user_list_ids") or []]
-    if not combined and not seeds:
+    refs += [f"customers/{cid}/userLists/{s}" for s in seeds]
+    if not refs:
         return
-    refs = combined + [f"customers/{cid}/userLists/{s}" for s in seeds]
     found = _area.names(client, cid, refs)
-    words = {rn: f'"{found[rn]}"' if rn in found else f"list {rn.rsplit('/', 1)[-1]}" for rn in refs}
+    kind = {"userLists": "list", "conversionActions": "conversion action"}
+    words = {rn: f'"{found[rn]}"' if rn in found else f"{kind.get(rn.split('/')[-2], 'item')} {rn.rsplit('/', 1)[-1]}"
+             for rn in refs}
     words |= {s: words[f"customers/{cid}/userLists/{s}"] for s in seeds}  # a lookalike's seeds are bare ids
     for change in changes:
         change.shown_as |= words
