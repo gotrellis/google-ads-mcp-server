@@ -41,6 +41,8 @@ MATCHING = "Google is still matching these customers; the list's size updates wi
 HASHED = {"email_sha256": "emailAddress", "phone_sha256": "phoneNumber",
           "first_name_sha256": "givenName", "last_name_sha256": "familyName"}
 ADDRESS = ("first_name_sha256", "last_name_sha256", "country_code", "postal_code")
+CONTACTS = ("email_sha256", "phone_sha256")
+MAX_IDENTIFIERS = 10
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 #: Postal and country codes go to Google unhashed, so anything else (a mis-mapped email or name column) is refused.
 _POSTAL = re.compile(r"[A-Za-z0-9 -]{1,16}")
@@ -60,20 +62,26 @@ def member(entry: Any, where: str) -> dict[str, Any]:
     that never repeat the value."""
     if not isinstance(entry, dict) or set(entry) - {*HASHED, *ADDRESS}:
         raise ValueError(UNHASHED)
-    given = {k: str(v).strip() for k, v in entry.items() if v not in (None, "")}
-    if any(k in HASHED and not _HEX64.fullmatch(v) for k, v in given.items()):
+    given = {k: str(v).strip() for k, v in entry.items() if v not in (None, "", []) and k not in CONTACTS}
+    # An email or phone may be one hash or a list of them (a customer can have several).
+    many = {k: [str(x).strip() for x in (entry[k] if isinstance(entry[k], list) else [entry[k]]) if x not in (None, "")]
+            for k in CONTACTS if k in entry}
+    if any(k in HASHED and not _HEX64.fullmatch(v) for k, v in given.items()) or \
+            any(not _HEX64.fullmatch(v) for vs in many.values() for v in vs):
         raise ValueError(UNHASHED)
     if "postal_code" in given and not _POSTAL.fullmatch(given["postal_code"]):
         raise ValueError(f"{where}: A postal code must be letters, digits, spaces or hyphens.")
     if "country_code" in given and not re.fullmatch(r"[A-Za-z]{2}", given["country_code"]):
         raise ValueError(f"{where}: A country code is 2 letters.")
-    ids: list[dict[str, Any]] = [{HASHED[k]: given[k]} for k in ("email_sha256", "phone_sha256") if k in given]
+    ids: list[dict[str, Any]] = [{HASHED[k]: v} for k, vs in many.items() for v in vs]
     if any(k in given for k in ADDRESS):
         if not all(k in given for k in ADDRESS):
             raise ValueError(f"{where}: an address needs first_name_sha256, last_name_sha256, country_code (2 letters) "
                              "and postal_code.")
         ids.append({"address": {"givenName": given["first_name_sha256"], "familyName": given["last_name_sha256"],
                                 "regionCode": given["country_code"].upper(), "postalCode": given["postal_code"]}})
+    if len(ids) > MAX_IDENTIFIERS:  # Google: at most 10 userIdentifiers per AudienceMember
+        raise ValueError(f"{where}: A customer can carry at most {MAX_IDENTIFIERS} emails and phones.")
     if not ids:
         raise ValueError(f"{where}: a customer needs an email, a phone or an address.")
     return {"userData": {"userIdentifiers": ids}}

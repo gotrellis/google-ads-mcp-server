@@ -59,7 +59,8 @@ TOOL = Tool(
         "required; UPDATE replaces the combination. LOOKALIKE (Demand Gen): ADD {name, seed_user_list_ids, "
         "expansion_level NARROW | BALANCED | BROAD, country_codes}. CUSTOMER_LIST: ADD {name, description?, "
         "membership_days? 0-540, key_type CONTACT_INFO (default: emails, phones, addresses) or CRM_ID}, made empty. "
-        "CUSTOMER_LIST ADD_MEMBERS / REMOVE_MEMBERS {user_list_id, members: [{email_sha256?, phone_sha256?, "
+        "CUSTOMER_LIST ADD_MEMBERS / REMOVE_MEMBERS {user_list_id, members: [{email_sha256?, phone_sha256? (each one hash or a list; a customer "
+        "carries at most 10 emails and phones), "
         "first_name_sha256?, last_name_sha256?, country_code?, postal_code?}], consent_given?}: Customer Match people, "
         "hashed by Qore (SHA-256, 64 lowercase hex; never pass raw emails, phones or names: ask for the file in chat); "
         "an address takes both names, country_code and postal_code. consent_given true only when the person confirms "
@@ -389,8 +390,8 @@ def _plural(n: int, word: str) -> str:
 
 def _counts(built: list[dict[str, Any]]) -> str:
     """"1,240 customers: 1,180 emails, 610 phones." Counts only: a card never shows an identifier, hashed or not."""
-    ids = [{next(iter(i)) for i in m["userData"]["userIdentifiers"]} for m in built]
-    parts = [_plural(sum(key in i for i in ids), word) for key, word in
+    ids = [next(iter(i)) for m in built for i in m["userData"]["userIdentifiers"]]
+    parts = [_plural(ids.count(key), word) for key, word in
              (("emailAddress", "email"), ("phoneNumber", "phone"), ("address", "address"))]
     return f"{_plural(len(built), 'customer')}: {', '.join(p for p in parts if not p.startswith('0 '))}."
 

@@ -201,6 +201,27 @@ class DataManagerTests(unittest.TestCase):
                          [("customers removed", "1 customer: 1 email.")])
         self.assertEqual(out["change_items"][0]["warnings"], [])  # removing accepts no terms
 
+    def test_member_with_two_emails_is_one_customer(self):
+        email2 = _h("ana2@x.com")
+        built = datamanager.member({"email_sha256": [EMAIL, email2], "phone_sha256": PHONE}, "item 1")
+        self.assertEqual(built["userData"]["userIdentifiers"],
+                         [{"emailAddress": EMAIL}, {"emailAddress": email2}, {"phoneNumber": PHONE}])
+        out = _members_call(_client(), FakeHttp(), item={"members": [{"email_sha256": [EMAIL, email2]}]})
+        line = out["change_items"][0]
+        self.assertEqual(line["value_readable"], "1 customer: 2 emails.")
+        self.assertNotIn(EMAIL, json.dumps(out))
+
+    def test_more_than_ten_identifiers_refused(self):
+        emails = [_h(f"a{k}@x.com") for k in range(6)]
+        phones = [_h(f"+1555000{k}") for k in range(5)]
+        with self.assertRaises(ValueError) as caught:
+            datamanager.member({"email_sha256": emails, "phone_sha256": phones}, "item 1")
+        self.assertIn("A customer can carry at most 10 emails and phones.", str(caught.exception))
+        self.assertNotIn(emails[0], str(caught.exception))
+        datamanager.member({"email_sha256": emails, "phone_sha256": phones[:4]}, "item 1")  # exactly 10
+        with self.assertRaisesRegex(ValueError, "hashed"):
+            datamanager.member({"email_sha256": [EMAIL, "ana@x.com"]}, "item 1")
+
     def test_status_read_settles_item(self):
         client = _client()
         preview = _members_call(client, FakeHttp())
