@@ -34,7 +34,7 @@ INDEXES = tuple(f"INDEX{n}" for n in range(5))
 CONDITIONS, CHANNELS = ("NEW", "REFURBISHED", "USED"), ("ONLINE", "LOCAL")
 
 # dimension -> (case_value member, field holding the value)
-_MEMBER = {
+MEMBERS = {
     "brand": ("product_brand", "value"), "category": ("product_category", "category_id"),
     "item_id": ("product_item_id", "value"), "condition": ("product_condition", "condition"),
     "custom_label": ("product_custom_attribute", "value"), "product_type": ("product_type", "value"),
@@ -87,8 +87,8 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
             raise ValueError(f"{path} is split by both {' and '.join(sorted(_word(str(d)) for d in dims))}; "
                              "the groups of one split must all use the same dimension.")
         dim = dims.pop()
-        if dim not in _MEMBER:
-            raise ValueError(f"{path} is split by '{dim}'; use one of {', '.join(_MEMBER)}.")
+        if dim not in MEMBERS:
+            raise ValueError(f"{path} is split by '{dim}'; use one of {', '.join(MEMBERS)}.")
         if sum(c.get("value") is None for c in children) != 1:
             raise ValueError(f"{path} is split but has {'no' if all(c.get('value') is not None for c in children) else 'more than one'}"
                              " 'Everything else' group; it needs exactly one (value null).")
@@ -132,6 +132,22 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
     return out
 
 
+def scope_dimension(f: Any) -> tuple[dict[str, Any], str]:
+    """One dimension of a campaign's inventory filter (listing scope), ``{dimension, value, level? | index?}``, checked
+    as a product group's: Google's dimension message, and its name in words."""
+    dim = str((f or {}).get("dimension") or "") if isinstance(f, dict) else ""
+    if dim not in MEMBERS:
+        raise ValueError(f"An inventory filter's dimension is one of {', '.join(MEMBERS)}.")
+    value = _check_value(dim, str(f.get("value") or "").strip() or None, "The inventory filter")
+    if value is None:
+        raise ValueError(f"The inventory filter's {_word(dim)} needs a value.")
+    member, attr = MEMBERS[dim]
+    info: dict[str, Any] = {attr: int(value) if dim == "category" else value}
+    if f.get("level") or f.get("index"):
+        info["level" if dim in ("category", "product_type") else "index"] = f.get("level") or f.get("index")
+    return {member: info}, _name(dim, value)
+
+
 def _check_value(dimension: str, value: str | None, where: str) -> str | None:
     if value is None:
         return None
@@ -164,7 +180,7 @@ def validate(tree: dict[str, Any] | None, *, manual_cpc: bool) -> None:
 def _case_value(n: _Node, prefix: str) -> dict[str, Any]:
     if n.dimension is None:
         return {}
-    member, attr = _MEMBER[n.dimension]
+    member, attr = MEMBERS[n.dimension]
     base = f"{prefix}case_value.{member}"
     extra = {f"{base}.level": n.level} if n.level else {f"{base}.index": n.index} if n.index else {}
     if n.value is None:
@@ -311,7 +327,7 @@ _TREES = {
     "adGroups": ("ad_group_criterion", "listing_group.", "listing_group.parent_ad_group_criterion", "adGroupCriteria"),
     "assetGroups": ("asset_group_listing_group_filter", "", "parent_listing_group_filter", "assetGroupListingGroupFilters"),
 }
-_DIMENSION = {member: dim for dim, (member, _) in _MEMBER.items()}
+_DIMENSION = {member: dim for dim, (member, _) in MEMBERS.items()}
 #: What a recreated Shopping group carries over from the one it replaces (D59: nothing Google allows is dropped).
 KEPT = ("status", "final_url_suffix", "tracking_url_template", "url_custom_parameters")
 _UNSET = (None, "", 0, "UNSPECIFIED", "UNKNOWN")
@@ -328,7 +344,7 @@ def _read_node(obj: Any, prefix: str, parent_field: str) -> tuple[dict[str, Any]
     node: dict[str, Any] = {"id": obj.resource_name, "dimension": _DIMENSION.get(member), "value": None, "bid": None,
                             "children": []}
     if member:
-        attr = _MEMBER[node["dimension"]][1]
+        attr = MEMBERS[node["dimension"]][1]
         value = _engine._plain(getattr(getattr(case, member), attr))
         node["value"] = None if value in _UNSET else str(value)
         for extra in ("level", "index"):
@@ -352,7 +368,7 @@ def read_tree(client: Any, cid: str, owner_key: str) -> dict[str, Any] | None:
     group (``.../assetGroups/..``) as a tree with ids; None when it has none. Siblings are in resource-name order, so
     the same tree always gives the same request."""
     resource, prefix, parent_field, _ = _TREES[owner_key.split("/")[2]]
-    values = [f"case_value.{member}.{attr}" for member, attr in _MEMBER.values()]
+    values = [f"case_value.{member}.{attr}" for member, attr in MEMBERS.values()]
     values += ["case_value.product_category.level", "case_value.product_type.level", "case_value.product_custom_attribute.index"]
     fields = [f"{prefix}type", parent_field, *(prefix + v for v in values)]
     if prefix:

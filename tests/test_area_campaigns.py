@@ -240,10 +240,32 @@ class EveryCampaignSettingTests(unittest.TestCase):
         ads = SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX", "brand_guidelines.main_color": "#000000",
                                  "brand_guidelines.accent_color": "#ffffff", "brand_guidelines.predefined_font_family": ""}))
         out = _change(ads, main_color="#112233", font="Lato")
-        self.assertEqual(_lines(out), [("Brand main colour", "#000000", "#112233"), ("Brand accent colour", "#ffffff", "#ffffff"),
-                                       ("Brand font", "not set", "Lato")])
+        self.assertEqual(_lines(out), [("Brand main colour", "#000000", "#112233"), ("Brand font", "not set", "Lato")])
+        update = _update(ads)  # Google takes both colours together: the kept one is sent, without a line
+        self.assertEqual((update["update"]["brand_guidelines"]["accent_color"], "brand_guidelines.accent_color" in
+                          update["update_mask"]["paths"]), ("#ffffff", True))
         with self.assertRaisesRegex(ValueError, "#rrggbb"):
             _change(ads, main_color="red")
+
+    def test_colours_are_read_only_when_a_colour_is_given(self):
+        ads = SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX"}))
+        queries = []
+        search = ads.search
+        ads.search = lambda customer_id, query: queries.append(query) or search(customer_id, query)
+        _change(ads, ai_max=True)
+        self.assertFalse(any("brand_guidelines" in q for q in queries))
+
+    def test_a_setting_sent_as_null_is_not_given(self):
+        ads = SharedFake(_state({"ai_max_setting.enable_ai_max": True}))
+        out = _change(ads, ai_max=None, name="Runners 2")
+        self.assertEqual([line["field_readable"] for line in out["change_items"]], ["name"])
+        self.assertEqual(_update(ads)["update_mask"]["paths"], ["name"])
+        with self.assertRaisesRegex(ValueError, "nothing to change"):
+            _change(SharedFake(_state()), product_feed=None)
+
+    def test_an_empty_feed_label_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "a feed label can't be emptied"):
+            _change(SharedFake(_state({"advertising_channel_type": "SHOPPING"})), feed_label="")
 
     def test_turn_on_brand_guidelines(self):
         ads = SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX", "brand_guidelines_enabled": False}))

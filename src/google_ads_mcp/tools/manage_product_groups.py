@@ -26,7 +26,7 @@ ACTIONS = ("BID", "SPLIT", "UNSPLIT", "EXCLUDE", "INCLUDE", "REPLACE_TREE")
 #: value is changed by rebuilding (REPLACE_TREE, SPLIT, UNSPLIT), Google's way for listing groups.
 CHANGES: dict[str, frozenset[str]] = {
     "AdGroupCriterion": frozenset({"cpc_bid_micros"}),
-    "AssetGroupListingGroupFilter": frozenset({*(f"case_value.{member}" for member, _ in listing_groups._MEMBER.values()),
+    "AssetGroupListingGroupFilter": frozenset({*(f"case_value.{member}" for member, _ in listing_groups.MEMBERS.values()),
                                                "case_value.webpage"}),
 }
 

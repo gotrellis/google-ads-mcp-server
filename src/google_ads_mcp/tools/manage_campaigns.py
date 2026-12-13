@@ -88,6 +88,7 @@ TARGETS = (
 WORDS = {"target_cpa": "target CPA", "target_roas": "target ROAS", "roas_tolerance": "target ROAS tolerance",
          "max_cpc_limit": "max CPC limit", "target_cpc": "target CPC", "enhanced_cpc": "enhanced CPC",
          "target_frequency": "target frequency", **dict.fromkeys(settings.TAKES["TARGET_IMPRESSION_SHARE"], "target impression share")}
+BRAND_COLOURS = ("brand_guidelines.main_color", "brand_guidelines.accent_color")
 _BIDDING_READ = ["bidding_strategy_type", "bidding_strategy", *(path for path, _ in TARGETS),
                  "target_impression_share.location", "target_impression_share.cpc_bid_ceiling_micros",
                  "maximize_conversion_value.target_roas_tolerance_percent_millis", "manual_cpc.enhanced_cpc_enabled",
@@ -227,20 +228,8 @@ def _inventory_filter(client: Any, cid: str, campaign_id: str, key: str, filters
     list removes the filter: the campaign then advertises every product)."""
     if not isinstance(filters, list) or len(filters) > 7:
         raise ValueError("inventory_filter is a list of up to 7 {dimension, value} (dimensions as in product groups).")
-    dimensions, named = [], []
-    for f in filters:
-        dim = str((f or {}).get("dimension") or "")
-        if dim not in listing_groups._MEMBER:
-            raise ValueError(f"An inventory filter's dimension is one of {', '.join(listing_groups._MEMBER)}.")
-        value = listing_groups._check_value(dim, str(f.get("value") or "").strip() or None, "The inventory filter")
-        if value is None:
-            raise ValueError(f"The inventory filter's {listing_groups._word(dim)} needs a value.")
-        member, attr = listing_groups._MEMBER[dim]
-        info = {attr: int(value) if dim == "category" else value}
-        if f.get("level") or f.get("index"):
-            info["level" if dim in ("category", "product_type") else "index"] = f.get("level") or f.get("index")
-        dimensions.append({member: info})
-        named.append(listing_groups._name(dim, value))
+    built = [listing_groups.scope_dimension(f) for f in filters]
+    dimensions, named = [d for d, _ in built], [n for _, n in built]
     service = client.get_service("GoogleAdsService")
     query = (f"SELECT campaign_criterion.resource_name FROM campaign_criterion WHERE campaign_criterion.campaign = '{key}' "
              "AND campaign_criterion.type = 'LISTING_SCOPE'")
@@ -343,12 +332,16 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
         raise ValueError("Turning brand guidelines on is its own call: send it alone.")
 
     bidding = "bidding_strategy" in item or any(item.get(k) is not None for k in settings.BID_KEYS)
-    given = [k for k in settings.CAMPAIGN_KEYS if k in item]
+    if item.get("feed_label") == "":
+        raise ValueError(f"Campaign {campaign_id}: a feed label can't be emptied; give the feed label (up to 20 "
+                         "characters) or leave feed_label out.")
+    given = [k for k in settings.CAMPAIGN_KEYS if item.get(k) is not None]  # null is "not given": nothing turned off
     now: dict[str, Any] = {}
     channel = ""
     if bidding or given:
+        colours = BRAND_COLOURS if {"main_color", "accent_color"} & set(given) else ()  # the one not given is kept
         paths = ["advertising_channel_type", *(_BIDDING_READ if bidding else []),
-                 *(p for k in given for p in settings.SETTINGS[k].paths), "brand_guidelines.main_color", "brand_guidelines.accent_color"]
+                 *(p for k in given for p in settings.SETTINGS[k].paths), *colours]
         now = _area.current(client, cid, "campaign", key, list(dict.fromkeys(paths)))
         if not now:
             raise ValueError(f"Campaign {campaign_id} was not found in this account.")
@@ -368,6 +361,8 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
         fields["end_date_time"] = None if end in (None, "NONE") else f"{_day(end, 'end_date')} 23:59:59"
     own, _ = settings.fields(given, {**item, "advertising_channel_type": channel, "current": now}, cid)
     fields.update(own)
+    # Google takes both brand colours together: the one kept as it is goes in the request without a line of its own.
+    change.write_only += [p for p in BRAND_COLOURS if p in fields and str(fields[p]).lower() == str(now.get(p) or "").lower()]
     if item.get("campaign_budget_id"):
         fields["campaign_budget"] = f"customers/{cid}/campaignBudgets/{_area.digits(item['campaign_budget_id'], 'campaign_budget_id')}"
         change.warnings.append("Moves the campaign onto another budget; check who else uses it with manage_budgets.")
