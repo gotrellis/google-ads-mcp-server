@@ -137,6 +137,16 @@ def _portfolio_refusal(name: str) -> ValueError:
                       "campaign on it), then dismiss this recommendation.")
 
 
+def _own_strategy(client: Any, cid: str, campaign: str) -> None:
+    """Refuse a switch of a campaign on a portfolio: it would leave the portfolio, which is manage_bid_strategies'."""
+    portfolio = str(_area.current(client, cid, "campaign", campaign, ["bidding_strategy"]).get("bidding_strategy") or "")
+    if portfolio:
+        name = _area.names(client, cid, [portfolio]).get(portfolio, portfolio.rsplit("/", 1)[-1])
+        raise ValueError(f"The campaign uses the portfolio bid strategy \"{name}\", shared with other campaigns; this switch "
+                         "would take it off the portfolio. Do that with manage_bid_strategies (DETACH, with the strategy "
+                         "to use), then dismiss this recommendation.")
+
+
 def _campaign_target(client: Any, cid: str, campaign: str, which: str) -> tuple[str, Any]:
     now = _area.current(client, cid, "campaign", campaign, ["bidding_strategy_type", "bidding_strategy", *[
         p for pair in TARGET_PATHS.values() for p in pair if p]])
@@ -210,6 +220,8 @@ def _plan_set_target(client: Any, cid: str, rec: Any, item: dict[str, Any], kind
         if start:  # a seasonal budget from a later date: a read now couldn't confirm it, so it is left to that day
             changes[0].warnings.append(f"Google also suggests a daily budget of {_engine.money(new_budget, currency)} from "
                                        f"{start}; that isn't applied here (change it then with manage_budgets).")
+            # Sent as it is now, so Google's apply can't move the budget unseen.
+            params["campaign_budget_amount_micros"] = _budget_of(client, cid, rec)[1]
         else:
             budget = str(rec.campaign_budget or "") or str(_area.current(client, cid, "campaign", campaign, ["campaign_budget"]).get("campaign_budget"))
             changes.append(_budget(client, cid, budget, new_budget))
@@ -218,6 +230,7 @@ def _plan_set_target(client: Any, cid: str, rec: Any, item: dict[str, Any], kind
 
 
 def _plan_target_cpa_opt_in(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
+    _own_strategy(client, cid, str(rec.campaign))
     target = int(_block(client, cid, rec).recommended_target_cpa_micros)
     return ([_campaign(str(rec.campaign), {"maximize_conversions.target_cpa_micros": target},
                        ["Switches the campaign to Maximize conversions with a target CPA."])],
@@ -225,6 +238,7 @@ def _plan_target_cpa_opt_in(client: Any, cid: str, rec: Any, item: dict[str, Any
 
 
 def _plan_target_roas_opt_in(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
+    _own_strategy(client, cid, str(rec.campaign))
     block = _block(client, cid, rec)
     roas = float(getattr(block, "recommended_target_roas", 0) or 0)
     if not roas:
@@ -279,6 +293,7 @@ def _plan_multiplier(client: Any, cid: str, rec: Any, item: dict[str, Any], kind
 
 
 def _plan_opt_in(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
+    _own_strategy(client, cid, str(rec.campaign))
     change = _campaign(str(rec.campaign), {"bidding_strategy_type": OPT_INS[kind]})
     change.shown_as = {"TARGET_SPEND": "Maximize clicks"}
     suggested = int(getattr(_block(client, cid, rec), "recommended_budget_amount_micros", 0) or 0)
@@ -420,7 +435,8 @@ def _plan_assets(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
     word, paths = ASSETS[kind]
     block = _block(client, cid, rec)
     on_campaign = list(getattr(block, f"recommended_campaign_{word}_assets", None) or [])
-    assets, scope = (on_campaign, "CAMPAIGN") if on_campaign else (list(getattr(block, f"recommended_customer_{word}_assets", None) or []), "CUSTOMER")
+    on_account = list(getattr(block, f"recommended_customer_{word}_assets", None) or [])
+    assets, scope = (on_campaign, "CAMPAIGN") if on_campaign else (on_account, "CUSTOMER")
     if not assets:
         raise ValueError(f"Google's recommendation lists no {word}s to add, so there is nothing to show; add {word}s with "
                          "manage_assets, then dismiss this recommendation.")
@@ -433,6 +449,11 @@ def _plan_assets(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
         changes.append(ItemChange(resource="asset", key=f"customers/{cid}/assets/-{n}", operation="CREATE", fields=fields,
                                   entity=word.capitalize(), name=str(next(iter(fields.values()), "")), labels=ASSET_LABELS,
                                   warnings=[f"Added to {where}; it can serve at once."], accepted_note=ADDED))
+    if on_campaign and on_account:  # an apply takes one scope: say what is left, never drop it unseen
+        left = [str(next((v for p in paths if (v := _engine._get(a, p))), "")) for a in on_account]
+        changes[0].warnings.append(f"Google also suggests {len(left)} {word}{'' if len(left) == 1 else 's'} for every campaign "
+                                   f"in the account ({', '.join(f'{t!r}' for t in left)}); those aren't added here (add them "
+                                   "with manage_assets, level ACCOUNT).")
     return changes, {kind.lower(): {"ad_asset_apply_parameters": {"new_assets": assets, "scope": scope}}}
 
 

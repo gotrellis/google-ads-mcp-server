@@ -260,6 +260,9 @@ class RecommendationTests(unittest.TestCase):
         out = _preview(_state(), rec)
         self.assertEqual(_lines(out), [("Brand", "Target CPA", "80.00 USD", "90.00 USD")])
         self.assertIn("60.00 USD from 2026-12-20", out["change_items"][0]["warnings"][0])
+        _, op = _confirm(RecFake(_state(), rec), out, {CAMP: ("campaign", {"maximize_conversions.target_cpa_micros": 90_000_000})})
+        self.assertEqual(op["forecasting_set_target_cpa"], {"target_cpa_micros": 90_000_000,
+                                                            "campaign_budget_amount_micros": 40_000_000})  # kept as it is
 
     def test_forecasting_set_target_roas(self):
         state = _state()
@@ -391,6 +394,44 @@ class RecommendationTests(unittest.TestCase):
         _, op = _confirm(ads, out, {})
         self.assertEqual(op["callout_asset"]["ad_asset_apply_parameters"]["scope"], "CAMPAIGN")
         self.assertEqual(op["callout_asset"]["ad_asset_apply_parameters"]["new_assets"], callouts)
+
+    def test_account_level_suggestions_left_out_are_said(self):
+        callouts = [NS(callout_asset=NS(callout_text="Free shipping"))]
+        account = [NS(callout_asset=NS(callout_text="Price match")), NS(callout_asset=NS(callout_text="Since 1990"))]
+        out = _preview(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts,
+                                                          recommended_customer_callout_assets=account)))
+        self.assertEqual([line["value_readable"] for line in out["change_items"]], ["Free shipping"])
+        self.assertIn("Google also suggests 2 callouts for every campaign in the account ('Price match', 'Since 1990'); "
+                      "those aren't added here", " ".join(out["change_items"][0]["warnings"]))
+
+    def test_a_strategy_opt_in_on_a_portfolio_campaign_is_refused(self):
+        state = _state()
+        port = f"customers/{CID}/biddingStrategies/5"
+        state[CAMP][1]["bidding_strategy"] = port
+        state[port] = ("bidding_strategy", {"name": "Brand ROAS"})
+        for rec in (_rec("MAXIMIZE_CONVERSIONS_OPT_IN", NS(recommended_budget_amount_micros=0)),
+                    _rec("TARGET_CPA_OPT_IN", NS(recommended_target_cpa_micros=50_000_000)),
+                    _rec("TARGET_ROAS_OPT_IN", NS(recommended_target_roas=5.0, required_campaign_budget_amount_micros=0))):
+            with self.subTest(kind=rec.type_.name), self.assertRaisesRegex(ValueError, '"Brand ROAS".*manage_bid_strategies'):
+                _preview(state, rec)
+
+    def test_google_refusing_the_whole_apply_is_not_applied(self):
+        from tests.test_engine import _google_refusal
+
+        callouts = [NS(callout_asset=NS(callout_text="Free shipping"))]
+        ads = RecFake(_state(), _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts,
+                                                         recommended_customer_callout_assets=[])))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        refused = RecService()
+
+        def refuse(request):
+            raise _google_refusal(("This recommendation is no longer valid.", None, None, None))
+
+        refused.apply_recommendation = refuse
+        done = _call(ads, refused, operation="APPLY", items=[{"recommendation_id": "9"}], validate_only=False,
+                     checksum=out["checksum"])
+        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("NOT_APPLIED", "not_applied"))
+        self.assertIn("no longer valid", done["results"][0]["reason"])
 
     def test_sitelink_asset_on_the_account(self):
         links = [NS(sitelink_asset=NS(link_text="Sale", description1="Up to 50% off", description2=""), final_urls=["https://x.test/sale"])]
