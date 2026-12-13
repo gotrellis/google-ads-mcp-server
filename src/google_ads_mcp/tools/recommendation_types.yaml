@@ -1,0 +1,310 @@
+# Every Google Ads API v26 recommendation type (RecommendationTypeEnum), one row each; tests/test_area_recommendations.py
+# checks the rows match the enum and manage_recommendations.
+#
+#   applies: manage_recommendations APPLY takes it. ApplyRecommendation has no dry run, so a type applies only when a
+#            read before the apply shows every value it changes (before -> after), and the read after checks them.
+#            DISMISS works for every type.
+#   reason:  what applying does, or why it is refused (the refusal message). "(unproven live; Part L)": no reachable
+#            account had one when this was written; the shape comes from the v26 library.
+#   reads:   what the preview reads to show before -> after.
+#   creates: applying makes something new (an ad, ad text, an asset, a keyword); Clio makes such applies wait for a
+#            person in auto-run skills.
+#
+# Live: "seen live 2026-12-13" = read (never applied) on the Trellis test connection's accounts (Trellis, Yaraghi,
+# Abani Rugs) and, where it applies, previewed with validate_only; "proven live 2026-12-08" = research/14.
+
+CAMPAIGN_BUDGET:
+  applies: true
+  reason: Sets the budget to Google's recommended amount, or to the amount given. Proven live 2026-12-08; seen live 2026-12-13 (Yaraghi, Abani Rugs).
+  reads: [campaign_budget.amount_micros]
+  creates: false
+KEYWORD:
+  applies: true
+  reason: Adds Google's keyword (its text and match type) to the ad group, enabled, bidding at the ad group's bid. (unproven live; Part L)
+  reads: [recommendation.keyword_recommendation.keyword, ad_group_criterion.keyword (the keyword added)]
+  creates: true
+TEXT_AD:
+  applies: false
+  reason: Google stopped new expanded text ads in June 2022; add a responsive search ad with manage_ads.
+  reads: []
+  creates: true
+TARGET_CPA_OPT_IN:
+  applies: true
+  reason: Switches the campaign to Maximize conversions with Google's target CPA. Proven live 2026-12-08 (Trellis).
+  reads: [campaign.maximize_conversions.target_cpa_micros]
+  creates: false
+MAXIMIZE_CONVERSIONS_OPT_IN:
+  applies: true
+  reason: Switches the bid strategy to Maximize conversions; the budget stays (Google's suggested budget is a note on the card). (unproven live; Part L)
+  reads: [campaign.bidding_strategy_type]
+  creates: false
+ENHANCED_CPC_OPT_IN:
+  applies: false
+  reason: Out by decision. Google has retired Enhanced CPC for Search and Display campaigns, and Qore doesn't set it (task F14).
+  reads: []
+  creates: false
+SEARCH_PARTNERS_OPT_IN:
+  applies: true
+  reason: Turns on search partners for the campaign. Seen live 2026-12-13 (Trellis, Abani Rugs), previewed.
+  reads: [campaign.network_settings.target_search_network]
+  creates: false
+MAXIMIZE_CLICKS_OPT_IN:
+  applies: true
+  reason: Switches the bid strategy to Maximize clicks; the budget stays (Google's suggested budget is a note on the card). (unproven live; Part L)
+  reads: [campaign.bidding_strategy_type]
+  creates: false
+OPTIMIZE_AD_ROTATION:
+  applies: true
+  reason: Sets the ad group's ad rotation to Optimize (Google shows the best ads more often). Seen live 2026-12-13 (Trellis), previewed.
+  reads: [ad_group.ad_rotation_mode]
+  creates: false
+KEYWORD_MATCH_TYPE:
+  applies: false
+  reason: Google deprecated this type; it is replaced by the broad match keyword recommendation (USE_BROAD_MATCH_KEYWORD).
+  reads: []
+  creates: true
+MOVE_UNUSED_BUDGET:
+  applies: true
+  reason: Moves the unspent part of one budget to a budget-limited campaign's budget (one down, one up by the same amount). (unproven live; Part L)
+  reads: [campaign_budget.amount_micros (both budgets)]
+  creates: false
+FORECASTING_CAMPAIGN_BUDGET:
+  applies: true
+  reason: Sets the budget to Google's recommended amount ahead of the forecast limit (Google applies its own amount; to choose another, use manage_budgets and dismiss). Seen live 2026-12-13 (Yaraghi), previewed.
+  reads: [campaign_budget.amount_micros]
+  creates: false
+TARGET_ROAS_OPT_IN:
+  applies: true
+  reason: Switches the campaign to Maximize conversion value with Google's target ROAS, and raises the budget when Google says the target needs more. (unproven live; Part L)
+  reads: [campaign.maximize_conversion_value.target_roas, campaign_budget.amount_micros]
+  creates: false
+RESPONSIVE_SEARCH_AD:
+  applies: true
+  reason: Adds Google's suggested responsive search ad to the ad group. Proven live 2026-12-08; seen live 2026-12-13 (Trellis, Abani Rugs), previewed.
+  reads: [recommendation.responsive_search_ad_recommendation.ad]
+  creates: true
+MARGINAL_ROI_CAMPAIGN_BUDGET:
+  applies: true
+  reason: Sets the budget to Google's recommended amount (Google applies its own amount; to choose another, use manage_budgets and dismiss). (unproven live; Part L)
+  reads: [campaign_budget.amount_micros]
+  creates: false
+USE_BROAD_MATCH_KEYWORD:
+  applies: true
+  reason: Adds a broad match copy of each keyword Google lists, in the ad groups that hold it; Google keeps the originals (support.google.com/google-ads/answer/10195720). Refused when Google lists only a sample of the keywords. Seen live 2026-12-13 (Abani Rugs, all 5 of 5 listed), previewed.
+  reads: [ad_group_criterion.keyword (the campaign's keywords)]
+  creates: true
+RESPONSIVE_SEARCH_AD_ASSET:
+  applies: true
+  reason: Adds Google's suggested headlines and descriptions to an existing responsive search ad. (unproven live; Part L)
+  reads: [ad.responsive_search_ad.headlines, ad.responsive_search_ad.descriptions]
+  creates: true
+UPGRADE_SMART_SHOPPING_CAMPAIGN_TO_PERFORMANCE_MAX:
+  applies: false
+  reason: Smart Shopping campaigns are out of scope (Google upgraded them all to Performance Max in 2022).
+  reads: []
+  creates: true
+RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH:
+  applies: true
+  reason: Replaces the ad's headlines and descriptions with Google's improved ones; refused when Google's improved ad comes back empty, as it did live 2026-12-08 and 2026-12-13 (Abani Rugs).
+  reads: [ad.responsive_search_ad.headlines, ad.responsive_search_ad.descriptions]
+  creates: true
+DISPLAY_EXPANSION_OPT_IN:
+  applies: true
+  reason: Turns on the Display network for the Search campaign (Display expansion). Seen live 2026-12-13 (Trellis, Abani Rugs), previewed.
+  reads: [campaign.network_settings.target_content_network]
+  creates: false
+UPGRADE_LOCAL_CAMPAIGN_TO_PERFORMANCE_MAX:
+  applies: false
+  reason: Local campaigns are out of scope (Google upgraded them all to Performance Max in 2022).
+  reads: []
+  creates: true
+RAISE_TARGET_CPA_BID_TOO_LOW:
+  applies: true
+  reason: Multiplies every target CPA in the campaign (the campaign's and each ad group's own) by Google's factor; Google finishes it over a few minutes. Refused on a portfolio strategy (manage_bid_strategies). (unproven live; Part L)
+  reads: [campaign target CPA, ad_group.target_cpa_micros (every ad group with its own)]
+  creates: false
+FORECASTING_SET_TARGET_ROAS:
+  applies: true
+  reason: Sets Google's target ROAS ahead of a seasonal event; a budget Google suggests from a later date is a note, not applied. (unproven live; Part L)
+  reads: [campaign target ROAS, campaign_budget.amount_micros]
+  creates: false
+CALLOUT_ASSET:
+  applies: true
+  reason: Adds the callouts Google lists to the campaign (or the account, when Google lists them there); refused when it lists none. (unproven live; Part L)
+  reads: [recommendation.callout_asset_recommendation]
+  creates: true
+SITELINK_ASSET:
+  applies: true
+  reason: Adds the sitelinks Google lists to the campaign (or the account); refused when it lists none, as on every account seen live 2026-12-08 and 2026-12-13. Add sitelinks with manage_assets instead.
+  reads: [recommendation.sitelink_asset_recommendation]
+  creates: true
+CALL_ASSET:
+  applies: false
+  reason: Google's recommendation carries no phone number to add (the v26 block is empty); add a call asset with manage_assets, then dismiss this.
+  reads: []
+  creates: true
+SHOPPING_ADD_AGE_GROUP:
+  applies: false
+  reason: Fixed in Merchant Center (add the age group to the products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_ADD_COLOR:
+  applies: false
+  reason: Fixed in Merchant Center (add the color to the products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_ADD_GENDER:
+  applies: false
+  reason: Fixed in Merchant Center (add the gender to the products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_ADD_GTIN:
+  applies: false
+  reason: Fixed in Merchant Center (add the GTIN to the products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_ADD_MORE_IDENTIFIERS:
+  applies: false
+  reason: Fixed in Merchant Center (add brand, GTIN or MPN to the products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_ADD_SIZE:
+  applies: false
+  reason: Fixed in Merchant Center (add the size to the products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_ADD_PRODUCTS_TO_CAMPAIGN:
+  applies: false
+  reason: The campaign has no products to show; fix the feed or link in Merchant Center, or the campaign's product groups with manage_product_groups.
+  reads: []
+  creates: false
+SHOPPING_FIX_DISAPPROVED_PRODUCTS:
+  applies: false
+  reason: Fixed in Merchant Center (the disapproved products), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_TARGET_ALL_OFFERS:
+  applies: false
+  reason: Applying makes a new catch-all Shopping campaign whose settings Google doesn't show; launch one with create_campaign_structure.
+  reads: []
+  creates: true
+SHOPPING_FIX_SUSPENDED_MERCHANT_CENTER_ACCOUNT:
+  applies: false
+  reason: Fixed in Merchant Center (the account suspension), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_FIX_MERCHANT_CENTER_ACCOUNT_SUSPENSION_WARNING:
+  applies: false
+  reason: Fixed in Merchant Center (the suspension warning), not in Google Ads.
+  reads: []
+  creates: false
+SHOPPING_MIGRATE_REGULAR_SHOPPING_CAMPAIGN_OFFERS_TO_PERFORMANCE_MAX:
+  applies: false
+  reason: Moves products into a Performance Max campaign, but Google doesn't say which products or which campaign, so it can't be shown first; change product groups with manage_product_groups.
+  reads: []
+  creates: false
+DYNAMIC_IMAGE_EXTENSION_OPT_IN:
+  applies: false
+  reason: Google doesn't say which setting it turns on, so there is nothing to read before and after; turn on image enhancement with manage_campaigns. (unproven live; Part L)
+  reads: []
+  creates: false
+RAISE_TARGET_CPA:
+  applies: true
+  reason: Multiplies every target CPA in the campaign (the campaign's and each ad group's own) by Google's factor. Refused on a portfolio strategy (manage_bid_strategies). (unproven live; Part L)
+  reads: [campaign target CPA, ad_group.target_cpa_micros (every ad group with its own)]
+  creates: false
+LOWER_TARGET_ROAS:
+  applies: true
+  reason: Multiplies every target ROAS in the campaign (the campaign's and each ad group's own) by Google's factor. Refused on a portfolio strategy (manage_bid_strategies). Seen live 2026-12-08 (Abani Rugs).
+  reads: [campaign target ROAS, ad_group.target_roas (every ad group with its own)]
+  creates: false
+PERFORMANCE_MAX_OPT_IN:
+  applies: false
+  reason: Applying makes a new Performance Max campaign whose settings Google doesn't show (seen live 2026-12-13, Abani Rugs, with an empty block); launch one with create_campaign_structure.
+  reads: []
+  creates: true
+IMPROVE_PERFORMANCE_MAX_AD_STRENGTH:
+  applies: false
+  reason: Google names the asset group and its strength, not the assets to add (seen live 2026-12-13, Yaraghi and Abani Rugs); add assets with manage_asset_groups.
+  reads: []
+  creates: true
+MIGRATE_DYNAMIC_SEARCH_ADS_CAMPAIGN_TO_PERFORMANCE_MAX:
+  applies: false
+  reason: Google gives only a link to its own migration flow in Google Ads; migrate there.
+  reads: []
+  creates: true
+FORECASTING_SET_TARGET_CPA:
+  applies: true
+  reason: Sets Google's target CPA ahead of a seasonal event; a budget Google suggests from a later date is a note, not applied. (unproven live; Part L)
+  reads: [campaign target CPA, campaign_budget.amount_micros]
+  creates: false
+SET_TARGET_CPA:
+  applies: true
+  reason: Sets Google's target CPA, and its budget when it suggests one. Proven live 2026-12-08 (Express Medals).
+  reads: [campaign target CPA, campaign_budget.amount_micros]
+  creates: false
+SET_TARGET_ROAS:
+  applies: true
+  reason: Sets Google's target ROAS, and its budget when it suggests a different one. Proven live 2026-12-08; seen live 2026-12-13 (Abani Rugs), previewed.
+  reads: [campaign target ROAS, campaign_budget.amount_micros]
+  creates: false
+MAXIMIZE_CONVERSION_VALUE_OPT_IN:
+  applies: true
+  reason: Switches the bid strategy to Maximize conversion value. (unproven live; Part L)
+  reads: [campaign.bidding_strategy_type]
+  creates: false
+IMPROVE_GOOGLE_TAG_COVERAGE:
+  applies: false
+  reason: Means adding the Google tag to more pages of the website; nothing in Google Ads changes.
+  reads: []
+  creates: false
+PERFORMANCE_MAX_FINAL_URL_OPT_IN:
+  applies: true
+  reason: Turns on final URL expansion for the Performance Max campaign. (unproven live; Part L)
+  reads: [campaign.asset_automation_settings]
+  creates: false
+REFRESH_CUSTOMER_MATCH_LIST:
+  applies: false
+  reason: Needs a fresh customer file; upload members with manage_audiences, then dismiss this.
+  reads: []
+  creates: false
+CUSTOM_AUDIENCE_OPT_IN:
+  applies: false
+  reason: Applying makes a custom audience from Google's keywords but doesn't say its name or where it is used; make one with manage_audiences.
+  reads: []
+  creates: true
+LEAD_FORM_ASSET:
+  applies: false
+  reason: Google's recommendation carries no lead form (the v26 block is empty; seen live 2026-12-13, Yaraghi); make one with manage_assets.
+  reads: []
+  creates: true
+IMPROVE_DEMAND_GEN_AD_STRENGTH:
+  applies: false
+  reason: Google names what to add (for example "Add a square video"), not the assets (seen live 2026-12-13, Trellis); add them with manage_ads.
+  reads: []
+  creates: true
+CAMPAIGN_SPECIFIC_APP_GOAL:
+  applies: false
+  reason: App campaigns are out of scope.
+  reads: []
+  creates: false
+RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW:
+  applies: true
+  reason: Multiplies every target CPA in the Search campaign (the campaign's and each ad group's own) by Google's factor. Refused on a portfolio strategy (manage_bid_strategies). (unproven live; Part L)
+  reads: [campaign target CPA, ad_group.target_cpa_micros (every ad group with its own)]
+  creates: false
+LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW:
+  applies: true
+  reason: Multiplies every target ROAS in the Search campaign (the campaign's and each ad group's own) by Google's factor. Refused on a portfolio strategy (manage_bid_strategies). (unproven live; Part L)
+  reads: [campaign target ROAS, ad_group.target_roas (every ad group with its own)]
+  creates: false
+RAISE_BUDGET_PERFORMANCE_TOO_LOW:
+  applies: true
+  reason: Raises the Search campaign's budget to Google's recommended amount, or to the amount given. (unproven live; Part L)
+  reads: [campaign_budget.amount_micros]
+  creates: false
+OPTIMIZE_FOR_NEW_CUSTOMERS:
+  applies: false
+  reason: Google writes the new-customer value onto the account's or campaign's customer acquisition goal and may make or link the goal, which a read can't show in full beforehand (seen live 2026-12-13, Abani Rugs). Point the campaign at new customers with manage_customer_goals; set the value in Google Ads.
+  reads: []
+  creates: true

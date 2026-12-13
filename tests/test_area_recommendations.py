@@ -1,4 +1,4 @@
-"""manage_recommendations: apply (proven types only, previewed from reads) and dismiss.
+"""manage_recommendations: apply (every type whose change reads show in full, previewed from reads) and dismiss.
 
 Run with: ``uv run python -m unittest tests.test_area_recommendations``
 """
@@ -9,12 +9,15 @@ import json
 import unittest
 from types import SimpleNamespace as NS
 
-from google_ads_mcp.tools import manage_recommendations
-from tests.test_engine import CID, FakeAds
+from google.ads.googleads.v26.enums.types.recommendation_type import RecommendationTypeEnum
+
+from google_ads_mcp.tools import manage_recommendations, recommendation_types
+from tests.test_engine import CID, FakeAds, _row
 
 REC = f"customers/{CID}/recommendations/9"
 CAMP = f"customers/{CID}/campaigns/11"
 BUDGET = f"customers/{CID}/campaignBudgets/22"
+AG1, AG2 = f"customers/{CID}/adGroups/31", f"customers/{CID}/adGroups/32"
 
 
 class RecFake(FakeAds):
@@ -25,6 +28,12 @@ class RecFake(FakeAds):
     def search(self, customer_id, query):
         if "FROM recommendation" in query:
             return [NS(recommendation=self.rec)]
+        if "ad_group_criterion.keyword.text =" in query:  # the read that finds a keyword an apply added
+            return [_row(res, rn, v) for rn, (res, v) in self.state.items() if res == "ad_group_criterion"
+                    and f"'{v['ad_group']}'" in query and f"'{v['keyword.text']}'" in query and f"= {v['keyword.match_type']} " in query]
+        if f"WHERE campaign.resource_name = '{CAMP}'" in query:  # a campaign's ad groups or keywords
+            resource = query.split(" FROM ", 1)[1].split()[0]
+            return [_row(res, rn, v) for rn, (res, v) in self.state.items() if res == resource and v.get("campaign") == CAMP]
         return super().search(customer_id, query)
 
 
@@ -53,22 +62,51 @@ def _state():
     }
 
 
-def _rec(kind, **blocks):
-    return NS(resource_name=REC, type_=NS(name=kind), campaign=CAMP, campaign_budget=BUDGET, ad_group="", dismissed=False, **blocks)
+def _rec(kind, block=None, **attrs):
+    blocks = {f"{kind.lower()}_recommendation": block} if block is not None else {}
+    return NS(**{"resource_name": REC, "type_": NS(name=kind), "campaign": CAMP, "campaign_budget": BUDGET, "ad_group": "",
+                 "dismissed": False, **blocks, **attrs})
 
 
 def _call(ads, recs, **args):
     return json.loads(manage_recommendations.call(_client(ads, recs), {"customer_id": CID, "_account_currency": "USD", **args})[0].text)
 
 
+def _preview(state, rec):
+    return _call(RecFake(state, rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+
+
+def _lines(out):
+    return [(line["primary_key_readable"], line["field_readable"], line["original_value_readable"], line["value_readable"]) for line in out["change_items"]]
+
+
+def _confirm(ads, out, changes):
+    """Confirm a preview with an apply that makes ``changes`` (rn -> (resource, fields)) in the fake account."""
+    recs = RecService()
+
+    def apply(request):
+        recs.applied.append(request)
+        for rn, (res, values) in changes.items():
+            ads.state.setdefault(rn, (res, {}))[1].update(values)
+        return NS(results=[NS(resource_name=REC)], partial_failure_error=None)
+
+    recs.apply_recommendation = apply
+    done = _call(ads, recs, operation="APPLY", items=[{"recommendation_id": "9"}], validate_only=False, checksum=out["checksum"])
+    return done, recs.applied[0]["operations"][0]
+
+
+def _kw(text, match):
+    return NS(text=text, match_type=NS(name=match))
+
+
 class RecommendationTests(unittest.TestCase):
     def test_set_target_cpa_previews_target_and_budget_and_applies_exactly_those(self):
-        rec = _rec("SET_TARGET_CPA", set_target_cpa_recommendation=NS(
+        rec = _rec("SET_TARGET_CPA", NS(
             recommended_target_cpa_micros=87_000_000,
             campaign_budget=NS(current_amount_micros=40_000_000, recommended_new_amount_micros=52_000_000)))
         ads, recs = RecFake(_state(), rec), RecService()
         out = _call(ads, recs, operation="APPLY", items=[{"recommendation_id": "9"}])
-        lines = [(l["field_readable"], l["original_value_readable"], l["value_readable"]) for l in out["change_items"]]
+        lines = [(line["field_readable"], line["original_value_readable"], line["value_readable"]) for line in out["change_items"]]
         self.assertEqual(lines, [("Target CPA", "80.00 USD", "87.00 USD"), ("daily budget", "40.00 USD", "52.00 USD")])
         self.assertEqual(recs.applied, [])
         recs_apply = RecService()
@@ -90,22 +128,257 @@ class RecommendationTests(unittest.TestCase):
         state = _state()
         state[CAMP][1]["bidding_strategy"] = port
         state[port] = ("bidding_strategy", {"name": "Brand portfolio"})
-        rec = _rec("SET_TARGET_CPA", set_target_cpa_recommendation=NS(
+        rec = _rec("SET_TARGET_CPA", NS(
             recommended_target_cpa_micros=87_000_000, campaign_budget=NS(current_amount_micros=0, recommended_new_amount_micros=0)))
         with self.assertRaisesRegex(ValueError, 'portfolio bid strategy "Brand portfolio".*manage_bid_strategies'):
             _call(RecFake(state, rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
 
-    def test_an_unproven_type_is_refused(self):
-        rec = _rec("SITELINK_ASSET")
-        with self.assertRaisesRegex(ValueError, "not shown in full"):
-            _call(RecFake(_state(), rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+    def test_every_type_has_a_row(self):
+        rows = recommendation_types.load()
+        v26 = {t.name for t in RecommendationTypeEnum.RecommendationType} - {"UNSPECIFIED", "UNKNOWN"}
+        self.assertEqual(set(rows), v26)
+        self.assertEqual(len(rows), 59)
+        for kind, row in rows.items():
+            self.assertEqual(set(row), {"applies", "reason", "reads", "creates"}, kind)
+            self.assertIsInstance(row["applies"], bool, kind)
+            self.assertIsInstance(row["creates"], bool, kind)
+            self.assertTrue(row["reason"].strip(), kind)
+            self.assertIsInstance(row["reads"], list, kind)
+            self.assertEqual(bool(row["reads"]), row["applies"], f"{kind}: an applied type says what its preview reads")
+        self.assertEqual(set(manage_recommendations.PLANS), set(recommendation_types.applied()))
+
+    def test_non_applicable_type_refused_with_reason(self):
+        reason = recommendation_types.load()["PERFORMANCE_MAX_OPT_IN"]["reason"]
+        with self.assertRaises(ValueError) as caught:
+            _preview(_state(), _rec("PERFORMANCE_MAX_OPT_IN", NS()))
+        self.assertIn(reason, str(caught.exception))
+        self.assertIn("dismiss", str(caught.exception))
+
+    def test_sitelinks_google_lists_none_of_are_refused(self):
+        rec = _rec("SITELINK_ASSET", NS(recommended_campaign_sitelink_assets=[], recommended_customer_sitelink_assets=[]))
+        with self.assertRaisesRegex(ValueError, "lists no sitelinks.*manage_assets"):
+            _preview(_state(), rec)
 
     def test_a_multiplier_is_previewed_as_the_new_target(self):
         state = _state()
         state[CAMP][1].update({"bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "maximize_conversion_value.target_roas": 3.5})
-        rec = _rec("LOWER_TARGET_ROAS", lower_target_roas_recommendation=NS(target_adjustment=NS(recommended_target_multiplier=0.8)))
+        rec = _rec("LOWER_TARGET_ROAS", NS(target_adjustment=NS(recommended_target_multiplier=0.8)))
         out = _call(RecFake(state, rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
-        self.assertEqual([(l["original_value_readable"], l["value_readable"]) for l in out["change_items"]], [("350%", "280%")])
+        self.assertEqual([(line["original_value_readable"], line["value_readable"]) for line in out["change_items"]], [("350%", "280%")])
+
+    def test_multiplier_preview_shows_targets(self):
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP, "target_cpa_micros": 50_000_000})
+        state[AG2] = ("ad_group", {"name": "Socks", "campaign": CAMP, "target_cpa_micros": 0})
+        rec = _rec("RAISE_TARGET_CPA", NS(target_adjustment=NS(recommended_target_multiplier=1.2, shared_set="")))
+        ads = RecFake(state, rec)
+        out = _preview(state, rec)
+        self.assertEqual(_lines(out), [("Brand", "Target CPA", "80.00 USD", "96.00 USD"), ("Shoes", "Target CPA", "50.00 USD", "60.00 USD")])
+        self.assertIn("multiplies every Target CPA in the campaign by 1.2", out["change_items"][1]["warnings"][0])
+        done, op = _confirm(ads, out, {CAMP: ("campaign", {"maximize_conversions.target_cpa_micros": 96_000_000}),
+                                       AG1: ("ad_group", {"target_cpa_micros": 60_000_000})})
+        self.assertEqual(done["status"], "APPLIED")
+        self.assertEqual(op, {"resource_name": REC, "raise_target_cpa": {"target_cpa_multiplier": 1.2}})
+
+    def test_a_multiplier_on_a_portfolio_target_points_at_manage_bid_strategies(self):
+        rec = _rec("LOWER_TARGET_ROAS", NS(target_adjustment=NS(recommended_target_multiplier=0.8, shared_set=f"customers/{CID}/sharedSets/7")))
+        with self.assertRaisesRegex(ValueError, "portfolio.*manage_bid_strategies"):
+            _preview(_state(), rec)
+
+    def test_raise_target_cpa_bid_too_low_multiplies_the_ad_groups_too(self):
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP, "target_cpa_micros": 50_000_000})
+        out = _preview(state, _rec("RAISE_TARGET_CPA_BID_TOO_LOW", NS(recommended_target_multiplier=1.5)))
+        self.assertEqual([line[3] for line in _lines(out)], ["120.00 USD", "75.00 USD"])
+        self.assertIn("over a few minutes", out["change_items"][0]["warnings"][0])
+
+    def test_raise_target_cpa_performance_bid_too_low(self):
+        out = _preview(_state(), _rec("RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW", NS(recommended_target_multiplier=1.25)))
+        self.assertEqual(_lines(out), [("Brand", "Target CPA", "80.00 USD", "100.00 USD")])
+
+    def test_lower_target_roas_performance_bid_too_low(self):
+        state = _state()
+        state[CAMP][1].update({"bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "maximize_conversion_value.target_roas": 4.0})
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP, "target_roas": 5.0})
+        out = _preview(state, _rec("LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW", NS(recommended_target_multiplier=0.9)))
+        self.assertEqual(_lines(out), [("Brand", "Target ROAS", "400%", "360%"), ("Shoes", "Target ROAS", "500%", "450%")])
+
+    def test_raise_budget_performance_too_low(self):
+        ads = RecFake(_state(), _rec("RAISE_BUDGET_PERFORMANCE_TOO_LOW", NS(current_budget_amount_micros=40_000_000,
+                                                                             recommended_budget_amount_micros=60_000_000)))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual(_lines(out), [("Brand budget", "daily budget", "40.00 USD", "60.00 USD")])
+        done, op = _confirm(ads, out, {BUDGET: ("campaign_budget", {"amount_micros": 60_000_000})})
+        self.assertEqual((done["status"], op), ("APPLIED", {"resource_name": REC, "raise_budget_performance_too_low": {"new_budget_amount_micros": 60_000_000}}))
+
+    def test_forecasting_and_marginal_roi_budgets_apply_googles_amount(self):
+        for kind in ("FORECASTING_CAMPAIGN_BUDGET", "MARGINAL_ROI_CAMPAIGN_BUDGET"):
+            rec = _rec(kind, NS(current_budget_amount_micros=40_000_000, recommended_budget_amount_micros=55_000_000))
+            ads = RecFake(_state(), rec)
+            out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+            self.assertEqual(_lines(out), [("Brand budget", "daily budget", "40.00 USD", "55.00 USD")], kind)
+            self.assertEqual(_confirm(ads, out, {BUDGET: ("campaign_budget", {"amount_micros": 55_000_000})})[1], {"resource_name": REC}, kind)
+            with self.assertRaisesRegex(ValueError, "its own amount"):
+                _call(RecFake(_state(), rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9", "amount": 70}])
+
+    def test_move_unused_budget_moves_between_both_budgets(self):
+        spare = f"customers/{CID}/campaignBudgets/23"
+        state = _state()
+        state[spare] = ("campaign_budget", {"name": "Spare budget", "amount_micros": 100_000_000})
+        rec = _rec("MOVE_UNUSED_BUDGET", NS(excess_campaign_budget=spare, budget_recommendation=NS(
+            current_budget_amount_micros=40_000_000, recommended_budget_amount_micros=55_000_000)))
+        ads = RecFake(state, rec)
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual(_lines(out), [("Spare budget", "daily budget", "100.00 USD", "85.00 USD"),
+                                       ("Brand budget", "daily budget", "40.00 USD", "55.00 USD")])
+        done, op = _confirm(ads, out, {spare: ("campaign_budget", {"amount_micros": 85_000_000}), BUDGET: ("campaign_budget", {"amount_micros": 55_000_000})})
+        self.assertEqual((done["status"], op), ("APPLIED", {"resource_name": REC, "move_unused_budget": {"budget_micros_to_move": 15_000_000}}))
+
+    def test_forecasting_set_target_cpa_leaves_a_later_budget_as_a_note(self):
+        rec = _rec("FORECASTING_SET_TARGET_CPA", NS(recommended_target_cpa_micros=90_000_000, campaign_budget=NS(
+            current_amount_micros=40_000_000, recommended_new_amount_micros=60_000_000, new_start_date="2026-12-20")))
+        out = _preview(_state(), rec)
+        self.assertEqual(_lines(out), [("Brand", "Target CPA", "80.00 USD", "90.00 USD")])
+        self.assertIn("60.00 USD from 2026-12-20", out["change_items"][0]["warnings"][0])
+
+    def test_forecasting_set_target_roas(self):
+        state = _state()
+        state[CAMP][1].update({"bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "maximize_conversion_value.target_roas": 3.0})
+        rec = _rec("FORECASTING_SET_TARGET_ROAS", NS(recommended_target_roas=4.0, campaign_budget=NS(
+            current_amount_micros=40_000_000, recommended_new_amount_micros=50_000_000, new_start_date="")))
+        ads = RecFake(state, rec)
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual(_lines(out), [("Brand", "Target ROAS", "300%", "400%"), ("Brand budget", "daily budget", "40.00 USD", "50.00 USD")])
+        _, op = _confirm(ads, out, {})
+        self.assertEqual(op, {"resource_name": REC, "forecasting_set_target_roas": {"target_roas": 4.0, "campaign_budget_amount_micros": 50_000_000}})
+
+    def test_target_roas_opt_in_switches_and_raises_the_budget_when_google_says_so(self):
+        rec = _rec("TARGET_ROAS_OPT_IN", NS(recommended_target_roas=5.0, required_campaign_budget_amount_micros=50_000_000))
+        ads = RecFake(_state(), rec)
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual(_lines(out), [("Brand", "Bid strategy", "Maximize conversions", "Maximize conversion value"),
+                                       ("Brand", "Target ROAS", "not set", "500%"), ("Brand budget", "daily budget", "40.00 USD", "50.00 USD")])
+        _, op = _confirm(ads, out, {})
+        self.assertEqual(op, {"resource_name": REC, "target_roas_opt_in": {"target_roas": 5.0, "new_campaign_budget_amount_micros": 50_000_000}})
+
+    def test_bid_strategy_opt_ins_switch_the_strategy_and_keep_the_budget(self):
+        for kind, word in (("MAXIMIZE_CONVERSIONS_OPT_IN", "Maximize conversions"), ("MAXIMIZE_CLICKS_OPT_IN", "Maximize clicks"),
+                           ("MAXIMIZE_CONVERSION_VALUE_OPT_IN", "Maximize conversion value")):
+            state = _state()
+            state[CAMP][1]["bidding_strategy_type"] = "MANUAL_CPC"
+            out = _preview(state, _rec(kind, NS(recommended_budget_amount_micros=70_000_000)))
+            self.assertEqual(_lines(out), [("Brand", "Bid strategy", "Manual CPC", word)], kind)
+            self.assertIn("70.00 USD", out["change_items"][0]["warnings"][0])
+
+    def test_maximize_conversions_opt_in_confirms_the_switch(self):
+        state = _state()
+        state[CAMP][1]["bidding_strategy_type"] = "MANUAL_CPC"
+        ads = RecFake(state, _rec("MAXIMIZE_CONVERSIONS_OPT_IN", NS(recommended_budget_amount_micros=0)))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        done, op = _confirm(ads, out, {CAMP: ("campaign", {"bidding_strategy_type": "MAXIMIZE_CONVERSIONS"})})
+        self.assertEqual((done["status"], op), ("APPLIED", {"resource_name": REC}))
+
+    def test_search_partners_opt_in(self):
+        state = _state()
+        state[CAMP][1]["network_settings.target_search_network"] = False
+        ads = RecFake(state, _rec("SEARCH_PARTNERS_OPT_IN", NS()))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual(_lines(out), [("Brand", "search partners", "False", "True")])
+        done, _ = _confirm(ads, out, {CAMP: ("campaign", {"network_settings.target_search_network": True})})
+        self.assertEqual(done["status"], "APPLIED")
+
+    def test_display_expansion_opt_in(self):
+        state = _state()
+        state[CAMP][1]["network_settings.target_content_network"] = False
+        self.assertEqual(_lines(_preview(state, _rec("DISPLAY_EXPANSION_OPT_IN", NS()))), [("Brand", "Display network", "False", "True")])
+
+    def test_optimize_ad_rotation(self):
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP, "ad_rotation_mode": "ROTATE_FOREVER"})
+        out = _preview(state, _rec("OPTIMIZE_AD_ROTATION", NS(), ad_group=AG1))
+        self.assertEqual(_lines(out), [("Shoes", "ad rotation", "Rotate evenly", "Optimize (best ads shown more often)")])
+
+    def test_performance_max_final_url_opt_in(self):
+        state = _state()
+        state[CAMP][1]["asset_automation_settings"] = [{"asset_automation_type": "TEXT_ASSET_AUTOMATION", "asset_automation_status": "OPTED_IN"}]
+        out = _preview(state, _rec("PERFORMANCE_MAX_FINAL_URL_OPT_IN", NS()))
+        self.assertEqual(_lines(out)[0][1:], ("Asset optimization", "text customization on", "text customization on, final URL expansion on"))
+
+    def test_keyword_adds_googles_keyword_to_its_ad_group_and_reads_it_back(self):
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
+        rec = _rec("KEYWORD", NS(keyword=_kw("trail shoes", "PHRASE"), recommended_cpc_bid_micros=1_000_000), ad_group=AG1)
+        ads = RecFake(state, rec)
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual([(line["primary_key_readable"], line["field_readable"], line["value_readable"]) for line in out["change_items"]],
+                         [('"trail shoes" in ad group "Shoes"', "keyword", "trail shoes"), ('"trail shoes" in ad group "Shoes"', "match type", "Phrase")])
+        self.assertIn("enabled", out["change_items"][0]["warnings"][0])
+        made = f"customers/{CID}/adGroupCriteria/31~77"
+        done, op = _confirm(ads, out, {made: ("ad_group_criterion", {"ad_group": AG1, "keyword.text": "trail shoes", "keyword.match_type": "PHRASE"})})
+        self.assertEqual(op, {"resource_name": REC, "keyword": {"ad_group": AG1, "match_type": "PHRASE"}})
+        self.assertEqual((done["status"], done["results"][0]["item_key"]), ("APPLIED", made))
+
+    def test_broad_match_reads_the_keywords_and_adds_a_broad_copy_of_each(self):
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
+        for n, (text, match) in enumerate((("trail shoes", "PHRASE"), ("red shoes", "EXACT"), ("socks", "PHRASE")), 1):
+            state[f"customers/{CID}/adGroupCriteria/31~{n}"] = ("ad_group_criterion", {
+                "campaign": CAMP, "ad_group": AG1, "keyword.text": text, "keyword.match_type": match})
+        block = NS(keyword=[_kw("trail shoes", "PHRASE"), _kw("red shoes", "EXACT")], suggested_keywords_count=2,
+                   campaign_keywords_count=3, required_campaign_budget_amount_micros=0)
+        out = _preview(state, _rec("USE_BROAD_MATCH_KEYWORD", block))
+        self.assertEqual([(line["primary_key_readable"], line["value_readable"]) for line in out["change_items"] if line["field_readable"] == "match type"],
+                         [('"trail shoes" in ad group "Shoes"', "Broad"), ('"red shoes" in ad group "Shoes"', "Broad")])
+        self.assertIn("keeps the phrase keyword", out["change_items"][0]["warnings"][0])
+
+    def test_broad_match_with_only_a_sample_is_refused(self):
+        block = NS(keyword=[_kw("trail shoes", "PHRASE")], suggested_keywords_count=4, campaign_keywords_count=6,
+                   required_campaign_budget_amount_micros=0)
+        with self.assertRaisesRegex(ValueError, "only 1 of the 4 keywords"):
+            _preview(_state(), _rec("USE_BROAD_MATCH_KEYWORD", block))
+
+    def test_responsive_search_ad_asset_adds_googles_headlines_to_the_ad(self):
+        ad = f"customers/{CID}/ads/55"
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
+        state[ad] = ("ad", {"responsive_search_ad.headlines": ["Shoes", "Trail"]})
+        rsa = NS(headlines=[NS(text="Shoes", pinned_field=None), NS(text="Trail", pinned_field=None)], descriptions=[NS(text="Run more", pinned_field=None)])
+        rec = _rec("RESPONSIVE_SEARCH_AD_ASSET", NS(current_ad=NS(resource_name=ad, id=55, responsive_search_ad=rsa),
+                                                    recommended_assets=NS(responsive_search_ad=NS(headlines=[NS(text="Free returns", pinned_field=None)], descriptions=[]))),
+                   ad_group=AG1)
+        self.assertEqual(_lines(_preview(state, rec)), [('Ad in ad group "Shoes"', "headlines", "Shoes | Trail", "Shoes | Trail | Free returns")])
+
+    def test_improve_ad_strength_replaces_the_text_and_an_empty_suggestion_is_refused(self):
+        ad = f"customers/{CID}/ads/55"
+        state = _state()
+        state[ad] = ("ad", {"responsive_search_ad.headlines": ["Shoes"], "responsive_search_ad.descriptions": ["Run"]})
+        current = NS(resource_name=ad, id=55, responsive_search_ad=NS(headlines=[], descriptions=[]))
+        better = NS(responsive_search_ad=NS(headlines=[NS(text="Shoes", pinned_field=None), NS(text="Trail shoes", pinned_field=None)], descriptions=[]))
+        out = _preview(state, _rec("RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH", NS(current_ad=current, recommended_ad=better)))
+        self.assertEqual(_lines(out), [("Ad", "headlines", "Shoes", "Shoes | Trail shoes")])
+        empty = NS(current_ad=current, recommended_ad=NS(responsive_search_ad=NS(headlines=[], descriptions=[])))
+        with self.assertRaisesRegex(ValueError, "came back empty"):
+            _preview(state, _rec("RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH", empty))
+
+    def test_callout_asset_adds_the_callouts_google_lists_to_the_campaign(self):
+        callouts = [NS(callout_asset=NS(callout_text="Free shipping")), NS(callout_asset=NS(callout_text="24/7 support"))]
+        rec = _rec("CALLOUT_ASSET", NS(recommended_campaign_callout_assets=callouts, recommended_customer_callout_assets=[]))
+        ads = RecFake(_state(), rec)
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual([(line["entity_readable"], line["value_readable"]) for line in out["change_items"]],
+                         [("Callout", "Free shipping"), ("Callout", "24/7 support")])
+        self.assertIn('campaign "Brand"', out["change_items"][0]["warnings"][0])
+        _, op = _confirm(ads, out, {})
+        self.assertEqual(op["callout_asset"]["ad_asset_apply_parameters"]["scope"], "CAMPAIGN")
+        self.assertEqual(op["callout_asset"]["ad_asset_apply_parameters"]["new_assets"], callouts)
+
+    def test_sitelink_asset_on_the_account(self):
+        links = [NS(sitelink_asset=NS(link_text="Sale", description1="Up to 50% off", description2=""), final_urls=["https://x.test/sale"])]
+        rec = _rec("SITELINK_ASSET", NS(recommended_campaign_sitelink_assets=[], recommended_customer_sitelink_assets=links))
+        out = _preview(_state(), rec)
+        self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]],
+                         [("sitelink text", "Sale"), ("description line 1", "Up to 50% off"), ("landing page", "https://x.test/sale")])
+        self.assertIn("every campaign in the account", out["change_items"][0]["warnings"][0])
 
     def test_googles_opaque_ids_and_resource_names_are_accepted(self):
         self.assertEqual(manage_recommendations._resource(CID, "AbC-12_x~9"), f"customers/{CID}/recommendations/AbC-12_x~9")
@@ -117,7 +390,7 @@ class RecommendationTests(unittest.TestCase):
         rec = _rec("SITELINK_ASSET")
         out = _call(RecFake({REC: ("recommendation", {"dismissed": False})}, rec), RecService(), operation="DISMISS",
                     items=[{"recommendation_id": "9"}])
-        self.assertEqual([(l["field_readable"], l["value_readable"]) for l in out["change_items"]], [("dismissed", "True")])
+        self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]], [("dismissed", "True")])
 
 
 if __name__ == "__main__":
