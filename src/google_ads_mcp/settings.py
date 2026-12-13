@@ -692,6 +692,11 @@ def call(answer: dict[str, Any], cid: str, partial: bool = False) -> tuple[dict[
         "conversion_action_id": ("call_asset.call_conversion_action",
                                  lambda v: f"customers/{cid}/conversionActions/{digits(v, 'conversion_action_id')}", False),
         "schedule": ("call_asset.ad_schedule_targets", asset_schedule, False)})
+    if fields.get("call_asset.call_conversion_action"):  # Google uses the action only in this reporting state
+        state = fields.setdefault("call_asset.call_conversion_reporting_state", "USE_RESOURCE_LEVEL_CALL_CONVERSION_ACTION")
+        if state != "USE_RESOURCE_LEVEL_CALL_CONVERSION_ACTION":
+            raise ValueError("A conversion action counts calls only with call_conversions "
+                             "USE_RESOURCE_LEVEL_CALL_CONVERSION_ACTION.")
     return fields, str(answer.get("phone_number") or "").strip()
 
 

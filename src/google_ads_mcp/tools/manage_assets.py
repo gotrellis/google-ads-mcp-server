@@ -255,7 +255,15 @@ def _asset_change(key: str, operation: str, fields: dict[str, Any], entity: str,
                       write_only=[p for p in ("url_custom_parameters",) if p in fields], **extra)
 
 
-def _update(cid: str, item: dict[str, Any], kind: str, currency: str) -> tuple[ItemChange, _area.Parts]:
+LEAD_FORM_REORDER = ("Google only reorders a lead form's questions; to add or remove one, replace the form: add a new "
+                     "one and remove the old link.")
+
+
+def _input_types(fields: Any) -> list[str]:
+    return sorted(str(f.get("input_type") if isinstance(f, dict) else getattr(f, "input_type", f)) for f in fields or [])
+
+
+def _update(client: Any, cid: str, item: dict[str, Any], kind: str, currency: str) -> tuple[ItemChange, _area.Parts]:
     """An asset changed in place (it keeps its id and history), or refused in words where Google never changes it."""
     asset = f"customers/{cid}/assets/{_area.digits(item.get('asset_id'), 'asset_id')}"
     word = LINKED[kind][1] if kind in LINKED else {"PAGE_FEED": "page feed URL", "ASSET": "asset"}.get(kind, kind.lower())
@@ -269,6 +277,10 @@ def _update(cid: str, item: dict[str, Any], kind: str, currency: str) -> tuple[I
         fields = settings.page_feed(item, partial=True)
     elif kind in LINKED:
         fields = _fields(kind, item, cid, currency, partial=True)[0]
+        if "lead_form_asset.fields" in fields:
+            now = _area.current(client, cid, "asset", asset, ["lead_form_asset.fields"]).get("lead_form_asset.fields")
+            if _input_types(now) != _input_types(fields["lead_form_asset.fields"]):
+                raise ValueError(LEAD_FORM_REORDER)
     else:
         raise ValueError("Say which kind of asset it is (SITELINK, CALLOUT, PROMOTION...) to change it.")
     if item.get("name"):
@@ -682,6 +694,19 @@ def _named_values(client: Any, cid: str, changes: list[ItemChange]) -> None:
                                 for rn in refs}
 
 
+def _once(changes: list[ItemChange]) -> list[ItemChange]:
+    """The same link asked twice in one call (the same image placed twice in one spot) is sent once: Google refuses a
+    second identical link, and the request is all-or-nothing."""
+    seen, out = set(), []
+    for change in changes:
+        sig = (change.resource, change.operation, change.key if change.operation != "CREATE" else
+               tuple(sorted((k, str(v)) for k, v in change.fields.items())))
+        if sig not in seen:
+            seen.add(sig)
+            out.append(change)
+    return out
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     currency = str(arguments.get("_account_currency") or "")
@@ -700,7 +725,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if kind not in KINDS or action not in ACTIONS or level not in LEVELS:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}; action {', '.join(ACTIONS)}; level {', '.join(LEVELS)}.")
         if action == "UPDATE":
-            change, parts = _update(cid, item, kind, currency)
+            change, parts = _update(client, cid, item, kind, currency)
             creates.append(change)
             pending.append((change, parts))
             continue
@@ -734,6 +759,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if new is not None:  # the new asset's line says where it goes too
             creates.append(new)
             pending.append((new, parts))
+    links, group_links = _once(links), _once(group_links)
     _refuse_google_made(client, cid, [*links, *group_links])
     keep_together = _check_rules(reads, cid, [*links, *group_links])
     _area.name_all(client, cid, pending)

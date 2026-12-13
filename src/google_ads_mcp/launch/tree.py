@@ -296,7 +296,10 @@ def _campaign_assets(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name
         made, asset_key = images.image_ref(cid, ids, entry, "AD_IMAGE", what, seen=seen)
         if made:
             out.append(made)
-        out.append(ItemChange(resource="campaign_asset", key=_rn(cid, "campaignAssets", f"{campaign}~{asset_key}~AD_IMAGE"),
+        key = _rn(cid, "campaignAssets", f"{campaign}~{asset_key}~AD_IMAGE")
+        if any(item.key == key for item in out):
+            continue  # the same image again: Google refuses a second identical link
+        out.append(ItemChange(resource="campaign_asset", key=key,
                               operation="CREATE", fields={"campaign": campaign, "asset": asset_key, "field_type": "AD_IMAGE"},
                               name=f"{what} on '{name}'"))
     return out

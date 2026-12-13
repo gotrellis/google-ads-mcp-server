@@ -167,11 +167,12 @@ class SearchImageTests(unittest.TestCase):
         from tests.test_launch_images import _png
 
         square = {"image_base64": _png(300, 300), "filename": "square.png"}
-        items = launch_tree.build_search_tree(CID, _tree(images=[square, square, {"asset_id": "71"}]))
-        links = [i.fields for i in _by(items, "campaign_asset") if i.fields["field_type"] == "AD_IMAGE"]
-        self.assertEqual(len(links), 3)
-        self.assertEqual(len([i for i in _by(items, "asset") if "image_asset.data" in i.fields]), 1)  # same file once
-        self.assertEqual(links[2]["asset"], f"customers/{CID}/assets/71")
+        items = launch_tree.build_search_tree(CID, _tree(images=[square, square, {"asset_id": "71"}, {"asset_id": "71"}]))
+        links = [i for i in _by(items, "campaign_asset") if i.fields["field_type"] == "AD_IMAGE"]
+        self.assertEqual(len(links), 2)  # the same image twice is one asset with one link: Google refuses a duplicate
+        self.assertEqual(len({i.key for i in links}), 2)
+        self.assertEqual(len([i for i in _by(items, "asset") if "image_asset.data" in i.fields]), 1)
+        self.assertEqual(links[1].fields["asset"], f"customers/{CID}/assets/71")
 
     def test_a_wrong_shape_or_21_images_is_refused(self):
         from tests.test_launch_images import _png

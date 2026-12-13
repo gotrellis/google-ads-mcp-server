@@ -222,6 +222,43 @@ class AssetEditTests(unittest.TestCase):
         self.assertEqual((line["primary_key_readable"], line["value_readable"]),
                          ('Call asset "555 0100"', 'conversion action "Phone calls"'))
 
+    def test_the_same_image_twice_in_one_spot_is_linked_once(self):
+        from tests.test_media import png
+
+        data = _b64(png(1200, 1200))
+        ads = FakeAds(_media_state(**{f"customers/{CID}/assets/71": ("asset", {
+            "name": "hero", "image_asset.full_size.width_pixels": 1200, "image_asset.full_size.height_pixels": 1200})}))
+        _call(manage_assets, ads, items=[
+            *({"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "image_base64": data,
+               "image_filename": "a.png"} for _ in range(2)),
+            *({"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "71"} for _ in range(2))])
+        self.assertEqual([next(iter(op)) for op in _ops(ads)],
+                         ["asset_operation", "campaign_asset_operation", "campaign_asset_operation"])
+
+    def _lead_form(self):
+        form = f"customers/{CID}/assets/79"
+        return FakeAds(self._state(**{form: ("asset", {"lead_form_asset.headline": "Get a quote", "lead_form_asset.fields": [
+            {"input_type": "FULL_NAME"}, {"input_type": "EMAIL"}]})}))
+
+    def test_lead_form_questions_are_reordered_not_added(self):
+        item = {"kind": "LEAD_FORM", "action": "UPDATE", "level": "CAMPAIGN", "campaign_id": "11", "asset_id": "79"}
+        ads = self._lead_form()
+        out = _call(manage_assets, ads, items=[{**item, "fields": ["EMAIL", "FULL_NAME"]}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["update"]["lead_form_asset"]["fields"],
+                         [{"input_type": "EMAIL"}, {"input_type": "FULL_NAME"}])
+        self.assertEqual(out["change_items"][0]["value_readable"], "email, full name")
+        with self.assertRaisesRegex(ValueError, "Google only reorders a lead form's questions; to add or remove one, "
+                                                "replace the form: add a new one and remove the old link."):
+            _call(manage_assets, self._lead_form(), items=[{**item, "fields": ["EMAIL", "FULL_NAME", "PHONE_NUMBER"]}])
+
+    def test_a_call_conversion_action_turns_on_its_reporting_state(self):
+        from google_ads_mcp import settings
+
+        fields, _ = settings.call({"country_code": "US", "phone_number": "555 0100", "conversion_action_id": "5"}, CID)
+        self.assertEqual(fields["call_asset.call_conversion_reporting_state"], "USE_RESOURCE_LEVEL_CALL_CONVERSION_ACTION")
+        with self.assertRaisesRegex(ValueError, "USE_RESOURCE_LEVEL_CALL_CONVERSION_ACTION"):
+            settings.call({"conversion_action_id": "5", "call_conversions": "DISABLED"}, CID, partial=True)
+
     def test_a_new_page_feed_with_its_pages_on_a_campaign(self):
         ads = FakeAds(self._state())
         out = _call(manage_assets, ads, items=[{"kind": "PAGE_FEED", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
