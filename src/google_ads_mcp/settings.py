@@ -173,11 +173,11 @@ def channel_prioritization(prioritization: dict[str, Any] | None, channel_type: 
 # Criteria: the fields of one criterion, on a campaign or an ad group (the caller adds the parent and ``negative``).
 
 def location(geo: Any) -> dict[str, Any]:
-    return {"location.geo_target_constant": f"geoTargetConstants/{geo}"}
+    return {"location.geo_target_constant": f"geoTargetConstants/{digits(geo, 'A location')}"}
 
 
 def language(lang: Any) -> dict[str, Any]:
-    return {"language.language_constant": f"languageConstants/{digits(lang, 'language')}"}
+    return {"language.language_constant": f"languageConstants/{digits(lang, 'A language')}"}
 
 
 def radius(target: dict[str, Any]) -> dict[str, Any]:

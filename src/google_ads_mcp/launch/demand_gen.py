@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import settings
 from ..tools import _area
 from ..tools._engine import ItemChange
 from . import listing_groups
@@ -210,11 +211,9 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
 
     for loc in a.get("locations") or []:
         if str(loc).upper() != "ALL":
-            criterion({"location.geo_target_constant": f"geoTargetConstants/{_area.digits(loc, 'A location')}"},
-                      f"location {loc}")
+            criterion(settings.location(loc), f"location {loc}")
     for lang in a.get("languages") or []:
-        criterion({"language.language_constant": f"languageConstants/{_area.digits(lang, 'A language')}"},
-                  f"language {lang}")
+        criterion(settings.language(lang), f"language {lang}")
     for i, entry in enumerate(a.get("audiences") or []):
         given = [k for k in (*SEGMENTS, "lookalike") if isinstance(entry, dict) and entry.get(k)]
         if len(given) != 1:
