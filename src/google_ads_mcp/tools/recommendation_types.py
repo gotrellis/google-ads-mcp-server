@@ -1,8 +1,8 @@
 """Every v26 recommendation type and what Qore does with it (``recommendation_types.yaml``). Not a tool.
 
-``load()[TYPE]`` is ``{applies, reason, reads, creates}``: whether manage_recommendations applies it, what applying
-does or why it is refused, what its preview reads, and whether applying makes something new (Clio holds those for a
-person in auto-run skills).
+``load()[TYPE]`` is ``{applies, reason, evidence, reads, creates}``: whether manage_recommendations applies it, what
+applying does or why it is refused (customer-facing), where that comes from (never shown), what its preview reads, and
+whether applying makes something new (Clio holds those for a person in auto-run skills).
 """
 
 from __future__ import annotations

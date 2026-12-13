@@ -23,6 +23,7 @@ from ._engine import ItemChange
 from .manage_ad_groups import LABELS as AD_GROUP_LABELS
 from .manage_campaigns import LABELS as CAMPAIGN_LABELS
 from .manage_campaigns import TARGET_PATHS
+from .manage_customer_goals import _account_goals
 from .manage_keywords import LABELS as KEYWORD_LABELS
 
 #: A multiplier on targets: (its apply parameter, cpa | roas). Google multiplies the campaign's target and each ad
@@ -41,6 +42,8 @@ OPT_INS = {"MAXIMIZE_CONVERSIONS_OPT_IN": "MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONV
 SWITCHES = {"SEARCH_PARTNERS_OPT_IN": ("campaign", "network_settings.target_search_network", True),
             "DISPLAY_EXPANSION_OPT_IN": ("campaign", "network_settings.target_content_network", True),
             "OPTIMIZE_AD_ROTATION": ("ad_group", "ad_rotation_mode", "OPTIMIZE")}
+#: A campaign asset automation Google turns on -> its answer key in settings.AUTOMATION.
+AUTOMATIONS = {"PERFORMANCE_MAX_FINAL_URL_OPT_IN": "final_url_expansion", "DYNAMIC_IMAGE_EXTENSION_OPT_IN": "landing_page_images"}
 #: An asset type -> (its word, the fields shown on each new asset).
 ASSETS = {"CALLOUT_ASSET": ("callout", ("callout_asset.callout_text",)),
           "SITELINK_ASSET": ("sitelink", ("sitelink_asset.link_text", "sitelink_asset.description1",
@@ -292,10 +295,12 @@ def _plan_switch(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
     return [change], {}
 
 
-def _plan_final_url_expansion(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
-    campaign = str(rec.campaign)
+def _plan_automation(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
+    campaign = str(rec.campaign or "")
+    if not campaign:
+        raise ValueError("The recommendation names no campaign, so it can't be shown.")
     now = _area.current(client, cid, "campaign", campaign, ["asset_automation_settings"]).get("asset_automation_settings") or []
-    return [_campaign(campaign, {"asset_automation_settings": settings.asset_automation({"final_url_expansion": "OPTED_IN"}, now)})], {}
+    return [_campaign(campaign, {"asset_automation_settings": settings.asset_automation({AUTOMATIONS[kind]: "OPTED_IN"}, now)})], {}
 
 
 def _plan_move_unused_budget(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
@@ -425,22 +430,44 @@ def _plan_assets(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
     return changes, {kind.lower(): {"ad_asset_apply_parameters": {"new_assets": assets, "scope": scope}}}
 
 
+GOAL_VALUE = "new_customer_acquisition_goal_settings.value_settings.additional_value"
+GOAL_OPTION = "campaign_new_customer_acquisition_settings.target_option"
+
+
 def _plan_new_customers(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: str, currency: str) -> Plan:
-    value = float(getattr(_block(client, cid, rec), "recommended_incremental_conversion_value", 0) or 0)
+    """The account's new customer acquisition goal (its value of a new customer: every campaign bidding for new customers
+    uses it), made if missing, and the campaign pointed at it to bid higher for new customers; each read before and
+    after, as manage_conversions and manage_customer_goals read them."""
+    value = round(float(getattr(_block(client, cid, rec), "recommended_incremental_conversion_value", 0) or 0), 2)
     campaign = str(rec.campaign or "")
     if not value or not campaign:
         raise ValueError("Google's recommendation shows no value for a new customer, so it isn't applied.")
-    name = _area.names(client, cid, [campaign]).get(campaign, "the campaign")
-    change = ItemChange(
-        resource="campaign", key=f"{campaign}/newCustomers", operation="CREATE", entity="New customer acquisition", name=name,
-        fields={"new_customer_bidding": "on: bids higher for new customers",
-                "new_customer_value_micros": round(value * 1_000_000)},
-        labels={"new_customer_bidding": "bidding for new customers",
-                "new_customer_value_micros": "value of a new customer (added to each new customer's conversion value)"},
-        warnings=["Turns on bidding for new customers and sets up the account's new customer acquisition goal if it has "
-                  "none; the value is the account's default for every campaign bidding for new customers."],
-        accepted_note=ADDED)
-    return [change], {"optimize_for_new_customers": {"account_default_incremental_conversion_value": value}}
+    goal = _account_goals(client, cid).get("NEW_CUSTOMER_ACQUISITION")
+    title = "New customer acquisition goal"
+    every = "This is the account's value of a new customer: it changes for every campaign bidding for new customers."
+    if goal:
+        multiplier = _area.current(client, cid, "goal", goal, ["new_customer_acquisition_goal_settings.value_settings.value_multiplier"])
+        warnings = [every]
+        if any(multiplier.values()):
+            warnings.append("The goal now multiplies the value of a new customer; Google may replace that with this extra value.")
+        changes = [ItemChange(resource="goal", key=goal, operation="UPDATE", fields={GOAL_VALUE: value}, entity=title, name=title,
+                              labels={GOAL_VALUE: "value of a new customer"}, warnings=warnings)]
+    else:
+        goal = f"customers/{cid}/goals/-1"
+        changes = [ItemChange(resource="goal", key=goal, operation="CREATE", fields={GOAL_VALUE: value}, entity=title, name=title,
+                              labels={GOAL_VALUE: "value of a new customer"}, temp_id=True,
+                              warnings=["The account has no new customer acquisition goal; Google sets it up. " + every])]
+    config = f"customers/{cid}/campaignGoalConfigs/{campaign.rsplit('/', 1)[-1]}~{goal.rsplit('/', 1)[-1]}"
+    now = {} if goal.endswith("/-1") else _area.current(client, cid, "campaign_goal_config", config, [GOAL_OPTION])
+    if not now or now.get(GOAL_OPTION) in _engine.UNSET_ENUMS or now.get(GOAL_OPTION) is None:
+        fields = {GOAL_OPTION: "TARGET_ALL"} if now else {"campaign": campaign, "goal": goal, GOAL_OPTION: "TARGET_ALL"}
+        name = _area.names(client, cid, [campaign]).get(campaign, "the campaign")
+        changes.append(ItemChange(resource="campaign_goal_config", key=config, operation="UPDATE" if now else "CREATE", fields=fields,
+                                  entity="New customer acquisition", name=name, labels={GOAL_OPTION: "customer acquisition"},
+                                  shown_as={"TARGET_ALL": "bid higher for new customers", "TARGET_SPECIFIC": "new customers only"},
+                                  warnings=["Turns on bidding for new customers: Google bids higher for them and keeps reaching "
+                                            "existing customers."]))
+    return changes, {"optimize_for_new_customers": {"account_default_incremental_conversion_value": value}}
 
 
 #: Type -> how its preview is read and what the apply passes. Exactly the types recommendation_types.yaml applies.
@@ -451,7 +478,7 @@ PLANS: dict[str, Callable[..., Plan]] = {
     "FORECASTING_SET_TARGET_CPA": _plan_set_target, "FORECASTING_SET_TARGET_ROAS": _plan_set_target,
     "TARGET_CPA_OPT_IN": _plan_target_cpa_opt_in, "TARGET_ROAS_OPT_IN": _plan_target_roas_opt_in,
     **dict.fromkeys(MULTIPLIERS, _plan_multiplier), **dict.fromkeys(OPT_INS, _plan_opt_in),
-    **dict.fromkeys(SWITCHES, _plan_switch), "PERFORMANCE_MAX_FINAL_URL_OPT_IN": _plan_final_url_expansion,
+    **dict.fromkeys(SWITCHES, _plan_switch), **dict.fromkeys(AUTOMATIONS, _plan_automation),
     "KEYWORD": _plan_keyword, "USE_BROAD_MATCH_KEYWORD": _plan_broad_match,
     "RESPONSIVE_SEARCH_AD": _plan_rsa, "RESPONSIVE_SEARCH_AD_ASSET": _plan_rsa_update,
     "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH": _plan_rsa_update, **dict.fromkeys(ASSETS, _plan_assets),
@@ -484,18 +511,26 @@ def _confirm_taken(client: Any, cid: str, settled: list[tuple[str, ItemChange]])
             change.accepted_note += " Google no longer offers the recommendation."
 
 
-def _made_keyword(client: Any, cid: str, change: ItemChange) -> SimpleNamespace:
-    """The keyword an apply added, found by its ad group, text and match type, so the engine reads it back (an apply
-    answers with the recommendation, not what it made)."""
+def _found(client: Any, cid: str, change: ItemChange, real: dict[str, str]) -> str:
+    """What an apply made, found so the engine reads it back (an apply answers with the recommendation, not what it
+    made): a keyword by its ad group, text and match type; the account's new customer goal; a campaign's link to it (its
+    name follows from both). "" when not found or the read fails: the engine settles it unknown."""
     f = change.fields
-    query = (f"SELECT ad_group_criterion.resource_name FROM ad_group_criterion WHERE ad_group_criterion.ad_group = '{f['ad_group']}' "
-             f"AND ad_group_criterion.keyword.text = '{_text(f['keyword.text'])}' AND ad_group_criterion.keyword.match_type = "
-             f"{f['keyword.match_type']} AND ad_group_criterion.status != 'REMOVED'")
     try:
-        rows = _search(client, cid, query)
+        if change.resource == "ad_group_criterion":
+            rows = _search(client, cid, f"SELECT ad_group_criterion.resource_name FROM ad_group_criterion WHERE "
+                                        f"ad_group_criterion.ad_group = '{f['ad_group']}' AND ad_group_criterion.keyword.text = "
+                                        f"'{_text(f['keyword.text'])}' AND ad_group_criterion.keyword.match_type = "
+                                        f"{f['keyword.match_type']} AND ad_group_criterion.status != 'REMOVED'")
+            return str(rows[0].ad_group_criterion.resource_name) if rows else ""
+        if change.resource == "goal":
+            return str(_account_goals(client, cid).get("NEW_CUSTOMER_ACQUISITION") or "")
+        if change.resource == "campaign_goal_config":
+            goal = real.get(f["goal"], f["goal"])
+            return "" if goal.endswith("/-1") else f"customers/{cid}/campaignGoalConfigs/{f['campaign'].rsplit('/', 1)[-1]}~{goal.rsplit('/', 1)[-1]}"
     except Exception:
-        rows = []
-    return SimpleNamespace(resource_name=rows[0].ad_group_criterion.resource_name if rows else "")
+        return ""
+    return ""
 
 
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
@@ -528,14 +563,17 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         failed_ops, loose = _engine._partial_failures(response)
         if loose:  # an error tied to no operation: the engine settles each item as unknown, with Google's message
             raise RuntimeError(loose)
-        results = list(getattr(response, "results", []) or [])
         failed = {i: failed_ops[o] for i, o in enumerate(owner) if o in failed_ops}
-        out = [results[o] if o < len(results) else None for o in owner]
+        # Google answers with the recommendation, never what it made: a create is found and read back, or (an ad, an
+        # asset: no read finds those) settled by its accepted_note. Nothing else is a result to read.
+        out: list[Any] = [None] * len(changes)
+        real: dict[str, str] = {}
         for i, change in enumerate(changes):
-            if change.resource == "ad_group_criterion" and i not in failed:  # a keyword it added: found and read back,
-                out[i] = _made_keyword(client, cid, change)
-                if not out[i].resource_name:  # or, not found yet, settled by Google accepting it
-                    change.accepted_note = ADDED
+            if change.operation == "CREATE" and not change.accepted_note and i not in failed:
+                made = _found(client, cid, change, real)
+                out[i] = SimpleNamespace(resource_name=made)
+                if made and change.temp_id:
+                    real[change.key] = made
         _confirm_taken(client, cid, [(str(operations[o]["resource_name"]), change) for i, (o, change)
                                      in enumerate(zip(owner, changes)) if change.accepted_note and i not in failed])
         return failed, out

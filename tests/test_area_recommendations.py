@@ -19,17 +19,24 @@ REC = f"customers/{CID}/recommendations/9"
 CAMP = f"customers/{CID}/campaigns/11"
 BUDGET = f"customers/{CID}/campaignBudgets/22"
 AG1, AG2 = f"customers/{CID}/adGroups/31", f"customers/{CID}/adGroups/32"
+GOAL_VALUE = manage_recommendations.GOAL_VALUE
+GOAL_OPTION = manage_recommendations.GOAL_OPTION
 
 
 class RecFake(FakeAds):
     def __init__(self, state, rec):
         super().__init__(state)
-        self.rec = rec
+        self.recs = rec if isinstance(rec, list) else [rec]
         self.gone = False  # the recommendation, once applied, is no longer offered
+        self.refuse = ""  # a FROM clause whose reads fail
 
     def search(self, customer_id, query):
+        if self.refuse and f"FROM {self.refuse} " in query:
+            raise RuntimeError(f"{self.refuse} can't be read")
         if "FROM recommendation" in query:
-            return [] if self.gone else [NS(recommendation=self.rec)]
+            return [] if self.gone else [NS(recommendation=r) for r in self.recs if f"'{r.resource_name}'" in query]
+        if "FROM goal " in query:  # the account's customer goals
+            return [_row(res, rn, v) for rn, (res, v) in self.state.items() if res == "goal"]
         if "ad_group_criterion.keyword.text =" in query:  # the read that finds a keyword an apply added
             return [_row(res, rn, v) for rn, (res, v) in self.state.items() if res == "ad_group_criterion"
                     and f"'{v['ad_group']}'" in query and f"'{v['keyword.text']}'" in query and f"= {v['keyword.match_type']} " in query]
@@ -142,13 +149,22 @@ class RecommendationTests(unittest.TestCase):
         self.assertEqual(set(rows), v26)
         self.assertEqual(len(rows), 59)
         for kind, row in rows.items():
-            self.assertEqual(set(row), {"applies", "reason", "reads", "creates"}, kind)
+            self.assertEqual(set(row), {"applies", "reason", "evidence", "reads", "creates"}, kind)
             self.assertIsInstance(row["applies"], bool, kind)
             self.assertIsInstance(row["creates"], bool, kind)
             self.assertTrue(row["reason"].strip(), kind)
             self.assertIsInstance(row["reads"], list, kind)
             self.assertEqual(bool(row["reads"]), row["applies"], f"{kind}: an applied type says what its preview reads")
         self.assertEqual(set(manage_recommendations.PLANS), set(recommendation_types.applied()))
+
+    def test_reasons_are_customer_words_only(self):
+        # A reason reaches every organisation's Q: no account Qore read, no build notes. Those go in evidence.
+        for kind, row in recommendation_types.load().items():
+            for word in ("Trellis", "Yaraghi", "Abani", "Express Medals", "Part L", "task F", "F14", "live", "unproven"):
+                self.assertNotIn(word, row["reason"], kind)
+        self.assertTrue(recommendation_types.load()["SHOPPING_MIGRATE_REGULAR_SHOPPING_CAMPAIGN_OFFERS_TO_PERFORMANCE_MAX"]["creates"])
+        self.assertNotIn("manage_product_groups",
+                         recommendation_types.load()["SHOPPING_MIGRATE_REGULAR_SHOPPING_CAMPAIGN_OFFERS_TO_PERFORMANCE_MAX"]["reason"])
 
     def test_non_applicable_type_refused_with_reason(self):
         reason = recommendation_types.load()["PERFORMANCE_MAX_OPT_IN"]["reason"]
@@ -442,26 +458,81 @@ class RecommendationTests(unittest.TestCase):
         self.assertEqual((done["status"], done["results"][0]["note"]),
                          ("APPLIED", f"{manage_recommendations.FINISHING} Google no longer offers the recommendation."))
 
-    def test_a_keyword_not_found_yet_settles_applied_with_the_note(self):
+    def test_a_keyword_the_read_cant_find_is_unknown(self):
         state = _state()
         state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
         ads = RecFake(state, _rec("KEYWORD", NS(keyword=_kw("trail shoes", "PHRASE")), ad_group=AG1))
         out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        done, _ = _confirm(ads, out, {})  # Google accepted, but no keyword reads back
+        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("UNKNOWN", "unknown"))
+        self.assertIn("could not be found to read back", done["results"][0]["reason"])
+        ads.refuse, ads.gone = "ad_group_criterion", False  # the finding read itself fails: still unknown, never applied
         done, _ = _confirm(ads, out, {})
-        self.assertEqual((done["status"], done["results"][0]["note"]), ("APPLIED", f"{manage_recommendations.ADDED} Google no longer offers the recommendation."))
+        self.assertEqual(done["results"][0]["outcome"], "unknown")
 
-    def test_optimize_for_new_customers(self):
-        ads = RecFake(_state(), _rec("OPTIMIZE_FOR_NEW_CUSTOMERS", NS(recommended_incremental_conversion_value=119.90155758210959)))
+    def test_an_ad_settled_by_googles_answer_never_spoils_a_keywords_read_back(self):
+        rec2 = f"customers/{CID}/recommendations/10"
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
+        ad = NS(responsive_search_ad=NS(headlines=[NS(text="Shoes", pinned_field=None)], descriptions=[]))
+        recs = [_rec("RESPONSIVE_SEARCH_AD", NS(ad=ad), ad_group=AG1),
+                _rec("KEYWORD", NS(keyword=_kw("trail shoes", "PHRASE")), ad_group=AG1, resource_name=rec2)]
+        ads = RecFake(state, recs)
+        ads.refuse = "ad_group_ad"  # a read-back probe of the ad (named by the recommendation) would raise
+        items = [{"recommendation_id": "9"}, {"recommendation_id": "10"}]
+        out = _call(ads, RecService(), operation="APPLY", items=items)
+        made = f"customers/{CID}/adGroupCriteria/31~77"
+        service = RecService()
+
+        def apply(request):
+            ads.state[made] = ("ad_group_criterion", {"ad_group": AG1, "keyword.text": "trail shoes", "keyword.match_type": "PHRASE"})
+            return NS(results=[NS(resource_name=REC), NS(resource_name=rec2)], partial_failure_error=None)
+
+        service.apply_recommendation = apply
+        done = _call(ads, service, operation="APPLY", items=items, validate_only=False, checksum=out["checksum"])
+        self.assertEqual([r["outcome"] for r in done["results"]], ["applied", "applied"])
+        self.assertEqual(done["results"][1]["item_key"], made)
+
+    def test_optimize_for_new_customers_on_an_account_with_the_goal(self):
+        goal = f"customers/{CID}/goals/5"
+        config = f"customers/{CID}/campaignGoalConfigs/11~5"
+        state = _state()
+        state[goal] = ("goal", {"goal_type": "NEW_CUSTOMER_ACQUISITION", GOAL_VALUE: 50.0,
+                                "new_customer_acquisition_goal_settings.value_settings.value_multiplier": 0.0})
+        ads = RecFake(state, _rec("OPTIMIZE_FOR_NEW_CUSTOMERS", NS(recommended_incremental_conversion_value=119.90155758210959)))
         out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
-        self.assertEqual([(line["primary_key_readable"], line["field_readable"], line["value_readable"]) for line in out["change_items"]],
-                         [("Brand", "bidding for new customers", "on: bids higher for new customers"),
-                          ("Brand", "value of a new customer (added to each new customer's conversion value)", "119.90 USD")])
-        self.assertIn("sets up the account's new customer acquisition goal if it has none", out["change_items"][0]["warnings"][0])
+        self.assertEqual(_lines(out), [("New customer acquisition goal", "value of a new customer", "50.00 USD", "119.90 USD"),
+                                       ("Brand", "customer acquisition", "", "bid higher for new customers")])
+        self.assertIn("every campaign bidding for new customers", out["change_items"][0]["warnings"][0])
+        self.assertIn("Turns on bidding for new customers", out["change_items"][1]["warnings"][0])
         self.assertTrue(recommendation_types.load()["OPTIMIZE_FOR_NEW_CUSTOMERS"]["creates"])
-        done, op = _confirm(ads, out, {})
-        self.assertEqual(op, {"resource_name": REC, "optimize_for_new_customers": {"account_default_incremental_conversion_value": 119.90155758210959}})
-        self.assertEqual((done["status"], done["results"][0]["outcome"]), ("APPLIED", "applied"))
+        done, op = _confirm(ads, out, {goal: ("goal", {GOAL_VALUE: 119.9}),
+                                       config: ("campaign_goal_config", {"campaign": CAMP, "goal": goal, GOAL_OPTION: "TARGET_ALL"})})
+        self.assertEqual(op, {"resource_name": REC, "optimize_for_new_customers": {"account_default_incremental_conversion_value": 119.9}})
+        self.assertEqual([(r["outcome"], r["item_key"]) for r in done["results"]], [("applied", goal), ("applied", config)])
+        self.assertNotIn("note", done["results"][0])
 
+    def test_optimize_for_new_customers_sets_up_the_goal_when_missing(self):
+        goal = f"customers/{CID}/goals/6"
+        ads = RecFake(_state(), _rec("OPTIMIZE_FOR_NEW_CUSTOMERS", NS(recommended_incremental_conversion_value=20.0)))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual([line[1:] for line in _lines(out)], [("value of a new customer", "", "20.00 USD"),
+                                                              ("customer acquisition", "", "bid higher for new customers")])
+        self.assertIn("Google sets it up", out["change_items"][0]["warnings"][0])
+        done, _ = _confirm(ads, out, {goal: ("goal", {"goal_type": "NEW_CUSTOMER_ACQUISITION", GOAL_VALUE: 20.0}),
+                                      f"customers/{CID}/campaignGoalConfigs/11~6": ("campaign_goal_config", {
+                                          "campaign": CAMP, "goal": goal, GOAL_OPTION: "TARGET_ALL"})})
+        self.assertEqual(done["status"], "APPLIED")
+
+    def test_dynamic_image_extension_opt_in_turns_on_landing_page_images(self):
+        state = _state()
+        state[CAMP][1]["asset_automation_settings"] = []
+        ads = RecFake(state, _rec("DYNAMIC_IMAGE_EXTENSION_OPT_IN", NS()))
+        out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+        self.assertEqual(_lines(out), [("Brand", "Asset optimization", "none", "landing page images on")])
+        on = [{"asset_automation_type": "GENERATE_IMAGE_EXTRACTION", "asset_automation_status": "OPTED_IN"}]
+        done, op = _confirm(ads, out, {CAMP: ("campaign", {"asset_automation_settings": on})})
+        self.assertEqual((done["status"], op), ("APPLIED", {"resource_name": REC}))
 
 if __name__ == "__main__":
     unittest.main()

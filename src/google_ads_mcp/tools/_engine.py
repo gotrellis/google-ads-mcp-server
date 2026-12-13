@@ -320,6 +320,8 @@ CLEARED = {"end_date_time": "no end date"}
 #: Fields where 0 is Google's "not set" (a proto read returns 0, never None, for one not set); a priority of 0 is Low.
 ZERO_UNSET = ("conversion_rate_modifier", "target_roas", "location_fraction_micros", "target_roas_tolerance_percent_millis", "target_count",
               "value_multiplier", "additional_value", "high_lifetime_value_multiplier", "additional_high_lifetime_value")
+#: Amounts Google takes in the account's currency units, not micros (a goal's extra value per conversion).
+MONEY_UNITS = ("additional_value", "additional_high_lifetime_value")
 #: Google's enum values that mean nothing is set.
 UNSET_ENUMS = ("UNSPECIFIED", "UNKNOWN")
 
@@ -338,6 +340,8 @@ def _readable(path: str, value: Any, currency: str) -> str:
         return " | ".join(value)
     if path.endswith("_micros") and isinstance(value, int | float):
         return money(value, currency) if value else "not set"
+    if last in MONEY_UNITS and isinstance(value, int | float) and currency:
+        return money(value * 1_000_000, currency)
     if isinstance(value, list | dict):
         return json.dumps(value, sort_keys=True, default=str)
     return str(value)
@@ -794,7 +798,8 @@ def _settle(item: ItemChange, index: int, failed: dict, results: list, after: di
     if item.operation == "CREATE" or item.on_new:
         if made and index in made:
             return _settle_create(base, made[index], (probes or {}).get(index), created_now, currency)
-        return {**base, "outcome": "unknown", "reason": f"No answer from Google ({lost}); check before adding again."}
+        reason = (f"No answer from Google ({lost})" if lost else "Google answered, but what it made could not be found to read back")
+        return {**base, "outcome": "unknown", "reason": f"{reason}; check in Google Ads before adding again."}
     if after is None:
         return {**base, "outcome": "unknown", "reason": f"Could not read the item back ({lost or 'read failed'})."}
     now = after.get(item.key)
@@ -846,9 +851,9 @@ def run(
     if not items:
         raise ValueError("Give at least one item to change.")
     sent_alone = sorted({item.resource for item in items if item.resource in OWN_SERVICE})
-    if sent_alone and len({item.resource for item in items}) > 1:
+    if send is None and sent_alone and len({item.resource for item in items}) > 1:
         raise ValueError(f"{sent_alone[0]} items are sent on their own, not together with other kinds.")
-    own = OWN_SERVICE.get(items[0].resource)
+    own = OWN_SERVICE.get(items[0].resource) if send is None else None  # ``send`` makes the change another way
     service = client.get_service(own[0] if own else "GoogleAdsService")
     mutate = getattr(service, own[1] if own else "mutate")
     operations = [_operation(item, exemptions or ()) for item in items]
