@@ -45,6 +45,7 @@ from .tools import (
     manage_asset_groups,
     manage_assets,
     manage_audiences,
+    manage_bid_strategies,
     manage_budgets,
     manage_campaigns,
     manage_conversions,
@@ -105,6 +106,7 @@ TOOL_MODULES = [
     manage_audiences,
     manage_customer_goals,
     manage_conversions,
+    manage_bid_strategies,
     # Launching — a whole campaign tree in one all-or-nothing request
     create_campaign_structure,
 ]

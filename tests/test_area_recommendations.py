@@ -85,6 +85,16 @@ class RecommendationTests(unittest.TestCase):
         self.assertEqual(recs_apply.applied[0]["operations"][0],
                          {"resource_name": REC, "set_target_cpa": {"target_cpa_micros": 87_000_000, "campaign_budget_amount_micros": 52_000_000}})
 
+    def test_a_target_on_a_portfolio_points_at_manage_bid_strategies(self):
+        port = f"customers/{CID}/biddingStrategies/5"
+        state = _state()
+        state[CAMP][1]["bidding_strategy"] = port
+        state[port] = ("bidding_strategy", {"name": "Brand portfolio"})
+        rec = _rec("SET_TARGET_CPA", set_target_cpa_recommendation=NS(
+            recommended_target_cpa_micros=87_000_000, campaign_budget=NS(current_amount_micros=0, recommended_new_amount_micros=0)))
+        with self.assertRaisesRegex(ValueError, 'portfolio bid strategy "Brand portfolio".*manage_bid_strategies'):
+            _call(RecFake(state, rec), RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
+
     def test_an_unproven_type_is_refused(self):
         rec = _rec("SITELINK_ASSET")
         with self.assertRaisesRegex(ValueError, "not shown in full"):

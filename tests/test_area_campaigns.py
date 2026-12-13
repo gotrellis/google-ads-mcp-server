@@ -83,6 +83,11 @@ class ManageCampaignsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "target CPA"):
             _call(manage_campaigns, SharedFake(_state()), items=[{"campaign_id": "11", "bidding_strategy": "TARGET_SPEND"}])
 
+    def test_a_campaign_on_a_portfolio_points_at_manage_bid_strategies(self):
+        with self.assertRaisesRegex(ValueError, "manage_bid_strategies"):
+            _call(manage_campaigns, SharedFake(_state({"bidding_strategy": f"customers/{CID}/biddingStrategies/5"})),
+                  items=[{"campaign_id": "11", "target_cpa": 45}])
+
     def test_dates_and_networks_and_budget_link(self):
         ads = SharedFake(_state())
         _call(manage_campaigns, ads, items=[{"campaign_id": "11", "end_date": "2027-01-31", "search_partners": False,

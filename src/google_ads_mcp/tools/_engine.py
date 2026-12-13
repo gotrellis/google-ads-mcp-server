@@ -187,7 +187,7 @@ def money(micros: Any, currency: str) -> str:
 
 
 #: Fields whose values are Google's enums: shown as words ("Target CPA", "Exact"), never a person's own text.
-ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type", "positive_geo_target_type",
+ENUM_FIELDS = ("scope", "status", "match_type", "bidding_strategy_type", "advertising_channel_type", "positive_geo_target_type",
                "negative_geo_target_type", "location", "contains_eu_political_advertising", "time_unit", "expansion_level",
                "upload_key_type", "category", "counting_type", "attribution_model", "operation", "origin")
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
@@ -285,6 +285,9 @@ WORDS: dict[str, Callable[[Any], str]] = {
     "fields": lambda v: ", ".join(_enum_words(str(f.get("input_type"))).lower() for f in v) or "none",  # a lead form's
     "custom_question_fields": lambda v: " | ".join(str(q.get("custom_question_text")) for q in v) or "none",
     "target_roas": lambda v: _percent(v * 100),
+    "conversion_rate_modifier": lambda v: f"{(v - 1) * 100:+.4g}%",
+    "devices": lambda v: ", ".join(_enum_words(str(d)) for d in v) or "all devices",
+    "advertising_channel_types": lambda v: ", ".join(_enum_words(str(d)) for d in v) or "none",
     "location_fraction_micros": lambda v: _percent(v / 10_000),
     "target_roas_tolerance_percent_millis": lambda v: _percent(v / 1000),
     "campaign_priority": lambda v: {0: "Low", 1: "Medium", 2: "High"}.get(v, str(v)),
@@ -310,7 +313,7 @@ WORDS: dict[str, Callable[[Any], str]] = {
 #: What a cleared field (sent empty, read back empty) means.
 CLEARED = {"end_date_time": "no end date"}
 #: Fields where 0 is Google's "not set" (a proto read returns 0, never None, for one not set); a priority of 0 is Low.
-ZERO_UNSET = ("target_roas", "location_fraction_micros", "target_roas_tolerance_percent_millis", "target_count",
+ZERO_UNSET = ("conversion_rate_modifier", "target_roas", "location_fraction_micros", "target_roas_tolerance_percent_millis", "target_count",
               "value_multiplier", "additional_value", "high_lifetime_value_multiplier", "additional_high_lifetime_value")
 #: Google's enum values that mean nothing is set.
 UNSET_ENUMS = ("UNSPECIFIED", "UNKNOWN")

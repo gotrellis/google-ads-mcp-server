@@ -90,8 +90,11 @@ def _campaign_target(client: Any, cid: str, campaign: str, which: str) -> tuple[
     now = _area.current(client, cid, "campaign", campaign, ["bidding_strategy_type", "bidding_strategy", *[
         p for pair in TARGET_PATHS.values() for p in pair if p]])
     if now.get("bidding_strategy"):
-        raise ValueError("The campaign uses a portfolio bid strategy shared with other campaigns, so this target is the "
-                         "strategy's: apply it in Google Ads (Recommendations), where it changes every campaign on it.")
+        portfolio = str(now["bidding_strategy"])
+        name = _area.names(client, cid, [portfolio]).get(portfolio, portfolio.rsplit("/", 1)[-1])
+        raise ValueError(f"The campaign uses the portfolio bid strategy \"{name}\", shared with other campaigns, so this target is "
+                         "the portfolio's: set it with manage_bid_strategies (UPDATE the portfolio; its preview lists every "
+                         "campaign on it), then dismiss this recommendation.")
     cpa_path, roas_path = TARGET_PATHS.get(str(now.get("bidding_strategy_type") or ""), (None, None))
     path = cpa_path if which == "cpa" else roas_path
     if not path:

@@ -125,8 +125,8 @@ TOOL = Tool(
         "local_products, shopping_ads_on_excluded_brands, product_feed, inventory_filter (Shopping: [{dimension, value}], "
         "the whole filter), frequency_caps, view_through_optimization, campaign_budget_id (move onto another budget), "
         "conversion_goals (biddable on/off), custom_conversion_goal_id (null: the account's goals). Only the keys given "
-        "change; money in the account's currency. A started campaign's start date can't move, and a portfolio bid "
-        "strategy can't be changed here: say so."
+        "change; money in the account's currency. A started campaign's start date can't move. A campaign on a portfolio bid "
+        "strategy changes it with manage_bid_strategies, not here."
         " A campaign without an EU political ads declaration takes no location change: ask the person whether it has EU "
         "political ads, set eu_political_ads (manage_campaigns), then add the location." + _area.PREVIEW_NOTE
     ),
@@ -185,9 +185,9 @@ def _bidding(item: dict[str, Any], now: dict[str, Any], channel: str) -> ItemCha
         raise ValueError(f"Qore changes the bid strategy of {', '.join(settings.BIDDING)} campaigns; this campaign is "
                          f"{channel or 'of no known type'}.")
     if now.get("bidding_strategy"):
-        raise ValueError("This campaign uses a portfolio bid strategy shared with other campaigns: "
-                         "change it on the portfolio strategy in Google Ads (Tools > Bid strategies), which changes "
-                         "every campaign on it.")
+        raise ValueError("This campaign uses a portfolio bid strategy shared with other campaigns: change its target with "
+                         "manage_bid_strategies (UPDATE the portfolio, which changes every campaign on it), or take the campaign "
+                         "off it (DETACH) and then change its own strategy here.")
     kind = str(now.get("bidding_strategy_type") or "")
     strategy = str(item.get("bidding_strategy") or kind).upper()
     switch = strategy != kind

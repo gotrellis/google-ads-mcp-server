@@ -245,6 +245,44 @@ def bidding(a: dict[str, Any], allowed: Iterable[str] | None = None) -> Built:
     return {STRATEGY_FIELD[strategy]: {}}, [STRATEGY_FIELD[strategy]]
 
 
+#: Bid limits only a portfolio strategy holds (v26: "mutable for portfolio bidding strategies only"): the lowest and highest
+#: CPC bid Google may set under these strategies. 0 removes one.
+LIMIT_KEYS = ("min_cpc_limit", "max_cpc_limit")
+LIMIT_STRATEGIES = ("TARGET_CPA", "TARGET_ROAS", "MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE")
+PORTFOLIO_TAKES: dict[str, tuple[str, ...]] = {
+    "TARGET_CPA": ("target_cpa", *LIMIT_KEYS),
+    "TARGET_ROAS": ("target_roas", "roas_tolerance", *LIMIT_KEYS),
+    "MAXIMIZE_CONVERSIONS": ("target_cpa", *LIMIT_KEYS),
+    "MAXIMIZE_CONVERSION_VALUE": ("target_roas", "roas_tolerance", *LIMIT_KEYS),
+    "TARGET_SPEND": ("max_cpc_limit",),
+    "TARGET_IMPRESSION_SHARE": TAKES["TARGET_IMPRESSION_SHARE"],
+}
+
+
+def portfolio_bidding(a: dict[str, Any], partial: bool = False) -> Built:
+    """A portfolio strategy's scheme and targets: ``bidding`` for the target (the one definition of Target ROAS as a percent,
+    money in the account currency) plus what only a portfolio holds: the CPC bid floor and ceiling, and the Target ROAS
+    tolerance on Target ROAS. ``partial`` builds only the answers given (a change to a strategy that exists)."""
+    strategy = a["bidding_strategy"]
+    if strategy not in PORTFOLIO_TAKES:
+        raise ValueError(f"A portfolio strategy is one of {', '.join(PORTFOLIO_TAKES)}; {strategy!r} is not.")
+    prefix = STRATEGY_FIELD[strategy]
+    base: dict[str, Any] = {}
+    if not partial or any(a.get(k) is not None for k in TAKES[strategy]):
+        built, empty = bidding(a)
+        base = {} if empty else built
+    if strategy == "TARGET_ROAS" and a.get("roas_tolerance") is not None:
+        base[f"{prefix}.target_roas_tolerance_percent_millis"] = round(_percent(a["roas_tolerance"], "The target ROAS tolerance", 0, 100) * 1000)
+    if strategy in LIMIT_STRATEGIES:
+        for key, field_ in (("min_cpc_limit", "cpc_bid_floor_micros"), ("max_cpc_limit", "cpc_bid_ceiling_micros")):
+            if a.get(key) is not None:
+                base[f"{prefix}.{field_}"] = _optional(a, key, lambda v, k=key: micros(v, k.replace("_", " ")))
+    low, high = base.get(f"{prefix}.cpc_bid_floor_micros"), base.get(f"{prefix}.cpc_bid_ceiling_micros")
+    if low and high and low > high:
+        raise ValueError("The lowest CPC bid is more than the highest.")
+    return (base, []) if base else ({prefix: {}}, [prefix])
+
+
 def _url_text(key: str, path: str) -> Callable[[dict[str, Any], str], Built]:
     """A URL option's text; an empty one ("") removes it, a skipped one (None) sends nothing."""
     def build(a: dict[str, Any], cid: str = "") -> Built:

@@ -57,6 +57,7 @@ NAMED = {
     "adGroups": ("ad_group", ("name",)),
     "adGroupCriteria": ("ad_group_criterion", ("keyword.text",)),
     "labels": ("label", ("name",)),
+    "biddingStrategies": ("bidding_strategy", ("name",)),
     "sharedSets": ("shared_set", ("name",)),
     "customConversionGoals": ("custom_conversion_goal", ("name",)),
     "assetGroups": ("asset_group", ("name",)),
