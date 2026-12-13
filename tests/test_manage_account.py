@@ -117,6 +117,19 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual([r["outcome"] for r in done["results"]], ["applied"] * 4)
         self.assertEqual(ads.state[f"customers/{CID}/campaigns/77"][1]["final_url_suffix"], "t=1")
 
+    def test_arm_changes_go_on_the_test_copy_once_google_made_it(self):
+        arm, copy = f"customers/{CID}/experimentArms/3~2", f"customers/{CID}/campaigns/77"
+        ads = CreatingFake({arm: ("experiment_arm", {"in_design_campaigns": [copy]}),
+                            copy: ("campaign", {"name": "Brand [experiment]", "status": "ENABLED"})})
+        results = manage_experiments._apply_changes(_client(ads), CID, arm, {"status": "PAUSED"}, "USD")
+        self.assertEqual([(r["item_key"], r["outcome"]) for r in results], [(copy, "applied")])
+        self.assertEqual(ads.requests[-1]["mutate_operations"][0]["campaign_operation"]["update"],
+                         {"resource_name": copy, "status": "PAUSED"})
+        ads = FakeAds({arm: ("experiment_arm", {"in_design_campaigns": []})})
+        results = manage_experiments._apply_changes(_client(ads), CID, arm, {"status": "PAUSED"}, "USD")
+        self.assertEqual(results[0]["outcome"], "unknown")
+        self.assertEqual(ads.requests, [])  # nothing sent before Google has made the copy
+
     def test_a_split_outside_1_to_99_is_refused(self):
         ads = CreatingFake({CAMPAIGN: ("campaign", {"name": "Brand", "advertising_channel_type": "SEARCH"})})
         with self.assertRaisesRegex(ValueError, "1 to 99"):
