@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from google_ads_mcp.tools import manage_campaigns, manage_conversions
 from tests.test_engine import CID, _row
 
-SEGMENT = {"conversion_action": "conversionActions", "custom_conversion_goal": "customConversionGoals",
+SEGMENT = {"conversion_value_rule_set": "conversionValueRuleSets", "conversion_action": "conversionActions", "custom_conversion_goal": "customConversionGoals",
            "conversion_value_rule": "conversionValueRules"}
 ACTION = f"customers/{CID}/conversionActions/31"
 ACTION2 = f"customers/{CID}/conversionActions/32"
@@ -219,6 +219,41 @@ class ValueRuleTests(unittest.TestCase):
     def test_a_rule_needs_a_condition(self):
         with self.assertRaisesRegex(ValueError, "condition"):
             _call(Fake(), items=[{"kind": "VALUE_RULE", "operation": "ADD", "adjust": "ADD", "adjust_value": 5}])
+
+
+RULE = f"customers/{CID}/conversionValueRules/61"
+RULE2 = f"customers/{CID}/conversionValueRules/62"
+SET = f"customers/{CID}/conversionValueRuleSets/71"
+RULES = {RULE: ("conversion_value_rule", {"action.operation": "MULTIPLY", "action.value": 1.3}),
+         RULE2: ("conversion_value_rule", {"action.operation": "ADD", "action.value": 5.0})}
+
+
+class ValueRuleSetTests(unittest.TestCase):
+    def test_value_rule_set_create_with_rules(self):
+        fake = Fake({**RULES, CAMP: ("campaign", {"name": "Spring"})})
+        preview, applied = _apply(fake, items=[{"kind": "VALUE_RULE_SET", "operation": "ADD", "rule_ids": ["61"],
+                                                "dimensions": ["DEVICE"], "campaign_ids": ["11"], "categories": ["PURCHASE"]}])
+        body = fake.requests[0]["mutate_operations"][0]["conversion_value_rule_set_operation"]["create"]
+        self.assertEqual(body, {"conversion_value_rules": [RULE], "dimensions": ["DEVICE"], "conversion_action_categories": ["PURCHASE"],
+                                "attachment_type": "CAMPAIGN", "campaign": CAMP})
+        self.assertEqual(preview["change_items"][0]["primary_key_readable"], 'Value rule set for campaign "Spring"')
+        self.assertIn(("rules", "", "value rule 61 (multiply by 1.3)"), _lines(preview))
+        self.assertEqual(applied["status"], "APPLIED")
+
+    def test_value_rule_set_add_rule(self):
+        fake = Fake({**RULES, SET: ("conversion_value_rule_set", {"conversion_value_rules": [RULE], "dimensions": ["DEVICE"]})})
+        preview, applied = _apply(fake, items=[{"kind": "VALUE_RULE_SET", "operation": "UPDATE", "value_rule_set_id": "71",
+                                                "add_rule_ids": ["62"]}])
+        self.assertEqual(_lines(preview), [("rules", "value rule 61 (multiply by 1.3)",
+                                            "value rule 61 (multiply by 1.3), value rule 62 (add 5)")])
+        self.assertEqual(applied["status"], "APPLIED")
+        with self.assertRaisesRegex(ValueError, "can't be changed"):
+            _call(fake, items=[{"kind": "VALUE_RULE_SET", "operation": "UPDATE", "value_rule_set_id": "71", "categories": ["PURCHASE"]}])
+
+    def test_value_rule_set_remove(self):
+        out = _call(Fake({SET: ("conversion_value_rule_set", {"status": "ENABLED"})}),
+                    items=[{"kind": "VALUE_RULE_SET", "operation": "REMOVE", "value_rule_set_id": "71"}])
+        self.assertTrue(out["change_items"][0]["permanent"])
 
 
 class AdjustmentTests(unittest.TestCase):

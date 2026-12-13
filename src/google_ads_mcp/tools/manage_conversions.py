@@ -20,6 +20,7 @@ from google.ads.googleads.v26.enums.types.attribution_model import AttributionMo
 from google.ads.googleads.v26.enums.types.conversion_action_category import ConversionActionCategoryEnum
 from google.ads.googleads.v26.enums.types.conversion_action_counting_type import ConversionActionCountingTypeEnum
 from google.ads.googleads.v26.enums.types.conversion_origin import ConversionOriginEnum
+from google.ads.googleads.v26.enums.types.value_rule_set_dimension import ValueRuleSetDimensionEnum
 from google.ads.googleads.v26.enums.types.value_rule_device_type import ValueRuleDeviceTypeEnum
 from google.ads.googleads.v26.enums.types.value_rule_geo_location_match_type import ValueRuleGeoLocationMatchTypeEnum
 from google.ads.googleads.v26.enums.types.value_rule_operation import ValueRuleOperationEnum
@@ -30,7 +31,7 @@ from ._engine import ItemChange
 from ._errors import google_ads_error_message
 from .manage_customer_goals import _account_goals
 
-KINDS = ("CONVERSION_ACTION", "ACCOUNT_GOAL", "CUSTOM_GOAL", "VALUE_RULE", "CUSTOMER_GOAL", "ADJUSTMENT")
+KINDS = ("CONVERSION_ACTION", "ACCOUNT_GOAL", "CUSTOM_GOAL", "VALUE_RULE", "CUSTOMER_GOAL", "ADJUSTMENT", "VALUE_RULE_SET")
 #: Goal answer -> (the goal's type, its settings message on the Goal resource, what people call it).
 GOALS = {"customer_acquisition": ("NEW_CUSTOMER_ACQUISITION", "new_customer_acquisition_goal_settings", "New customer acquisition goal"),
          "retention": ("CUSTOMER_RETENTION", "retention_goal_settings", "Customer retention goal")}
@@ -52,6 +53,7 @@ CHANGES: dict[str, frozenset[str]] = {
         "audience_condition.user_interests", "geo_location_condition.geo_target_constants",
         "geo_location_condition.geo_match_type", "geo_location_condition.excluded_geo_target_constants",
         "geo_location_condition.excluded_geo_match_type"}),
+    "ConversionValueRuleSet": frozenset({"conversion_value_rules", "dimensions"}),
     "Goal": frozenset({f"{setting}.value_settings.{leaf}" for _, setting, _ in GOALS.values() for leaf in GOAL_VALUES}),
 }
 
@@ -67,7 +69,10 @@ TOOL = Tool(
         "campaigns follow; CUSTOM_GOAL {operation, custom_goal_id, name, conversion_action_ids}: put it on a campaign with "
         "manage_campaigns custom_conversion_goal_id; VALUE_RULE {operation, value_rule_id, adjust ADD|MULTIPLY|SET, "
         "adjust_value, geo_target_ids, excluded_geo_target_ids, geo_match_type ANY|LOCATION_OF_PRESENCE, device_types, "
-        "user_list_ids, user_interest_ids, status ENABLED|PAUSED}: needs a condition, created PAUSED; CUSTOMER_GOAL {goal "
+        "user_list_ids, user_interest_ids, status ENABLED|PAUSED}: needs a condition, created PAUSED, and only applies once it is in a VALUE_RULE_SET; VALUE_RULE_SET {operation, "
+        "value_rule_set_id (UPDATE, REMOVE), rule_ids, dimensions (GEO_LOCATION|DEVICE|AUDIENCE|NO_CONDITION), campaign_ids "
+        "(one set each; none: the whole account), categories (conversion action categories it applies to; fixed once made), "
+        "add_rule_ids, remove_rule_ids (UPDATE)}; CUSTOMER_GOAL {goal "
         "customer_acquisition|retention, value_multiplier or additional_value, high_lifetime_value_multiplier or "
         "additional_high_lifetime_value}: the account's goal (sent alone; campaigns are pointed at it with "
         "manage_customer_goals); ADJUSTMENT {order_id, conversion_action_id, type RETRACT|RESTATE, new_value (RESTATE), "
@@ -100,6 +105,13 @@ TOOL = Tool(
                         "user_list_ids": {"type": "array", "items": {"type": "string"}},
                         "user_interest_ids": {"type": "array", "items": {"type": "string"}},
                         "goal": {"type": "string", "enum": list(GOALS)},
+                        "value_rule_set_id": {"type": "string"},
+                        "rule_ids": {"type": "array", "items": {"type": "string"}},
+                        "add_rule_ids": {"type": "array", "items": {"type": "string"}},
+                        "remove_rule_ids": {"type": "array", "items": {"type": "string"}},
+                        "dimensions": {"type": "array", "items": {"type": "string"}},
+                        "campaign_ids": {"type": "array", "items": {"type": "string"}},
+                        "categories": {"type": "array", "items": {"type": "string"}},
                         "value_multiplier": {"type": "number"}, "additional_value": {"type": "number"},
                         "high_lifetime_value_multiplier": {"type": "number"},
                         "additional_high_lifetime_value": {"type": "number"},
@@ -279,13 +291,79 @@ def _value_rule(client: Any, cid: str, item: dict[str, Any], found: dict[str, st
         return ItemChange(resource="conversion_value_rule", key=f"customers/{cid}/conversionValueRules/-1", operation="CREATE",
                           fields=fields, entity="Value rule", name=f"Value rule: {word} {fields['action.value']:g}", shown_as=shown,
                           labels=labels,
-                          warnings=["Check in Google Ads that the rule is in effect; Qore does not manage value rule sets."]), None
+                          warnings=["A rule applies only once it is in a value rule set: add one with kind VALUE_RULE_SET."]), None
     if item.get("status"):
         fields["status"] = _area.status(item["status"], ("ENABLED", "PAUSED"))
     if not fields:
         raise ValueError("Give what to change on the value rule.")
     return (ItemChange(resource="conversion_value_rule", key=rn, operation="UPDATE", fields=fields, entity="Value rule",
                        shown_as=shown, labels=labels), [(rn, "value rule")])
+
+
+def _rule_words(client: Any, cid: str, rule_ids: list[str]) -> dict[str, str]:
+    """Rule resource name -> the rule in words ("value rule: multiply by 1.3")."""
+    out = {}
+    for rid in dict.fromkeys(rule_ids):
+        rn = f"customers/{cid}/conversionValueRules/{rid}"
+        now = _area.current(client, cid, "conversion_value_rule", rn, ["action.operation", "action.value"])
+        word = {"ADD": "add", "MULTIPLY": "multiply by", "SET": "set to"}.get(str(now.get("action.operation")), "")
+        out[rn] = f"value rule {rid}" + (f" ({word} {float(now.get('action.value') or 0):g})" if word else "")
+    return out
+
+
+def _ids(item: dict[str, Any], key: str) -> list[str]:
+    return [_area.digits(i, key) for i in (item.get(key) or [])]
+
+
+def _value_rule_set(client: Any, cid: str, item: dict[str, Any], found: dict[str, str]) -> list[tuple[ItemChange, _area.Parts | None]]:
+    op = _operation(item)
+    base = f"customers/{cid}/conversionValueRuleSets"
+    if op == "REMOVE":
+        rn = f"{base}/{_area.digits(item.get('value_rule_set_id'), 'value_rule_set_id')}"
+        return [(_area.removal(client, cid, rn, "value rule set"), [(rn, "value rule set")])]
+    labels = {"conversion_value_rules": "rules", "dimensions": "split by", "conversion_action_categories": "applies to"}
+    dims = [_enum(d, ValueRuleSetDimensionEnum, "dimensions") for d in item.get("dimensions") or []]
+    shown = {d: d.replace("_", " ").lower() for d in dims}
+    if op == "ADD":
+        rule_ids = _ids(item, "rule_ids")
+        if not rule_ids or not dims:
+            raise ValueError("A new value rule set needs rule_ids and dimensions (GEO_LOCATION, DEVICE, AUDIENCE or NO_CONDITION).")
+        fields: dict[str, Any] = {"conversion_value_rules": [f"customers/{cid}/conversionValueRules/{r}" for r in rule_ids],
+                                  "dimensions": dims}
+        if item.get("categories"):
+            cats = [_enum(c, ConversionActionCategoryEnum, "categories") for c in item["categories"]]
+            fields["conversion_action_categories"] = cats
+            shown |= {c: _engine._enum_words(c) for c in cats}
+        words = _rule_words(client, cid, rule_ids)
+        shown |= {rn: w for rn, w in words.items()}
+        out = []
+        for campaign in _ids(item, "campaign_ids") or [""]:
+            where = {"attachment_type": "CAMPAIGN", "campaign": f"customers/{cid}/campaigns/{campaign}"} if campaign else {"attachment_type": "CUSTOMER"}
+            rn = f"customers/{cid}/campaigns/{campaign}"
+            name = f"Value rule set for {_area.called(found, rn, 'campaign')}" if campaign else "Value rule set for the whole account"
+            out.append((ItemChange(resource="conversion_value_rule_set", key=f"{base}/-1", operation="CREATE", fields={**fields, **where},
+                                   entity="Value rule set", name=name, shown_as=shown, labels={**labels, "attachment_type": "", "campaign": ""}), None))
+        return out
+    rn = f"{base}/{_area.digits(item.get('value_rule_set_id'), 'value_rule_set_id')}"
+    if item.get("categories") or item.get("campaign_ids"):
+        raise ValueError("What a value rule set applies to (categories, campaigns) can't be changed once it is made; make a new set.")
+    fields = {}
+    add, drop = _ids(item, "add_rule_ids"), _ids(item, "remove_rule_ids")
+    if add or drop:
+        now = _area.current(client, cid, "conversion_value_rule_set", rn, ["conversion_value_rules"]).get("conversion_value_rules") or []
+        removed = {f"customers/{cid}/conversionValueRules/{r}" for r in drop}
+        rules = [r for r in now if r not in removed]
+        rules += [r for r in (f"customers/{cid}/conversionValueRules/{a}" for a in add) if r not in rules]
+        if not rules:
+            raise ValueError("A value rule set keeps at least one rule; remove the set instead.")
+        fields["conversion_value_rules"] = rules
+        shown |= _rule_words(client, cid, [r.rsplit("/", 1)[-1] for r in [*now, *rules]])
+    if dims:
+        fields["dimensions"] = dims
+    if not fields:
+        raise ValueError("Give add_rule_ids, remove_rule_ids or dimensions to change.")
+    return [(ItemChange(resource="conversion_value_rule_set", key=rn, operation="UPDATE", fields=fields, entity="Value rule set",
+                        shown_as=shown, labels=labels), [(rn, "value rule set")])]
 
 
 def _customer_goal(client: Any, cid: str, item: dict[str, Any], goals: dict[str, str]) -> ItemChange:
@@ -312,7 +390,7 @@ def _all_resource_names(cid: str, items: list[dict[str, Any]]) -> list[str]:
     """Every item a card names (conversion actions, places, lists), read once for their names."""
     out: list[str] = []
     for item in items:
-        for key, segment, prefix in (("conversion_action_ids", "conversionActions", f"customers/{cid}/"), ("geo_target_ids", "geoTargetConstants", ""),
+        for key, segment, prefix in (("campaign_ids", "campaigns", f"customers/{cid}/"), ("conversion_action_ids", "conversionActions", f"customers/{cid}/"), ("geo_target_ids", "geoTargetConstants", ""),
                                      ("excluded_geo_target_ids", "geoTargetConstants", ""), ("user_list_ids", "userLists", f"customers/{cid}/")):
             if isinstance(item.get(key), list):
                 out += [f"{prefix}{segment}/{i}" for i in item[key] if str(i).isdigit()]
@@ -432,6 +510,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             change, parts = _custom_goal(client, cid, item, found)
         elif kind == "VALUE_RULE":
             change, parts = _value_rule(client, cid, item, found)
+        elif kind == "VALUE_RULE_SET":
+            for change, parts in _value_rule_set(client, cid, item, found):
+                changes.append(change)
+                if parts:
+                    pending.append((change, parts))
+            continue
         else:
             change = _customer_goal(client, cid, item, goals)
         changes.append(change)
