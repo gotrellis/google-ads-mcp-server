@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import unittest
+from types import SimpleNamespace as NS
 
 from google_ads_mcp.tools import manage_ad_groups, manage_ads, manage_keywords
 from tests.test_engine import CID, FakeAds, _client, _row
@@ -36,7 +37,7 @@ def _state():
     return {
         AG: ("ad_group", {"name": "Runners", "status": "ENABLED", "cpc_bid_micros": 1_200_000}),
         AGAD: ("ad_group_ad", {"status": "ENABLED", "ad.name": ""}),
-        AD: ("ad", {"name": "", "responsive_search_ad.headlines": [{"text": "Old 1"}, {"text": "Old 2"}, {"text": "Old 3"}],
+        AD: ("ad", {"name": "", "type_": "RESPONSIVE_SEARCH_AD", "responsive_search_ad.headlines": [{"text": "Old 1"}, {"text": "Old 2"}, {"text": "Old 3"}],
                     "final_urls": ["https://a.com"]}),
         KW: ("ad_group_criterion", {"ad_group": AG, "status": "ENABLED", "cpc_bid_micros": 900_000,
                                     "keyword.text": "wool rugs", "keyword.match_type": "PHRASE"}),
@@ -173,8 +174,8 @@ class DemandGenAdTests(unittest.TestCase):
     def test_a_field_the_kind_does_not_have_is_refused_in_words(self):
         with self.assertRaisesRegex(ValueError, "image ad.*long_headlines"):
             _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "98", "long_headlines": ["x"]}])
-        with self.assertRaisesRegex(ValueError, "video ad.*call_to_action"):
-            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "97", "call_to_action": "Shop"}])
+        with self.assertRaisesRegex(ValueError, "video ad.*cards"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "97", "cards": [{"asset_id": "1"}]}])
         with self.assertRaisesRegex(ValueError, "responsive search ad.*videos"):
             _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "videos": ["abcdefghijk"]}])
 
@@ -261,6 +262,166 @@ class DemandGenAdTests(unittest.TestCase):
         _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "headlines": ["A", "B", "C"], "path1": "shoes"}])
         self.assertEqual(sorted(_op(ads, "ad_operation")["update_mask"]["paths"]),
                          ["responsive_search_ad.headlines", "responsive_search_ad.path1"])
+
+
+RDA = f"customers/{CID}/ads/94"
+VRA = f"customers/{CID}/ads/93"
+ETA = f"customers/{CID}/ads/92"
+
+
+def _f6_state():
+    state = _dg_state()
+    state[RDA] = ("ad", {"type_": "RESPONSIVE_DISPLAY_AD", "final_urls": ["https://a.com"],
+                         "responsive_display_ad.marketing_images": [{"asset": _asset(1)}],
+                         "responsive_display_ad.square_marketing_images": [{"asset": _asset(2)}],
+                         "responsive_display_ad.headlines": [{"text": "Old"}]})
+    state[VRA] = ("ad", {"type_": "VIDEO_RESPONSIVE_AD", "final_urls": ["https://a.com"]})
+    state[ETA] = ("ad", {"type_": "EXPANDED_TEXT_AD", "final_urls": ["https://a.com"]})
+    state[f"customers/{CID}/adGroupAds/7~92"] = ("ad_group_ad", {"status": "ENABLED"})
+    return state
+
+
+class ManageAdsF6Tests(unittest.TestCase):
+    """Pins, ads added to existing ad groups, responsive display and video ad edits, removal, exemptions (task F6)."""
+
+    def test_pin_and_unpin_headline(self):
+        state = _dg_state()
+        state[AD][1]["responsive_search_ad.headlines"] = [NS(text="Old 1", pinned_field=NS(name="HEADLINE_1")),
+                                                          NS(text="Old 2", pinned_field=NS(name="HEADLINE_2")),
+                                                          NS(text="Old 3", pinned_field=NS(name="UNSPECIFIED"))]
+        ads = KeywordFake(state)
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "headlines": [
+            "Old 1", {"text": "Old 2", "pin": None}, {"text": "New 3", "pin": "HEADLINE_3"}]}])
+        sent = _op(ads, "ad_operation")["update"]["responsive_search_ad"]["headlines"]
+        self.assertEqual(sent, [{"text": "Old 1", "pinned_field": "HEADLINE_1"}, {"text": "Old 2"},
+                                {"text": "New 3", "pinned_field": "HEADLINE_3"}])
+        with self.assertRaisesRegex(ValueError, "HEADLINE_1, HEADLINE_2 or HEADLINE_3"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "headlines": [
+                "A", "B", {"text": "C", "pin": "DESCRIPTION_1"}]}])
+        ads = KeywordFake(_dg_state())  # a new ad takes pins too
+        _call(manage_ads, ads, operation="CREATE", items=[{"ad_group_id": "7", "headlines": [{"text": "A", "pin": "HEADLINE_1"}, "B", "C"],
+                                                           "descriptions": ["D one", {"text": "D two", "pin": "DESCRIPTION_2"}],
+                                                           "final_urls": ["https://a.com"]}])
+        rsa = _op(ads, "ad_group_ad_operation")["create"]["ad"]["responsive_search_ad"]
+        self.assertEqual(rsa["headlines"][0], {"text": "A", "pinned_field": "HEADLINE_1"})
+        self.assertEqual(rsa["descriptions"][1], {"text": "D two", "pinned_field": "DESCRIPTION_2"})
+
+    def test_add_demand_gen_image_ad_to_existing_group(self):
+        ads = KeywordFake(_dg_state())
+        out = _call(manage_ads, ads, operation="CREATE", items=[{
+            "ad_group_id": "7", "ad_type": "DEMAND_GEN_IMAGE", "headlines": ["Warm rugs"], "descriptions": ["Hand made"],
+            "business_name": "Acme", "logos": [{"asset_id": "4"}], "landscape_images": [{"asset_id": "5"}],
+            "final_urls": ["https://a.com"], "tracking_template": "{lpurl}?src=dg"}])
+        create = _op(ads, "ad_group_ad_operation")["create"]
+        self.assertEqual((create["ad_group"], create["status"]), (AG, "PAUSED"))
+        info = create["ad"]["demand_gen_multi_asset_ad"]
+        self.assertEqual((info["headlines"], info["marketing_images"]), ([{"text": "Warm rugs"}], [{"asset": _asset(5)}]))
+        self.assertEqual(create["ad"]["tracking_url_template"], "{lpurl}?src=dg")
+        line = out["change_items"][0]
+        self.assertEqual(line["primary_key_readable"], 'New ad in ad group "Runners"')
+        self.assertIn("Created paused; enable it when ready.", line["warnings"])
+        with self.assertRaisesRegex(ValueError, "ad_type is one of"):
+            _call(manage_ads, KeywordFake(_dg_state()), operation="CREATE", items=[{"ad_group_id": "7", "ad_type": "APP"}])
+
+    def test_add_responsive_display_ad_to_existing_group(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, operation="CREATE", items=[{
+            "ad_group_id": "7", "ad_type": "RESPONSIVE_DISPLAY", "headlines": ["Warm rugs"], "long_headline": "Rugs made by hand",
+            "descriptions": ["Free returns"], "business_name": "Acme", "landscape_images": [{"asset_id": "5"}],
+            "square_images": [{"asset_id": "6"}], "logos": [{"asset_id": "4"}], "final_urls": ["https://a.com"]}])
+        create = _op(ads, "ad_group_ad_operation")["create"]
+        info = create["ad"]["responsive_display_ad"]
+        self.assertEqual(create["status"], "PAUSED")
+        self.assertEqual(info["long_headline"], {"text": "Rugs made by hand"})
+        self.assertEqual(info["square_logo_images"], [{"asset": _asset(4)}])
+        self.assertEqual(info["business_name"], "Acme")
+        with self.assertRaisesRegex(ValueError, "landscape image and a square image"):
+            _call(manage_ads, KeywordFake(_dg_state()), operation="CREATE", items=[{
+                "ad_group_id": "7", "ad_type": "RESPONSIVE_DISPLAY", "headlines": ["A"], "long_headline": "B",
+                "descriptions": ["C"], "business_name": "Acme", "landscape_images": [{"asset_id": "5"}],
+                "final_urls": ["https://a.com"]}])
+
+    def test_edit_responsive_display_ad(self):
+        ads = KeywordFake(_f6_state())
+        out = _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "94", "headlines": ["Warm rugs", "Free returns"],
+                                             "long_headline": "Rugs made by hand", "main_color": "#112233",
+                                             "accent_color": "#445566", "format": "NATIVE", "asset_enhancements": False,
+                                             "final_url_suffix": "src=display"}])
+        op = _op(ads, "ad_operation")
+        info = op["update"]["responsive_display_ad"]
+        self.assertEqual(info["headlines"], [{"text": "Warm rugs"}, {"text": "Free returns"}])
+        self.assertEqual((info["main_color"], info["format_setting"]), ("#112233", "NATIVE"))
+        self.assertEqual(info["control_spec"], {"enable_asset_enhancements": False})
+        self.assertEqual(op["update"]["final_url_suffix"], "src=display")
+        self.assertNotIn("responsive_search_ad", op["update"])
+        self.assertEqual(out["change_items"][0]["entity_readable"], "Responsive display ad")
+        with self.assertRaisesRegex(ValueError, "landscape image and a square image"):
+            _call(manage_ads, KeywordFake(_f6_state()), items=[{"ad_group_id": "7", "ad_id": "94", "square_images": []}])
+        with self.assertRaisesRegex(ValueError, "main_color and accent_color"):
+            _call(manage_ads, KeywordFake(_f6_state()), items=[{"ad_group_id": "7", "ad_id": "94", "main_color": "#112233"}])
+        with self.assertRaisesRegex(ValueError, "responsive display ad.*path1"):
+            _call(manage_ads, KeywordFake(_f6_state()), items=[{"ad_group_id": "7", "ad_id": "94", "path1": "rugs"}])
+
+    def test_edit_video_ad_on_a_video_campaign(self):
+        ads = KeywordFake(_f6_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "93", "long_headlines": ["Rugs made by hand"],
+                                       "call_to_action": "Shop now", "breadcrumb1": "rugs"}])
+        info = _op(ads, "ad_operation")["update"]["video_responsive_ad"]
+        self.assertEqual(info, {"long_headlines": [{"text": "Rugs made by hand"}], "call_to_actions": [{"text": "Shop now"}],
+                                "breadcrumb1": "rugs"})
+        with self.assertRaisesRegex(ValueError, "10"):
+            _call(manage_ads, KeywordFake(_f6_state()), items=[{"ad_group_id": "7", "ad_id": "93", "call_to_action": "x" * 11}])
+
+    def test_demand_gen_video_call_to_action_is_an_asset(self):
+        ads = KeywordFake(_f6_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "97", "call_to_action": "SHOP_NOW", "breadcrumb2": "sale"}])
+        (k1, cta), (k2, ad) = _ops(ads)
+        self.assertEqual((k1, k2), ("asset_operation", "ad_operation"))
+        self.assertEqual(cta["create"]["call_to_action_asset"], {"call_to_action": "SHOP_NOW"})
+        info = ad["update"]["demand_gen_video_responsive_ad"]
+        self.assertEqual(info["call_to_actions"], [{"asset": cta["create"]["resource_name"]}])
+        self.assertEqual(info["breadcrumb2"], "sale")
+
+    def test_unknown_ad_type_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "Google doesn't allow editing expanded text ads; pause it and create a new one."):
+            _call(manage_ads, KeywordFake(_f6_state()), items=[{"ad_group_id": "7", "ad_id": "92", "headlines": ["A", "B", "C"]}])
+        state = _f6_state()
+        state[ETA][1]["type_"] = "UNSPECIFIED"
+        with self.assertRaisesRegex(ValueError, "doesn't edit"):
+            _call(manage_ads, KeywordFake(state), items=[{"ad_group_id": "7", "ad_id": "92", "final_urls": ["https://b.com"]}])
+        ads = KeywordFake(_f6_state())  # pausing works on any kind
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "92", "status": "PAUSED"}])
+        self.assertEqual(_op(ads, "ad_group_ad_operation")["update"]["status"], "PAUSED")
+
+    def test_url_options_and_dates(self):
+        ads = KeywordFake(_dg_state())
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "mobile_final_urls": ["https://m.a.com"],
+                                       "custom_parameters": [{"key": "c", "value": "1"}], "start_date": "2027-01-05",
+                                       "end_date": "2027-02-01"}])
+        (k1, agad), (k2, ad) = _ops(ads)
+        self.assertEqual(agad["update"]["start_date_time"], "2027-01-05 00:00:00")
+        self.assertEqual(agad["update"]["end_date_time"], "2027-02-01 23:59:59")
+        self.assertEqual(ad["update"]["final_mobile_urls"], ["https://m.a.com"])
+        self.assertEqual(ad["update"]["url_custom_parameters"], [{"key": "c", "value": "1"}])
+        with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "end_date": "soon"}])
+
+    def test_remove_ad(self):
+        ads = KeywordFake(_dg_state())
+        out = _call(manage_ads, ads, operation="REMOVE", items=[{"ad_group_id": "7", "ad_id": "99"}])
+        self.assertEqual(_op(ads, "ad_group_ad_operation"), {"remove": AGAD})
+        line = out["change_items"][0]
+        self.assertEqual((line["operation"], line.get("permanent")), ("REMOVE", True))
+        self.assertEqual(line["warnings"][0], "Removing this ad is permanent: Google can't restore it.")
+        with self.assertRaisesRegex(ValueError, "takes no other change"):
+            _call(manage_ads, KeywordFake(_dg_state()), operation="REMOVE", items=[{"ad_group_id": "7", "ad_id": "99", "status": "PAUSED"}])
+
+    def test_update_with_exemption(self):
+        self.assertIn("exempt_policy_keys", manage_ads.TOOL.input_schema["properties"])
+        ads = KeywordFake(_f6_state())
+        keys = [{"policy_name": "TRADEMARKS_IN_AD_TEXT", "violating_text": "Acme"}]
+        _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "94", "business_name": "Acme"}], exempt_policy_keys=keys)
+        self.assertEqual(_op(ads, "ad_operation")["policy_validation_parameter"], {"exempt_policy_violation_keys": keys})
 
 
 CHANNELS = "demand_gen_ad_group_settings.channel_controls"

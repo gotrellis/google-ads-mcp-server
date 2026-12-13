@@ -28,6 +28,16 @@ MAX_OPERATIONS = 10_000
 HEADLINES, HEADLINE_CHARS = (3, 15), 30
 DESCRIPTIONS, DESCRIPTION_CHARS = (2, 4), 90
 PATH_CHARS, ADS_PER_GROUP = 15, 3
+#: Where a responsive search ad's headline or description can be pinned.
+PINS = {"headline": ("HEADLINE_1", "HEADLINE_2", "HEADLINE_3"), "description": ("DESCRIPTION_1", "DESCRIPTION_2")}
+
+
+def pinned(value: Any, kind: str, where: str) -> str:
+    """A headline's or description's pin (``kind`` "headline" or "description"), as Google names it."""
+    pin = str(value).upper()
+    if pin not in PINS[kind]:
+        raise ValueError(f"{where}: a {kind} pin is {', '.join(PINS[kind][:-1])} or {PINS[kind][-1]}.")
+    return pin
 
 
 class LaunchRefusal(ValueError):
@@ -285,7 +295,7 @@ def _ad_fields(ad: dict[str, Any], where: str) -> dict[str, Any]:
             text, pin = (value.get("text"), value.get("pin")) if isinstance(value, dict) else (value, None)
             entry = {"text": _text(text, f"{where}: {kind} {i}", limit)}
             if pin:
-                entry["pinned_field"] = pin
+                entry["pinned_field"] = pinned(pin, kind, f"{where}: {kind} {i}")
             out.append(entry)
         return out
 

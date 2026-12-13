@@ -5,10 +5,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from google.ads.googleads.v26.enums.types.call_to_action_type import CallToActionTypeEnum
+
 from ..tools import _area, _media
 from ..tools._engine import ItemChange
 from . import images
 from .tree import _Ids, _rn
+
+#: Google's call-to-action buttons (v26), for the ads whose button is an asset.
+CALLS_TO_ACTION = tuple(e.name for e in CallToActionTypeEnum.CallToActionType if e.name not in ("UNSPECIFIED", "UNKNOWN"))
 
 
 class Launch:
@@ -34,6 +39,13 @@ class Launch:
     def video(self, value: Any, ref: str) -> str:
         video = _media.youtube_id(value)
         return self._asset(f"video:{video}", {"youtube_video_asset.youtube_video_id": video}, "YouTube video", ref)
+
+    def call_to_action(self, value: Any, ref: str) -> str:
+        """A call-to-action asset (a Demand Gen video or product ad's button): one of Google's words, e.g. SHOP_NOW."""
+        action = str(value or "").strip().upper()
+        if action not in CALLS_TO_ACTION:
+            raise ValueError(f"call_to_action is one of {', '.join(CALLS_TO_ACTION)}.")
+        return self._asset(f"cta:{action}", {"call_to_action_asset.call_to_action": action}, "Call to action", ref)
 
     def image(self, entry: Any, field_type: str, what: str, ref: str) -> str:
         if not isinstance(entry, dict):

@@ -176,7 +176,7 @@ class PinnedCopyTests(unittest.TestCase):
         self.ad = f"customers/{CID}/ads/55"
         headlines = [NS(text="Free returns", pinned_field=NS(name="HEADLINE_1")), NS(text="Wool rugs", pinned_field=NS(name="UNSPECIFIED")),
                      NS(text="Made by hand", pinned_field=NS(name="UNSPECIFIED"))]
-        self.ads = FakeAds({self.ad: ("ad", {"responsive_search_ad.headlines": headlines})})
+        self.ads = FakeAds({self.ad: ("ad", {"type_": "RESPONSIVE_SEARCH_AD", "responsive_search_ad.headlines": headlines})})
 
     def _update(self, headlines):
         return _call(manage_ads, self.ads, items=[{"ad_group_id": "7", "ad_id": "55", "headlines": headlines}])

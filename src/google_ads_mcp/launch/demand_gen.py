@@ -155,11 +155,17 @@ def _ad(launch: Launch, group_key: str, ad: dict[str, Any], where: str, ref: str
     elif kind == "CAROUSEL":
         fields[f"{info}.carousel_cards"] = _cards(launch, a, where, ref)
 
+    return new_ad(launch, group_key, fields, f"{where} ({kind.lower()})", ref)
+
+
+def new_ad(launch: Launch, group_key: str, fields: dict[str, Any], name: str, ref: str) -> list[ItemChange]:
+    """A new ad (``fields`` relative to the ad group ad) after the new assets it uses, queued on ``launch.assets``."""
     # Asset references are sent but read back in another form: not compared.
-    write_only = [p for p, v in fields.items() if (isinstance(v, list) and v and isinstance(v[0], dict) and "asset" in v[0]) or p.endswith(".asset")]
+    write_only = [p for p, v in fields.items() if (isinstance(v, list) and v and isinstance(v[0], dict) and "asset" in v[0])
+                  or p.endswith(".asset") or (isinstance(v, dict) and "asset" in v)]
     item = ItemChange(resource="ad_group_ad", key=_rn(launch.cid, "adGroupAds", f"{group_key.rsplit('/', 1)[-1]}~"
                                                                                  f"{launch.ids.next()}"),
-                      operation="CREATE", fields=fields, write_only=write_only, name=f"{where} ({kind.lower()})", ref=ref)
+                      operation="CREATE", fields=fields, write_only=write_only, name=name, ref=ref)
     out = [*launch.assets, item]
     launch.assets.clear()
     return out
