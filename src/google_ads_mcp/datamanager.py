@@ -1,0 +1,166 @@
+"""Customer Match members through Google's Data Manager API (REST), the only way in for a token not already using
+Customer Match in the Google Ads API since 2026-04-01. Not a tool: ``manage_audiences`` calls it.
+
+Members arrive hashed (SHA-256, hex; Qore hashes in Clio), so nothing here ever sees a raw email, phone or name, and
+nothing logs a member's values, hashed or not: counts only. Shapes from developers.google.com/data-manager/api:
+``audienceMembers:ingest`` / ``audienceMembers:remove`` (at most 10,000 members a request) and
+``requestStatus:retrieve``. Google has no dry run that checks the list itself, so a preview sends nothing.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+from google.auth.exceptions import RefreshError
+from google.auth.transport.requests import AuthorizedSession, Request
+
+from .client import scoped_credentials
+
+logger = logging.getLogger(__name__)
+
+SCOPE = "https://www.googleapis.com/auth/datamanager"
+BASE = "https://datamanager.googleapis.com/v1"
+#: Google: "At most 10000 AudienceMember resources can be sent in a single request."
+MAX_MEMBERS = 10_000
+TIMEOUT = 120
+
+NO_SCOPE = "This connection can't send customer lists yet. Reconnect Google Ads and allow customer lists."
+UNHASHED = "Customer details must arrive hashed; attach the file in chat so Qore hashes it."
+
+#: Member key -> Google's identifier (address parts go in one ``address``). Country and postal code are sent as they
+#: are: Google takes them unhashed.
+HASHED = {"email_sha256": "emailAddress", "phone_sha256": "phoneNumber",
+          "first_name_sha256": "givenName", "last_name_sha256": "familyName"}
+ADDRESS = ("first_name_sha256", "last_name_sha256", "country_code", "postal_code")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+class SendFailed(Exception):
+    """A send Google refused or that got no answer. ``sent``: request ids of the batches Google took before it;
+    ``unsure``: no answer (transport or Google's own error), so the batch may have arrived."""
+
+    def __init__(self, message: str, sent: list[str], unsure: bool):
+        super().__init__(message)
+        self.sent, self.unsure = sent, unsure
+
+
+def member(entry: Any, where: str) -> dict[str, Any]:
+    """One member as Google takes it. Anything that is not a 64-character lowercase hex hash is refused, in words
+    that never repeat the value."""
+    if not isinstance(entry, dict) or set(entry) - {*HASHED, *ADDRESS}:
+        raise ValueError(UNHASHED)
+    given = {k: str(v).strip() for k, v in entry.items() if v not in (None, "")}
+    if any(k in HASHED and not _HEX64.fullmatch(v) for k, v in given.items()):
+        raise ValueError(UNHASHED)
+    ids: list[dict[str, Any]] = [{HASHED[k]: given[k]} for k in ("email_sha256", "phone_sha256") if k in given]
+    if any(k in given for k in ADDRESS):
+        if not all(k in given for k in ADDRESS) or not re.fullmatch(r"[A-Za-z]{2}", given["country_code"]):
+            raise ValueError(f"{where}: an address needs first_name_sha256, last_name_sha256, country_code (2 letters) "
+                             "and postal_code.")
+        ids.append({"address": {"givenName": given["first_name_sha256"], "familyName": given["last_name_sha256"],
+                                "regionCode": given["country_code"].upper(), "postalCode": given["postal_code"]}})
+    if not ids:
+        raise ValueError(f"{where}: a customer needs an email, a phone or an address.")
+    return {"userData": {"userIdentifiers": ids}}
+
+
+def _refresh(credentials: Any) -> None:
+    credentials.refresh(Request())
+
+
+def authorize(credentials: Any) -> Any:
+    """The connection's credentials for the Data Manager API; refused in words when it never allowed customer lists."""
+    scoped = scoped_credentials(credentials, SCOPE)
+    try:
+        _refresh(scoped)
+    except RefreshError:
+        raise ValueError(NO_SCOPE) from None
+    if scoped.granted_scopes is not None and SCOPE not in scoped.granted_scopes:
+        raise ValueError(NO_SCOPE)
+    return scoped
+
+
+def _google_message(response: Any) -> str:
+    try:
+        message = str(response.json().get("error", {}).get("message") or "")
+    except Exception:
+        message = ""
+    # Google's words can quote a value it refused: never pass a hash on.
+    return re.sub(r"[0-9a-fA-F]{64}", "(hidden)", message)[:300] or f"HTTP {response.status_code}"
+
+
+def _send(path: str, credentials: Any, customer_id: str, list_id: str, members: list[dict], extra: dict[str, Any],
+          login_customer_id: str | None) -> dict[str, Any]:
+    built = [member(m, f"Customer {i + 1}") for i, m in enumerate(members)]
+    destination: dict[str, Any] = {"operatingAccount": {"accountType": "GOOGLE_ADS", "accountId": customer_id}}
+    if login_customer_id and login_customer_id != customer_id:  # reached through a manager account
+        destination["loginAccount"] = {"accountType": "GOOGLE_ADS", "accountId": login_customer_id}
+    destination["productDestinationId"] = list_id
+    session = AuthorizedSession(authorize(credentials))
+    batches = [built[i:i + MAX_MEMBERS] for i in range(0, len(built), MAX_MEMBERS)]
+    logger.info("Data Manager %s: %d members in %d batches", path, len(built), len(batches))
+    sent: list[str] = []
+    for batch in batches:
+        body = {"destinations": [destination], "audienceMembers": batch, "encoding": "HEX", **extra}
+        try:
+            response = session.post(f"{BASE}/{path}", json=body, timeout=TIMEOUT)
+        except Exception as exc:  # transport: the batch may or may not have arrived
+            raise SendFailed(f"No answer from Google ({type(exc).__name__}).", sent, unsure=True) from None
+        if response.status_code == 403:
+            raise SendFailed(NO_SCOPE, sent, unsure=False)
+        if response.status_code >= 500:
+            raise SendFailed(f"No answer from Google ({_google_message(response)}).", sent, unsure=True)
+        if response.status_code >= 400:
+            raise SendFailed(f"Google refused it: {_google_message(response)}", sent, unsure=False)
+        sent.append(str(response.json().get("requestId") or ""))
+    return {"request_ids": sent, "batches": len(batches)}
+
+
+def ingest(credentials: Any, customer_id: str, list_id: str, members: list[dict], consent_given: bool, *,
+           login_customer_id: str | None = None) -> dict[str, Any]:
+    """Add members to a customer list. Consent given: both kinds granted; not given: left unspecified (never denied),
+    and Google uses only the customers outside Europe."""
+    extra: dict[str, Any] = {"termsOfService": {"customerMatchTermsOfServiceStatus": "ACCEPTED"}}
+    if consent_given:
+        extra["consent"] = {"adUserData": "CONSENT_GRANTED", "adPersonalization": "CONSENT_GRANTED"}
+    return _send("audienceMembers:ingest", credentials, customer_id, list_id, members, extra, login_customer_id)
+
+
+def remove(credentials: Any, customer_id: str, list_id: str, members: list[dict], *,
+           login_customer_id: str | None = None) -> dict[str, Any]:
+    """Take members off a customer list."""
+    return _send("audienceMembers:remove", credentials, customer_id, list_id, members, {}, login_customer_id)
+
+
+def status(credentials: Any, request_id: str) -> dict[str, Any]:
+    """Google's processing status of one request (``requestStatus:retrieve``)."""
+    response = AuthorizedSession(authorize(credentials)).get(
+        f"{BASE}/requestStatus:retrieve", params={"requestId": request_id}, timeout=TIMEOUT)
+    if response.status_code >= 400:
+        raise RuntimeError(_google_message(response))
+    return response.json()
+
+
+def _words(reason: str) -> str:
+    return re.sub(r"^PROCESSING_(ERROR|WARNING)_REASON_", "", reason).lower().replace("_", " ")
+
+
+def outcome(answers: list[dict[str, Any]]) -> tuple[str, str]:
+    """(applied | not_applied | unknown, reason) from each batch's status: every batch done is applied (with what
+    Google refused, if any); every batch failed is not applied; one still processing is unknown."""
+    states, refused = [], {}
+    for answer in answers:
+        for destination in answer.get("requestStatusPerDestination") or [{}]:
+            states.append(destination.get("requestStatus") or "REQUEST_STATUS_UNKNOWN")
+            for count in (destination.get("errorInfo") or {}).get("errorCounts") or []:
+                reason = _words(str(count.get("reason") or "unknown"))
+                refused[reason] = refused.get(reason, 0) + int(count.get("recordCount") or 0)
+    shown = "; ".join(f"{n:,} refused: {reason}" for reason, n in refused.items())
+    if any(s not in ("SUCCESS", "PARTIAL_SUCCESS", "FAILED") for s in states):
+        return "unknown", ("Google took the customers and is still matching them; the list's size changes when it is "
+                           "done. No need to send them again.")
+    if all(s == "FAILED" for s in states):
+        return "not_applied", f"Google refused them ({shown or 'no reason given'})."
+    return "applied", f"Google took the rest; {shown}." if shown else ""

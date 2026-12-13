@@ -481,9 +481,12 @@ class CustomerListTests(unittest.TestCase):
         out = _list_call(ads, items=[{"kind": "CUSTOMER_LIST", "action": "REMOVE", "user_list_id": "77"}])
         self.assertEqual(out["change_items"][0]["primary_key_readable"], "VIP customers")
 
-    def test_members_are_not_an_action_here(self):
-        with self.assertRaisesRegex(ValueError, "action"):
-            _list_call(_lists()[0], items=[{"kind": "CUSTOMER_LIST", "action": "ADD_MEMBERS", "user_list_id": "77"}])
+    def test_members_go_on_customer_lists_only_in_a_call_of_their_own(self):
+        with self.assertRaisesRegex(ValueError, "CUSTOMER_LIST only"):
+            _list_call(_lists()[0], items=[{"kind": "REMARKETING_LIST", "action": "ADD_MEMBERS", "user_list_id": "77"}])
+        with self.assertRaisesRegex(ValueError, "call of their own"):
+            _list_call(_lists()[0], items=[{"kind": "CUSTOMER_LIST", "action": "ADD_MEMBERS", "user_list_id": "77"},
+                                           {"kind": "CUSTOMER_LIST", "action": "ADD", "name": "VIP"}])
 
 
 class KindMixingTests(unittest.TestCase):

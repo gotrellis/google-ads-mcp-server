@@ -1,6 +1,6 @@
 """Tool: manage_audiences — the account's own audiences: custom segments (search terms, sites, apps, place types),
-website visitor lists, combined lists, lookalikes and empty customer lists. Make, edit and remove them; target them
-with ``manage_targeting`` or name them in a launch.
+website visitor lists, combined lists, lookalikes and customer lists (made empty; Customer Match people added and taken
+off through ``datamanager``). Make, edit and remove them; target them with ``manage_targeting`` or name them in a launch.
 
 A custom segment can't ride a launch's all-or-nothing request (``custom_audience_operation`` is not a MutateOperation),
 so its items go through the shared engine to ``CustomAudienceService`` (``_engine.OWN_SERVICE``), on their own. The
@@ -9,13 +9,14 @@ lists are user lists, sent through GoogleAdsService like every other change.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from .. import settings
-from . import _area
+from .. import datamanager, settings
+from . import _area, _engine
 from ._engine import ItemChange
 from ._planning import with_retry
 
@@ -31,7 +32,9 @@ KINDS = ("CUSTOM_SEGMENT", "REMARKETING_LIST", "COMBINED_AUDIENCE", "LOOKALIKE",
 #: What a person calls each kind, on its change lines.
 ENTITY = {"CUSTOM_SEGMENT": "Custom segment", "REMARKETING_LIST": "Website visitor list",
           "COMBINED_AUDIENCE": "Combined list", "LOOKALIKE": "Lookalike audience", "CUSTOMER_LIST": "Customer list"}
-ACTIONS = ("ADD", "UPDATE", "REMOVE")
+MEMBER_ACTIONS = ("ADD_MEMBERS", "REMOVE_MEMBERS")
+ACTIONS = ("ADD", "UPDATE", "REMOVE", *MEMBER_ACTIONS)
+CONSENT = "Your customers agreed to receive marketing from you"
 
 TOOL = Tool(
     name="manage_audiences",
@@ -56,6 +59,13 @@ TOOL = Tool(
         "required; UPDATE replaces the combination. LOOKALIKE (Demand Gen): ADD {name, seed_user_list_ids, "
         "expansion_level NARROW | BALANCED | BROAD, country_codes}. CUSTOMER_LIST: ADD {name, description?, "
         "membership_days? 0-540, key_type CONTACT_INFO (default: emails, phones, addresses) or CRM_ID}, made empty. "
+        "CUSTOMER_LIST ADD_MEMBERS / REMOVE_MEMBERS {user_list_id, members: [{email_sha256?, phone_sha256?, "
+        "first_name_sha256?, last_name_sha256?, country_code?, postal_code?}], consent_given?}: Customer Match people, "
+        "hashed by Qore (SHA-256, 64 lowercase hex; never pass raw emails, phones or names: ask for the file in chat); "
+        "an address takes both names, country_code and postal_code. consent_given true only when the person confirms "
+        "their customers agreed to receive marketing (without it Google uses only customers outside Europe). Members go "
+        "in a call of their own; the preview shows counts only. unknown \"still matching\" means Google took them: don't "
+        "send them again. "
         "Every list kind's UPDATE also takes name, description, membership_status OPEN | CLOSED (closed adds no one "
         "new) and eligible_for_search. YouTube viewer lists and Google's own combined segments are made in Google Ads "
         "only: Google's API can't create them."
@@ -68,6 +78,7 @@ TOOL = Tool(
                 "kind": {"type": "string", "enum": list(KINDS)},
                 "action": {"type": "string", "enum": list(ACTIONS)},
                 "custom_segment_id": {"type": "string"}, "user_list_id": {"type": "string"},
+                "members": {"type": "array", "items": {"type": "object"}}, "consent_given": {"type": "boolean"},
             }, "required": ["kind", "action"]}},
             **_area.COMMON_PROPERTIES,
         },
@@ -354,6 +365,98 @@ def _lists(client: Any, cid: str, arguments: dict[str, Any], items: list[dict[st
     return _area.respond(client, arguments, cid, changes)
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n:,} {word}" + ("" if n == 1 else "es" if word.endswith("s") else "s")
+
+
+def _counts(built: list[dict[str, Any]]) -> str:
+    """"1,240 customers: 1,180 emails, 610 phones." Counts only: a card never shows an identifier, hashed or not."""
+    ids = [{next(iter(i)) for i in m["userData"]["userIdentifiers"]} for m in built]
+    parts = [_plural(sum(key in i for i in ids), word) for key, word in
+             (("emailAddress", "email"), ("phoneNumber", "phone"), ("address", "address"))]
+    return f"{_plural(len(built), 'customer')}: {', '.join(p for p in parts if not p.startswith('0 '))}."
+
+
+def _member_plan(client: Any, cid: str, item: dict[str, Any], where: str) -> dict[str, Any]:
+    if str(item["kind"]).upper() != "CUSTOMER_LIST":
+        raise ValueError(f"{where}: members are added to or taken off a CUSTOMER_LIST only.")
+    list_id = _area.digits(item.get("user_list_id") or item.get("list_id"), f"{where}: user_list_id")
+    members = item.get("members")
+    if not isinstance(members, list) or not members:
+        raise ValueError(f"{where}: members is a list of at least one customer, hashed.")
+    built = [datamanager.member(m, f"{where} customer {k + 1}") for k, m in enumerate(members)]
+    rn = f"customers/{cid}/userLists/{list_id}"
+    now = _area.current(client, cid, "user_list", rn, ["name", "type_"])
+    if not now:
+        raise ValueError(f"{where}: customer list {list_id} was not found in this account.")
+    if _engine._plain(now.get("type_")) != "CRM_BASED":
+        raise ValueError(f'{where}: "{now.get("name")}" is not a customer list; customers go on a customer list only.')
+    return {"key": rn, "list_id": list_id, "name": str(now.get("name") or ""), "add": str(item["action"]).upper() == "ADD_MEMBERS",
+            "members": members, "built": built, "consent": item.get("consent_given") is True}
+
+
+def _member_lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    batches = -(-len(plan["built"]) // datamanager.MAX_MEMBERS)
+    line = {"operation": "UPDATE", "entity_readable": "Customer list", "primary_key_readable": plan["name"],
+            "original_value_readable": "", "item_key": plan["key"], "batches": batches, "warnings": [
+                f"Sent in {batches} batches: Google takes at most {datamanager.MAX_MEMBERS:,} customers a request."
+            ] if batches > 1 else []}
+    lines = [{**line, "field_readable": "customers added" if plan["add"] else "customers removed",
+              "value_readable": _counts(plan["built"])}]
+    if plan["add"]:
+        lines.append({**line, "warnings": [], "field_readable": CONSENT, "value_readable": "Yes" if plan["consent"]
+                      else "No: Google uses only the customers outside Europe"})
+    return lines
+
+
+def _member_send(client: Any, cid: str, plan: dict[str, Any]) -> dict[str, Any]:
+    """Send one item's members, read the status of every batch, and settle it applied, not_applied or unknown."""
+    creds, login = client.credentials, getattr(client, "login_customer_id", None)
+    base = {"item_key": plan["key"], "name": plan["name"], "operation": "UPDATE", "customers": len(plan["built"])}
+    try:
+        if plan["add"]:
+            sent = datamanager.ingest(creds, cid, plan["list_id"], plan["members"], plan["consent"], login_customer_id=login)
+        else:
+            sent = datamanager.remove(creds, cid, plan["list_id"], plan["members"], login_customer_id=login)
+    except datamanager.SendFailed as exc:
+        if not exc.sent and not exc.unsure:
+            return {**base, "outcome": "not_applied", "reason": str(exc)}
+        return {**base, "outcome": "unknown", "request_ids": exc.sent, "reason": f"{exc} {len(exc.sent)} batches reached "
+                "Google before that; check the list's size in Google Ads before sending again."}
+    base |= sent
+    try:
+        answers = [datamanager.status(creds, request_id) for request_id in sent["request_ids"]]
+    except Exception:
+        return {**base, "outcome": "unknown", "reason": "Google took the customers; their status could not be read yet."}
+    outcome, reason = datamanager.outcome(answers)
+    return {**base, "outcome": outcome, **({"reason": reason} if reason else {})}
+
+
+def _members(client: Any, cid: str, arguments: dict[str, Any], items: list[dict[str, Any]]) -> list[TextContent]:
+    """Customer Match members, through Google's Data Manager API. Google has no dry run, so the preview is the counts
+    and the consent line; the confirm sends, then reads each request's status."""
+    plans = [_member_plan(client, cid, item, f"Item {i + 1}") for i, item in enumerate(items)]
+    datamanager.authorize(client.credentials)  # a connection without the scope is refused before any card
+    expected = _engine.checksum(cid, [{k: p[k] for k in ("key", "add", "built", "consent")} for p in plans],
+                                {p["key"]: {"name": p["name"]} for p in plans})
+    if arguments.get("validate_only", True) is not False:
+        answer = {"status": "PROPOSED", "validate_only": True, "customer_id": cid, "checksum": expected,
+                  "change_items": [line for p in plans for line in _member_lines(p)],
+                  "message": "Nothing has changed. Show change_items to the user and wait for approval, then call again "
+                  "with validate_only=false, the same parameters and this checksum."}
+    elif not arguments.get("checksum"):
+        raise ValueError("A checksum from a validate_only=true call is required to apply.")
+    elif str(arguments["checksum"]).strip().lower() != expected:
+        answer = _engine.stale(cid)
+    else:
+        results = [_member_send(client, cid, p) for p in plans]
+        outcomes = {r["outcome"] for r in results}
+        status = ("UNKNOWN" if "unknown" in outcomes else "APPLIED" if outcomes == {"applied"}
+                  else "PARTIAL" if "applied" in outcomes else "NOT_APPLIED")
+        answer = {"status": status, "customer_id": cid, "results": results}
+    return [TextContent(type="text", text=json.dumps(answer))]
+
+
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     cid = _area.customer_id(arguments)
     items = _area.items_of(arguments)
@@ -361,7 +464,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         if str(item.get("kind") or "").upper() not in KINDS:
             raise ValueError(f"Item {i + 1}: kind is {', '.join(KINDS)}.")
         if str(item.get("action") or "").upper() not in ACTIONS:
-            raise ValueError(f"Item {i + 1}: action is ADD, UPDATE or REMOVE.")
+            raise ValueError(f"Item {i + 1}: action is ADD, UPDATE, REMOVE, ADD_MEMBERS or REMOVE_MEMBERS.")
+    members = [str(item["action"]).upper() in MEMBER_ACTIONS for item in items]
+    if any(members):
+        if not all(members):
+            raise ValueError("Customer list members are sent to Google on their own: put them in a call of their own.")
+        return _members(client, cid, arguments, items)
     segments = [str(item["kind"]).upper() == "CUSTOM_SEGMENT" for item in items]
     if any(segments) and not all(segments):
         raise ValueError("Custom segments are sent to Google on their own: put them in a call of their own.")
