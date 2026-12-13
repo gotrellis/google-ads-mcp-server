@@ -244,7 +244,7 @@ class NewKindTests(unittest.TestCase):
         ads = FakeAds({})
         out = _call(ads, items=[{"campaign_id": "11", "kind": "CONTENT_LABEL", "action": "ADD", "content_label": "TRAGEDY"}])
         self.assertEqual(_create(ads), {"campaign": CAMP, "content_label": {"type_": "TRAGEDY"}, "negative": True})
-        self.assertEqual(_lines(out), [("Content: tragedy (excluded)", "added")])
+        self.assertEqual(_lines(out), [("Content: tragedy and conflict (excluded)", "added")])
 
     def test_location_and_brand_list_named(self):
         brands = f"customers/{CID}/sharedSets/55"

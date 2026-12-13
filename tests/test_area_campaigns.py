@@ -129,7 +129,8 @@ class EveryCampaignSettingTests(unittest.TestCase):
             _change(ads, target_roas=4)
 
     def test_a_strategy_the_campaign_type_cant_hold_is_refused_in_words(self):
-        with self.assertRaisesRegex(ValueError, "not offered for this campaign type"):
+        with self.assertRaisesRegex(ValueError, r"^Manual CPC bidding isn't offered for this campaign type; choose one of "
+                                                r"Maximize conversions \(MAXIMIZE_CONVERSIONS\), "):
             _change(SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX"})), bidding_strategy="MANUAL_CPC",
                     clear_existing_targets=True)
 
@@ -179,7 +180,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
 
     def test_ai_max_off(self):
         out = _change(SharedFake(_state({"ai_max_setting.enable_ai_max": True})), ai_max=False)
-        self.assertEqual(_lines(out), [("AI Max", "True", "False")])
+        self.assertEqual(_lines(out), [("AI Max", "on", "off")])
 
     def test_asset_automation(self):
         now = [{"asset_automation_type": "TEXT_ASSET_AUTOMATION", "asset_automation_status": "OPTED_IN"},
@@ -199,7 +200,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
                                  "shopping_setting.ignore_brand_exclusion_in_shopping_ads": False}))
         out = _change(ads, campaign_priority=2, feed_label="UK", shopping_ads_on_excluded_brands=True)
         self.assertEqual(_lines(out), [("Campaign priority", "Low", "High"), ("Feed label", "US", "UK"),
-                                       ("Shopping ads on excluded brands", "False", "True")])
+                                       ("Shopping ads on excluded brands", "off", "on")])
         self.assertIn("shopping_setting.ignore_brand_exclusion_in_shopping_ads", _update(ads)["update_mask"]["paths"])
 
     def test_inventory_filter(self):
@@ -247,7 +248,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
     def test_turn_on_brand_guidelines(self):
         ads = SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX", "brand_guidelines_enabled": False}))
         out = _change(ads, brand_guidelines=True)
-        self.assertEqual(_lines(out), [("Brand guidelines", "False", "True")])
+        self.assertEqual(_lines(out), [("Brand guidelines", "off", "on")])
         self.assertIn("can't be turned off", " ".join(out["change_items"][0]["warnings"]))
         self.assertEqual(ads.requests, [])  # Google has no preview for it: nothing is sent
         with self.assertRaisesRegex(ValueError, "can't turn brand guidelines off"):

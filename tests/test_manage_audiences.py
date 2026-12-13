@@ -241,12 +241,15 @@ class CustomSegmentEditTests(unittest.TestCase):
 
     def test_rename_type_and_description(self):
         fake = FakeServices(existing=[(321, "Trail runners")])
+        fake.values[SEGMENT] = {"type_": "INTEREST"}  # an old segment's type reads in words
         out = _call(fake, items=[{"kind": "CUSTOM_SEGMENT", "action": "UPDATE", "custom_segment_id": "321",
                                   "name": "Trail fans", "type": "SEARCH", "description": "From the blog"}])
         op = fake.requests[0]["operations"][0]
         self.assertEqual(sorted(op["update_mask"]["paths"]), ["description", "name", "type_"])
         self.assertEqual({line["field_readable"]: line["value_readable"] for line in out["change_items"]},
                          {"name": "Trail fans", "type": "People who searched these terms", "description": "From the blog"})
+        self.assertEqual({line["field_readable"]: line["original_value_readable"] for line in out["change_items"]}["type"],
+                         "People with these interests")
 
     def test_remove_is_permanent(self):
         fake = FakeServices(existing=[(321, "Trail runners")])

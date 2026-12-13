@@ -301,6 +301,34 @@ class NotSetTests(unittest.TestCase):
         self.assertEqual(_engine._readable("target_cpa_micros", 0, "USD"), "not set")
 
 
+class WordsTests(unittest.TestCase):
+    def test_a_switch_reads_on_or_off(self):
+        self.assertEqual([_engine._readable("ai_max_setting.enable_ai_max", v, "USD") for v in (True, False)], ["on", "off"])
+
+    def test_lead_form_field_words_go_only_on_the_lead_form_path(self):
+        fields = [{"input_type": "FULL_NAME"}, {"input_type": "EMAIL"}]
+        self.assertEqual(_engine._readable("lead_form_asset.fields", fields, "USD"), "full name, email")
+        self.assertNotEqual(_engine._readable("fields", fields, "USD"), "full name, email")
+
+    def test_maximize_clicks_is_named_as_google_names_it(self):
+        self.assertEqual(_engine._readable("bidding_strategy_type", "TARGET_SPEND", "USD"), "Maximize clicks")
+
+    def test_int64_digit_strings_compare_exactly(self):
+        big = 2 ** 53 + 1
+        self.assertFalse(_engine._same({"amount_micros": str(big)}, {"amount_micros": big - 1}))  # equal as floats
+        self.assertTrue(_engine._same({"amount_micros": str(big)}, {"amount_micros": big}))
+        self.assertTrue(_engine._same({"bid": 2.0, "x": [1]}, {"bid": "2", "x": [1.0]}))
+
+
+class OwnServiceMixTests(unittest.TestCase):
+    def test_an_own_service_kind_is_still_refused_beside_others_without_a_custom_send(self):
+        audience = ItemChange(resource="custom_audience", key=f"customers/{CID}/customAudiences/-1", operation="CREATE",
+                              fields={"name": "x"})
+        with self.assertRaisesRegex(ValueError, "sent on their own"):
+            _engine.run(_client(FakeAds(_budget_state())), CID, [_budget_change(18_000_000), audience], validate_only=True,
+                        checksum=None, currency="USD")
+
+
 class ListValueTests(unittest.TestCase):
     def test_a_list_of_text_assets_reads_and_compares_as_texts(self):
         read = _engine._plain([SimpleNamespace(text="A"), SimpleNamespace(text="B")])
@@ -499,6 +527,7 @@ class CreateCeilingTests(unittest.TestCase):
 
         self.assertEqual((_limits.max_amount_micros("USD"), _limits.max_cpc_bid_micros("USD")),
                          (10_000_000_000_000, 10_000_000_000))
+        _limits._factor.cache_clear()  # it warns once per currency: an earlier test may have asked already
         with self.assertLogs("google_ads_mcp.tools._limits", "WARNING") as logged:
             self.assertEqual(_limits.max_amount_micros("XYZ"), 10_000_000_000_000)  # unknown: the dollar value
         self.assertIn("XYZ", logged.output[0])

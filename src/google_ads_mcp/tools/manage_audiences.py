@@ -106,6 +106,7 @@ LABELS = {"type_": "type", "membership_status": "membership", "membership_life_s
           "lookalike_user_list.country_codes": "countries", "crm_based_user_list.upload_key_type": "matched on",
           "crm_based_user_list.data_source_type": ""}
 WORDS = {"AUTO": "Google chooses (interests or searches)", "SEARCH": "People who searched these terms",
+         "INTEREST": "People with these interests", "PURCHASE_INTENT": "People researching to buy these",
          "OPEN": "Open (adds new people)", "CLOSED": "Closed (adds no one new)",
          "REQUESTED": "Add people who visited in the last 30 days", "FINISHED": "Past visitors added",
          "FAILED": "Past visitors could not be added", "CONTACT_INFO": "Emails, phones and addresses",

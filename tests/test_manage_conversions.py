@@ -141,7 +141,7 @@ class ConversionActionTests(unittest.TestCase):
         fake = Fake()
         preview, applied = _apply(fake, items=[{"kind": "CONVERSION_ACTION", "operation": "UPDATE", "conversion_action_id": "31",
                                                 "primary": True}])
-        self.assertEqual(_lines(preview), [("primary for goal", "False", "True")])
+        self.assertEqual(_lines(preview), [("primary for goal", "off", "on")])
         self.assertEqual(fake.requests[-1]["mutate_operations"][0]["conversion_action_operation"]["update_mask"], {"paths": ["primary_for_goal"]})
         self.assertEqual(applied["status"], "APPLIED")
 
@@ -160,7 +160,7 @@ class GoalTests(unittest.TestCase):
         key = f"customers/{CID}/customerConversionGoals/PURCHASE~WEBSITE"
         fake = Fake({key: ("customer_conversion_goal", {"biddable": True})})
         preview, applied = _apply(fake, items=[{"kind": "ACCOUNT_GOAL", "category": "PURCHASE", "origin": "WEBSITE", "biddable": False}])
-        self.assertEqual(_lines(preview), [("biddable", "True", "False")])
+        self.assertEqual(_lines(preview), [("biddable", "on", "off")])
         self.assertEqual(applied["status"], "APPLIED")
 
     def test_custom_goal_on_campaign(self):

@@ -190,7 +190,8 @@ def _criterion_fields(client: Any, cid: str, item: dict[str, Any], kind: str) ->
         return fields, [f"Page {fields['webpage.criterion_name']}"]
     if kind == "CONTENT_LABEL":
         fields = settings.content_label(_need(item, "content_label", kind))
-        return fields, [f"Content: {fields['content_label.type_'].lower().replace('_', ' ')}"]
+        label = fields["content_label.type_"]
+        return fields, [f"Content: {settings.CONTENT_LABELS.get(label, label.lower().replace('_', ' '))}"]
     if kind == "LANGUAGE":
         language = _planning.language_resource(client, cid, item.get("language"))
         if language is None:

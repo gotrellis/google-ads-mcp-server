@@ -185,7 +185,7 @@ def _plan_budget(client: Any, cid: str, rec: Any, item: dict[str, Any], kind: st
     budget, _ = _budget_of(client, cid, rec)
     param = {"CAMPAIGN_BUDGET": "campaign_budget", "RAISE_BUDGET_PERFORMANCE_TOO_LOW": "raise_budget_performance_too_low"}.get(kind)
     if item.get("amount") is not None and not param:
-        raise ValueError(f"Google applies its own amount for {kind}; to set another, change the budget with manage_budgets "
+        raise ValueError(f"Google applies its own amount for a {_engine._enum_words(kind).lower()} recommendation; to set another, change the budget with manage_budgets "
                          "and dismiss this recommendation.")
     amount = _area.micros(item["amount"]) if item.get("amount") is not None else recommended
     if not amount:
@@ -497,7 +497,7 @@ def _apply_plan(client: Any, cid: str, rec: Any, item: dict[str, Any], currency:
     plan = PLANS.get(kind)
     if plan is None:
         row = recommendation_types.load().get(kind) or {"reason": "Qore doesn't know this type yet."}
-        raise ValueError(f"{kind} recommendations aren't applied here: {row['reason']} You can dismiss it.")
+        raise ValueError(f"{_engine._enum_words(kind)} recommendations aren't applied here: {row['reason']} You can dismiss it.")
     return plan(client, cid, rec, item, kind, currency)
 
 
@@ -553,7 +553,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         rec = _read(client, cid, rn)
         if operation == "DISMISS":
             planned = [ItemChange(resource="recommendation", key=rn, operation="UPDATE", fields={"dismissed": True},
-                                  entity="Recommendation", name=f"{_engine._plain(rec.type_)} recommendation")]
+                                  entity="Recommendation", name=f"{_engine._enum_words(str(_engine._plain(rec.type_)))} recommendation")]
             op: dict[str, Any] = {"resource_name": rn}
         else:
             planned, params = _apply_plan(client, cid, rec, item, currency)

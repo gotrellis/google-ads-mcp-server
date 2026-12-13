@@ -54,7 +54,7 @@ class AccountTests(unittest.TestCase):
     def test_turn_on_auto_tagging(self):
         ads = FakeAds({ACCOUNT: ("customer", {"descriptive_name": "Trellis", "auto_tagging_enabled": False})})
         proposal = _call(manage_account, ads, auto_tagging=True)
-        self.assertEqual(proposal["change_items"][0]["original_value_readable"], "False")
+        self.assertEqual(proposal["change_items"][0]["original_value_readable"], "off")
         done = _call(manage_account, ads, auto_tagging=True, validate_only=False, checksum=proposal["checksum"])
         self.assertEqual(done["status"], "APPLIED")
         self.assertEqual(ads.requests[-1]["mutate_operations"][0]["customer_operation"]["update"],

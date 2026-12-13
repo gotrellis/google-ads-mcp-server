@@ -111,7 +111,7 @@ class CampaignTests(unittest.TestCase):
             _build(_tree(_campaign(bidding_strategy="TARGET_CPA")))
 
     def test_manual_cpc_refused(self):
-        with self.assertRaisesRegex(ValueError, "MANUAL_CPC"):
+        with self.assertRaisesRegex(ValueError, "^Manual CPC bidding isn't offered"):
             _build(_tree(_campaign(bidding_strategy="MANUAL_CPC")))
 
     def test_new_customers_only_refused(self):

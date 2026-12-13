@@ -172,6 +172,7 @@ class RecommendationTests(unittest.TestCase):
             _preview(_state(), _rec("PERFORMANCE_MAX_OPT_IN", NS()))
         self.assertIn(reason, str(caught.exception))
         self.assertIn("dismiss", str(caught.exception))
+        self.assertTrue(str(caught.exception).startswith("Performance max opt in recommendations aren't applied here"))
 
     def test_sitelinks_google_lists_none_of_are_refused(self):
         rec = _rec("SITELINK_ASSET", NS(recommended_campaign_sitelink_assets=[], recommended_customer_sitelink_assets=[]))
@@ -302,14 +303,14 @@ class RecommendationTests(unittest.TestCase):
         state[CAMP][1]["network_settings.target_search_network"] = False
         ads = RecFake(state, _rec("SEARCH_PARTNERS_OPT_IN", NS()))
         out = _call(ads, RecService(), operation="APPLY", items=[{"recommendation_id": "9"}])
-        self.assertEqual(_lines(out), [("Brand", "search partners", "False", "True")])
+        self.assertEqual(_lines(out), [("Brand", "search partners", "off", "on")])
         done, _ = _confirm(ads, out, {CAMP: ("campaign", {"network_settings.target_search_network": True})})
         self.assertEqual(done["status"], "APPLIED")
 
     def test_display_expansion_opt_in(self):
         state = _state()
         state[CAMP][1]["network_settings.target_content_network"] = False
-        self.assertEqual(_lines(_preview(state, _rec("DISPLAY_EXPANSION_OPT_IN", NS()))), [("Brand", "Display network", "False", "True")])
+        self.assertEqual(_lines(_preview(state, _rec("DISPLAY_EXPANSION_OPT_IN", NS()))), [("Brand", "Display network", "off", "on")])
 
     def test_optimize_ad_rotation(self):
         state = _state()
@@ -409,7 +410,7 @@ class RecommendationTests(unittest.TestCase):
         rec = _rec("SITELINK_ASSET")
         out = _call(RecFake({REC: ("recommendation", {"dismissed": False})}, rec), RecService(), operation="DISMISS",
                     items=[{"recommendation_id": "9"}])
-        self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]], [("dismissed", "True")])
+        self.assertEqual([(line["field_readable"], line["value_readable"]) for line in out["change_items"]], [("dismissed", "on")])
 
     def test_a_created_ad_settles_applied_on_googles_answer(self):
         ad = NS(responsive_search_ad=NS(headlines=[NS(text="Shoes", pinned_field=None)], descriptions=[NS(text="Run", pinned_field=None)]))

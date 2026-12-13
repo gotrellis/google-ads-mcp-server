@@ -202,12 +202,15 @@ def _optional(a: dict[str, Any], key: str, build: Callable[[Any], Any]) -> Any:
 def bidding(a: dict[str, Any], allowed: Iterable[str] | None = None) -> Built:
     """The campaign's own bid strategy and its target (``bidding_strategy`` and the answers it takes, ``TAKES``). An
     optional target (target CPA or ROAS on the Maximize strategies, the max CPC limit) of 0 removes it."""
+    from .tools._engine import _enum_words  # the engine imports settings
+
     strategy = a["bidding_strategy"]
     if allowed is not None and strategy not in allowed:
-        raise ValueError(f"Bid strategy {strategy!r} is not offered for this campaign type; choose one of "
-                         f"{', '.join(sorted(allowed))}.")
+        raise ValueError(f"{_enum_words(str(strategy))} bidding isn't offered for this campaign type; choose one of "
+                         f"{', '.join(f'{_enum_words(s)} ({s})' for s in sorted(allowed))}.")
     if strategy not in TAKES:
-        raise ValueError(f"Bid strategy {strategy!r} is not offered.")
+        raise ValueError(f"{_enum_words(str(strategy))} bidding isn't offered; choose one of "
+                         f"{', '.join(f'{_enum_words(s)} ({s})' for s in sorted(TAKES))}.")
     fields: dict[str, Any] = {}
     if strategy == "MAXIMIZE_CONVERSIONS" and a.get("target_cpa") is not None:
         fields["maximize_conversions.target_cpa_micros"] = _optional(a, "target_cpa", lambda v: micros(v, "target CPA"))
@@ -431,6 +434,24 @@ def placement(key: str, value: Any) -> dict[str, Any]:
     if key == "app_id" and not re.fullmatch(r"[12]-.+", out):
         raise ValueError("An app id is 1-<App Store id> for iOS or 2-<package name> for Android, e.g. 2-com.example.app.")
     return {PLACEMENTS[key][0]: out}
+
+
+#: What a content exclusion is called (v26 ContentLabelType), on its change line.
+CONTENT_LABELS = {
+    "SEXUALLY_SUGGESTIVE": "sexually suggestive content", "BELOW_THE_FOLD": "below-the-fold placements",
+    "PARKED_DOMAIN": "parked domains", "JUVENILE": "juvenile, gross and bizarre content",
+    "PROFANITY": "profanity and rough language", "TRAGEDY": "tragedy and conflict", "VIDEO": "videos",
+    "VIDEO_RATING_DV_G": "videos rated G (general audiences)", "VIDEO_RATING_DV_PG": "videos rated PG (parental guidance)",
+    "VIDEO_RATING_DV_T": "videos rated T (teens)", "VIDEO_RATING_DV_MA": "videos rated MA (mature audiences)",
+    "VIDEO_NOT_YET_RATED": "videos not yet rated", "EMBEDDED_VIDEO": "embedded videos",
+    "LIVE_STREAMING_VIDEO": "live streaming videos", "SOCIAL_ISSUES": "sensitive social issues",
+    "BRAND_SUITABILITY_CONTENT_FOR_FAMILIES": "content for families", "BRAND_SUITABILITY_GAMES_FIGHTING": "fighting games",
+    "BRAND_SUITABILITY_GAMES_MATURE": "mature games", "BRAND_SUITABILITY_HEALTH_SENSITIVE": "sensitive health content",
+    "BRAND_SUITABILITY_HEALTH_SOURCE_UNDETERMINED": "health content from unconfirmed sources",
+    "BRAND_SUITABILITY_NEWS_RECENT": "recent news", "BRAND_SUITABILITY_NEWS_SENSITIVE": "sensitive news",
+    "BRAND_SUITABILITY_NEWS_SOURCE_NOT_FEATURED": "news from sources not featured by Google",
+    "BRAND_SUITABILITY_POLITICS": "politics", "BRAND_SUITABILITY_RELIGION": "religion",
+}
 
 
 def content_label(label: Any) -> dict[str, Any]:

@@ -158,8 +158,8 @@ def _nested(fields: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-#: Resources whose create and update take policy exemptions -> the operation field that wraps the keys (None: the keys
-#: sit on the operation itself).
+#: Resources that take policy exemptions -> the operation field that wraps the keys (None: the keys sit on the operation
+#: itself). An ad's create and update take them; a keyword (ad_group_criterion) only its create (``_extra``).
 EXEMPTIBLE = {"ad_group_ad": "policy_validation_parameter", "ad": "policy_validation_parameter", "ad_group_criterion": None}
 
 
@@ -198,7 +198,13 @@ ENUM_FIELDS = ("scope", "status", "match_type", "bidding_strategy_type", "advert
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
 
 
+#: Enum values whose words aren't their name's (Google's own name for the strategy).
+NAMED_ENUMS = {"TARGET_SPEND": "Maximize clicks"}
+
+
 def _enum_words(value: str) -> str:
+    if value in NAMED_ENUMS:
+        return NAMED_ENUMS[value]
     words = value.split("_")
     text = " ".join(w if w in ACRONYMS else w.lower() for w in words)
     return text[:1].upper() + text[1:]
@@ -283,11 +289,13 @@ def _offer(o: dict[str, Any]) -> str:
     return f"{o.get('header')} ({o.get('description')}): {money(price.get('amount_micros') or 0, str(price.get('currency_code') or ''))}{unit}"
 
 
+#: A path's last part (or its last parts, ``lead_form_asset.fields``, where the last alone is too common) -> its value in
+#: words.
 WORDS: dict[str, Callable[[Any], str]] = {
     "ad_schedule_targets": lambda v: ", ".join(_slot(s) for s in v) or "all days and hours",
     "percent_off": lambda v: _percent(v / 10_000),
     "price_offerings": lambda v: "; ".join(_offer(o) for o in v) or "none",
-    "fields": lambda v: ", ".join(_enum_words(str(f.get("input_type"))).lower() for f in v) or "none",  # a lead form's
+    "lead_form_asset.fields": lambda v: ", ".join(_enum_words(str(f.get("input_type"))).lower() for f in v) or "none",
     "custom_question_fields": lambda v: " | ".join(str(q.get("custom_question_text")) for q in v) or "none",
     "target_roas": lambda v: _percent(v * 100),
     "conversion_rate_modifier": lambda v: f"{(v - 1) * 100:+.4g}%",
@@ -330,10 +338,13 @@ def _readable(path: str, value: Any, currency: str) -> str:
     value = _comparable(value)
     last = path.rsplit(".", 1)[-1]
     # A proto read returns its type's default for a field not set: "" , UNSPECIFIED, 0.
+    if isinstance(value, bool):  # a switch
+        return "on" if value else "off"
     if value is None or value == "" or value in UNSET_ENUMS or (last in ZERO_UNSET and not value):
         return CLEARED.get(last, "not set")
-    if last in WORDS and not isinstance(value, bool):
-        return WORDS[last](value)
+    words = next((w for k, w in WORDS.items() if path == k or path.endswith("." + k)), None)
+    if words is not None:
+        return words(value)
     if last in ENUM_FIELDS and isinstance(value, str) and value.isupper():
         return _enum_words(value)
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
@@ -711,9 +722,10 @@ def _message(value: Any) -> Any:
         return {k: v for k, v in out.items() if v not in (None, "", 0, [], {}) and v not in UNSET_ENUMS}
     if isinstance(value, list):
         return [_message(v) for v in value]
+    # Whole numbers as int (exact for int64 micros, where a float would round past 2**53); 2.0 and "2" compare equal.
     if isinstance(value, str) and re.fullmatch(r"-?\d+", value):
-        return float(value)
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else value
+        return int(value)
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
@@ -849,7 +861,7 @@ def run(
 
     ``send`` replaces the Mutate call for changes Google makes another way (applying a recommendation): it returns
     (item index -> Google's refusal, results). Google has no dry run for those, so the preview is built from reads
-    alone. ``exemptions`` (policy violation keys) go on every create and update of an ad or keyword.
+    alone. ``exemptions`` (policy violation keys) go on every create and update of an ad, and every keyword create.
     """
     if not items:
         raise ValueError("Give at least one item to change.")

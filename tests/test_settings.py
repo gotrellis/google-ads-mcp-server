@@ -138,7 +138,7 @@ class TestTargetRoas(unittest.TestCase):
 
 class TestBidding(unittest.TestCase):
     def test_a_channel_limits_the_strategies(self):
-        with self.assertRaisesRegex(ValueError, "not offered for this campaign type"):
+        with self.assertRaisesRegex(ValueError, "^Manual CPC bidding isn't offered for this campaign type"):
             settings.fields(["bidding_strategy"], {"bidding_strategy": "MANUAL_CPC", "advertising_channel_type": "PERFORMANCE_MAX"}, CID)
         self.assertEqual(settings.fields(["bidding_strategy"], {"bidding_strategy": "MANUAL_CPM", "advertising_channel_type": "DISPLAY"},
                                          CID), ({"manual_cpm": {}}, ["manual_cpm"]))
