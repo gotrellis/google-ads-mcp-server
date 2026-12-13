@@ -235,6 +235,17 @@ class AssetEditTests(unittest.TestCase):
         self.assertEqual([next(iter(op)) for op in _ops(ads)],
                          ["asset_operation", "campaign_asset_operation", "campaign_asset_operation"])
 
+    def test_the_same_existing_asset_twice_in_an_asset_group_is_linked_once(self):
+        ads = FakeAds(self._state())
+        _call(manage_assets, ads, items=[{"kind": "ASSET", "action": "ADD", "level": "ASSET_GROUP", "asset_group_id": "5",
+                                          "asset_id": "71", "field_type": "HEADLINE"}] * 2)
+        self.assertEqual([next(iter(op)) for op in _ops(ads)], ["asset_group_asset_operation"])
+
+    def test_a_lead_form_not_found_says_so(self):
+        with self.assertRaisesRegex(ValueError, "^Lead form 80 was not found in this account.$"):
+            _call(manage_assets, self._lead_form(), items=[{"kind": "LEAD_FORM", "action": "UPDATE", "level": "CAMPAIGN",
+                                                            "campaign_id": "11", "asset_id": "80", "fields": ["EMAIL"]}])
+
     def _lead_form(self):
         form = f"customers/{CID}/assets/79"
         return FakeAds(self._state(**{form: ("asset", {"lead_form_asset.headline": "Get a quote", "lead_form_asset.fields": [

@@ -279,8 +279,10 @@ def _update(client: Any, cid: str, item: dict[str, Any], kind: str, currency: st
     elif kind in LINKED:
         fields = _fields(kind, item, cid, currency, partial=True)[0]
         if "lead_form_asset.fields" in fields:
-            now = _area.current(client, cid, "asset", asset, ["lead_form_asset.fields"]).get("lead_form_asset.fields")
-            if _input_types(now) != _input_types(fields["lead_form_asset.fields"]):
+            read = _area.current(client, cid, "asset", asset, ["lead_form_asset.fields"])
+            if not read:
+                raise ValueError(f"Lead form {asset.rsplit('/', 1)[-1]} was not found in this account.")
+            if _input_types(read.get("lead_form_asset.fields")) != _input_types(fields["lead_form_asset.fields"]):
                 raise ValueError(LEAD_FORM_REORDER)
     else:
         raise ValueError("Say which kind of asset it is (SITELINK, CALLOUT, PROMOTION...) to change it.")

@@ -162,6 +162,10 @@ class MinimumsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "business name"):
             _build(_tree(campaign=_campaign(business_name=None)))
 
+    def test_business_name_is_checked_by_the_shared_builder(self):
+        with self.assertRaisesRegex(ValueError, r": A business name is 26 characters; the most is 25\."):
+            _build(_tree(campaign=_campaign(business_name="x" * 26)))
+
     def test_brand_assets_not_in_the_group_with_brand_guidelines(self):
         with self.assertRaisesRegex(ValueError, "brand guidelines"):
             _build(_tree(group=_group(business_name="Acme Shoes")))

@@ -80,7 +80,11 @@ def _brand(links: _Links, a: dict[str, Any], ref: str, *, required: bool) -> Non
     """Business name and logos (on the campaign with brand guidelines, else on each asset group)."""
     launch, where = links.launch, links.where
     if a.get("business_name"):
-        links.add(launch.text(_text(a["business_name"], f"{where}: the business name", BUSINESS_NAME_CHARS), ref),
+        try:  # the shared builder (D68), the refusal placed
+            name = settings.business_name(a["business_name"])[1]
+        except ValueError as error:
+            raise ValueError(f"{where}: {error}") from None
+        links.add(launch.text(name, ref),
                   "BUSINESS_NAME", "business name", f"{ref}.business_name")
     elif required:
         raise ValueError(f"{where} needs a business name (up to {BUSINESS_NAME_CHARS} characters).")
