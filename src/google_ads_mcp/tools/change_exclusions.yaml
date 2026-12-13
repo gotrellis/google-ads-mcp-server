@@ -192,11 +192,6 @@ BiddingSeasonalityAdjustment:
 BiddingDataExclusion:
   scope: "out by decision: a seasonality adjustment or data exclusion is created for campaigns or for campaign types (manage_bid_strategies ADD) and its scope is not changed afterwards: the tool says to remove it and add a new one"
 
-ExperimentArm:
-  asset_groups.asset_group: "out by decision: testing asset variations inside a Performance Max campaign (asset-level experiments) is set up in Google Ads; manage_experiments tests campaign settings"
-  asset_groups.asset_group_assets: "out by decision: testing asset variations inside a Performance Max campaign (asset-level experiments) is set up in Google Ads; manage_experiments tests campaign settings"
-  asset_testing_info.asset_variation_infos: "out by decision: testing asset variations inside a Performance Max campaign (asset-level experiments) is set up in Google Ads; manage_experiments tests campaign settings"
-
 Customer:
   call_reporting_setting.call_conversion_action: "out by decision: call reporting is account-level call tracking set up once in Google Ads (Admin > Account settings) together with call conversions; it is not a setting Qore changes"
   call_reporting_setting.call_conversion_reporting_enabled: "out by decision: call reporting is account-level call tracking set up once in Google Ads (Admin > Account settings) together with call conversions; it is not a setting Qore changes"

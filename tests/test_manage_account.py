@@ -125,14 +125,43 @@ class ExperimentTests(unittest.TestCase):
     def test_schedule_reads_async_errors_back(self):
         key = f"customers/{CID}/experiments/3"
         ads = FakeAds({key: ("experiment", {"name": "Broad test", "status": "SETUP"})})
+        calls = []
         service = NS(schedule_experiment=lambda **kw: NS(),
-                     list_experiment_async_errors=lambda **kw: [NS(message="The start date is in the past.")])
+                     list_experiment_async_errors=lambda **kw: calls.append(1) or ([NS(message="The start date is in the past.")] if len(calls) > 1 else []))
         client = NS(get_service=lambda name: service if name == "ExperimentService" else ads)
         proposal = _call(manage_experiments, ads, client, operation="SCHEDULE", items=[{"experiment_id": "3"}])
         done = _call(manage_experiments, ads, client, operation="SCHEDULE", items=[{"experiment_id": "3"}], validate_only=False,
                      checksum=proposal["checksum"])
         self.assertEqual(done["results"][0]["outcome"], "not_applied")
         self.assertIn("start date is in the past", done["results"][0]["reason"])
+
+    def test_an_error_from_an_earlier_attempt_is_not_this_sends(self):
+        key = f"customers/{CID}/experiments/3"
+        ads = FakeAds({key: ("experiment", {"name": "Broad test", "status": "SETUP"})})
+        service = NS(schedule_experiment=lambda **kw: NS(), list_experiment_async_errors=lambda **kw: [NS(message="Old problem.")])
+        client = NS(get_service=lambda name: service if name == "ExperimentService" else ads)
+        items = [{"experiment_id": "3"}]
+        proposal = _call(manage_experiments, ads, client, operation="SCHEDULE", items=items)
+        done = _call(manage_experiments, ads, client, operation="SCHEDULE", items=items, validate_only=False, checksum=proposal["checksum"])
+        self.assertEqual(done["results"][0]["outcome"], "unknown")
+
+    def test_end_and_promote_do_not_read_async_errors(self):
+        key = f"customers/{CID}/experiments/3"
+        for operation in ("END", "PROMOTE"):
+            ads = FakeAds({key: ("experiment", {"name": "Broad test", "status": "ENABLED"})})
+
+            def boom(**kw):
+                raise AssertionError("read errors")
+            service = NS(end_experiment=lambda **kw: NS(), promote_experiment=lambda **kw: NS(), list_experiment_async_errors=boom)
+            client = NS(get_service=lambda name: service if name == "ExperimentService" else ads)
+            proposal = _call(manage_experiments, ads, client, operation=operation, items=[{"experiment_id": "3"}])
+            done = _call(manage_experiments, ads, client, operation=operation, items=[{"experiment_id": "3"}], validate_only=False,
+                         checksum=proposal["checksum"])
+            self.assertEqual(done["results"][0]["outcome"], "unknown")
+
+    def test_graduate_without_budgets_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r"GRADUATE needs budgets: \[\{campaign_id, budget_id\}\]"):
+            _call(manage_experiments, FakeAds({}), operation="GRADUATE", items=[{"experiment_id": "3"}])
 
     def test_graduate_sends_the_budgets(self):
         key = f"customers/{CID}/experiments/3"
@@ -145,6 +174,88 @@ class ExperimentTests(unittest.TestCase):
         _call(manage_experiments, ads, client, operation="GRADUATE", items=items, validate_only=False, checksum=proposal["checksum"])
         self.assertEqual(seen[0], {"experiment": key, "campaign_budget_mappings": [
             {"experiment_campaign": f"customers/{CID}/campaigns/77", "campaign_budget": f"customers/{CID}/campaignBudgets/5"}]})
+
+
+class ExperimentTypeTests(unittest.TestCase):
+    """Each accepted type builds the data it needs; the rest are refused in words."""
+
+    def _create(self, channel="SEARCH", confirm=True, **more):
+        ads = CreatingFake({CAMPAIGN: ("campaign", {"name": "Brand", "advertising_channel_type": channel}),
+                            f"customers/{CID}/campaigns/12": ("campaign", {"name": "Other"}),
+                            f"customers/{CID}/assets/31": ("asset", {"text_asset.text": "Free returns"}),
+                            f"customers/{CID}/assetGroups/5": ("asset_group", {"name": "Rugs"})})
+        item = {"name": "T", "campaign_id": "11", "traffic_split_percent": 50, "start_date": "2027-01-10", "end_date": "2027-02-10", **more}
+        proposal = _call(manage_experiments, ads, operation="CREATE", items=[item])
+        if not confirm:
+            return ads, proposal
+        done = _call(manage_experiments, ads, operation="CREATE", items=[item], validate_only=False, checksum=proposal["checksum"])
+        ops = ads.requests[-1]["mutate_operations"]
+        return ads, proposal, done, ops[0]["experiment_operation"]["create"], [o["experiment_arm_operation"]["create"] for o in ops[1:]]
+
+    def test_compare_campaigns_needs_the_other_campaign(self):
+        with self.assertRaisesRegex(ValueError, "compare_campaign_id"):
+            self._create(experiment_type="COMPARE_CAMPAIGNS")
+        _, proposal, done, exp, arms = self._create(experiment_type="COMPARE_CAMPAIGNS", compare_campaign_id="12")
+        self.assertEqual(exp["type_"], "COMPARE_CAMPAIGNS")
+        self.assertEqual((arms[0]["campaigns"], arms[1]["campaigns"]), ([CAMPAIGN], [f"customers/{CID}/campaigns/12"]))
+        self.assertEqual({r["outcome"] for r in done["results"]}, {"applied"})
+        self.assertIn('\\"Other\\"', json.dumps(proposal["change_items"]))
+
+    def test_pmax_replacement_of_a_shopping_campaign(self):
+        with self.assertRaisesRegex(ValueError, "needs pmax"):
+            self._create("SHOPPING", experiment_type="PMAX_REPLACEMENT_SHOPPING")
+        with self.assertRaisesRegex(ValueError, "Shopping campaign"):
+            self._create("SEARCH", experiment_type="PMAX_REPLACEMENT_SHOPPING", pmax={"budget": 50, "bidding_strategy_type": "MAXIMIZE_CONVERSIONS"})
+        pmax = {"budget": 50, "bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "target_roas": 400}
+        _, _, done, exp, arms = self._create("SHOPPING", experiment_type="PMAX_REPLACEMENT_SHOPPING", pmax=pmax)
+        self.assertEqual(arms[1]["performance_max_experiment_arm_info"]["experimental_performance_max_campaign_settings"],
+                         {"budget_amount_micros": 50_000_000, "bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "target_roas": 4.0})
+        self.assertEqual(done["status"], "APPLIED")
+
+    def test_optimize_assets_in_an_asset_group(self):
+        with self.assertRaisesRegex(ValueError, "asset_group_id and assets"):
+            self._create("PERFORMANCE_MAX", experiment_type="OPTIMIZE_ASSETS")
+        assets = [{"asset_id": "31", "field_type": "HEADLINE"}]
+        _, proposal, done, exp, arms = self._create("PERFORMANCE_MAX", experiment_type="OPTIMIZE_ASSETS", asset_group_id="5", assets=assets,
+                                                    subtype="COMPARE_ASSETS")
+        group = f"customers/{CID}/assetGroups/5"
+        self.assertEqual(exp["optimize_assets_experiment"], {"optimize_assets_experiment_subtype": "COMPARE_ASSETS"})
+        self.assertEqual(arms[0]["asset_groups"], [{"asset_group": group}])
+        self.assertEqual(arms[1]["asset_groups"], [{"asset_group": group, "asset_group_assets": [
+            {"asset": f"customers/{CID}/assets/31", "field_type": "HEADLINE"}]}])
+        text = json.dumps(proposal["change_items"])
+        self.assertIn('Free returns', text)
+        self.assertIn('Rugs', text)
+        self.assertEqual(done["status"], "APPLIED")
+
+    def test_optimize_assets_on_ads(self):
+        variations = [{"ad_group_id": "7", "ad_id": "88", "assets": [{"asset_id": "31", "field_type": "HEADLINE", "action": "ADD"}]}]
+        _, _, _, _, arms = self._create("SEARCH", experiment_type="OPTIMIZE_ASSETS", ad_variations=variations)
+        self.assertEqual(arms[1]["asset_testing_info"]["asset_variation_infos"], [{
+            "base_ad_group": f"customers/{CID}/adGroups/7", "base_ad": f"customers/{CID}/adGroupAds/7~88",
+            "asset_details": [{"asset": f"customers/{CID}/assets/31", "field_type": "HEADLINE", "asset_detail_operation": "ADD"}]}])
+        variations[0]["assets"][0]["action"] = "SWAP"
+        with self.assertRaisesRegex(ValueError, "ADD or REMOVE"):
+            self._create("SEARCH", experiment_type="OPTIMIZE_ASSETS", ad_variations=variations)
+
+    def test_types_google_sets_itself(self):
+        for kind, channel in (("ADOPT_AI_MAX", "SEARCH"), ("ADOPT_BROAD_MATCH_KEYWORDS", "SEARCH"),
+                              ("PMAX_TEXT_CUSTOMIZATION_FINAL_URL_EXPANSION", "PERFORMANCE_MAX")):
+            with self.subTest(kind=kind):
+                _, _, done, exp, arms = self._create(channel, experiment_type=kind)
+                self.assertEqual(exp["type_"], kind)
+                self.assertEqual(done["status"], "APPLIED")
+                with self.assertRaisesRegex(ValueError, "Google sets what it tests"):
+                    self._create(channel, experiment_type=kind, changes={"final_url_suffix": "a=1"})
+                with self.assertRaisesRegex(ValueError, "campaign"):
+                    self._create("SHOPPING", experiment_type=kind)
+
+    def test_unsupported_and_unknown_types_are_refused_in_words(self):
+        for kind in ("YOUTUBE_CUSTOM", "HOTEL_CUSTOM", "AD_VARIATION", "SMART_MATCHING", "SEARCH_AUTOMATED_BIDDING_STRATEGY"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "made in Google Ads. Here: SEARCH_CUSTOM"):
+                self._create(experiment_type=kind)
+        with self.assertRaisesRegex(ValueError, "not a Google experiment type"):
+            self._create(experiment_type="FUNKY")
 
 
 class LabelOnAdTests(unittest.TestCase):
