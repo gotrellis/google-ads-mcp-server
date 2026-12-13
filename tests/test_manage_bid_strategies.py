@@ -91,6 +91,15 @@ class PortfolioTests(unittest.TestCase):
                          ("Portfolio bid strategy", "its own Maximize conversions", "Brand ROAS"))
         self.assertIn("Already on it: Shoes", line["warnings"][1])
 
+    def test_attach_refuses_a_portfolio_the_campaign_type_cant_use(self):
+        state = _state()
+        state[CAMP][1].update(bidding_strategy="", bidding_strategy_type="MAXIMIZE_CONVERSIONS", advertising_channel_type="VIDEO")
+        with self.assertRaisesRegex(ValueError, '"Brand ROAS" is a Target ROAS portfolio, which a video campaign can\'t use; '
+                                                "choose a portfolio of Maximize conversions, Target CPA"):
+            _call(Fake(state), operation="ATTACH", items=[{"kind": "PORTFOLIO", "campaign_id": "11", "strategy_id": "5"}])
+        state[CAMP][1]["advertising_channel_type"] = "SHOPPING"  # Shopping takes Target ROAS
+        _call(Fake(state), operation="ATTACH", items=[{"kind": "PORTFOLIO", "campaign_id": "11", "strategy_id": "5"}])
+
     def test_detach_needs_a_strategy_of_its_own(self):
         with self.assertRaisesRegex(ValueError, "needs a strategy of its own"):
             _call(Fake(_state()), operation="DETACH", items=[{"kind": "PORTFOLIO", "campaign_id": "11"}])
@@ -120,6 +129,12 @@ class EventTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "14 days"):
             _call(Fake({}), operation="ADD", items=[{"kind": "SEASONALITY", "name": "x", "start": "2026-11-01", "end": "2026-11-20",
                                                      "conversion_rate_change": 10, "channels": ["SEARCH"]}])
+
+    def test_performance_max_channel_points_at_campaign_ids(self):
+        # v26: "The supported advertising channel types are DISPLAY, SEARCH and SHOPPING" (seasonality and exclusions)
+        with self.assertRaisesRegex(ValueError, "For Performance Max or other campaigns, give their campaign_ids"):
+            _call(Fake({}), operation="ADD", items=[{"kind": "SEASONALITY", "name": "x", "start": "2026-11-01", "end": "2026-11-02",
+                                                     "conversion_rate_change": 10, "channels": ["PERFORMANCE_MAX"]}])
 
     def test_data_exclusion(self):
         ads = Fake({})

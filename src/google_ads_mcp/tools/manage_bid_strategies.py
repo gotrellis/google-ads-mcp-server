@@ -13,7 +13,7 @@ from typing import Any
 from mcp.types import TextContent, Tool
 
 from .. import settings
-from . import _area, manage_campaigns
+from . import _area, _engine, manage_campaigns
 from ._engine import ItemChange
 
 _LIMITS = {"cpc_bid_floor_micros": "Lowest CPC bid", "cpc_bid_ceiling_micros": "Highest CPC bid"}
@@ -144,7 +144,7 @@ def _update(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:
         raise ValueError(f"Portfolio strategy {rn} was not found in this account.")
     strategy = str(now.get("type_") or "")
     if strategy not in settings.PORTFOLIO_TAKES:
-        raise ValueError(f"This portfolio strategy is {manage_campaigns._words(strategy)}, which Qore doesn't change.")
+        raise ValueError(f"This portfolio strategy is {manage_campaigns.strategy_words(strategy)}, which Qore doesn't change.")
     answers = _answers(item, strategy, settings.PORTFOLIO_TAKES[strategy])
     if strategy == "TARGET_IMPRESSION_SHARE" and answers:  # Google takes the three together: keep those not given
         answers.setdefault("impression_share_location", now.get("target_impression_share.location"))
@@ -183,10 +183,15 @@ def _portfolio_name(client: Any, cid: str, rn: str) -> str:
 
 def _campaign_now(client: Any, cid: str, item: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     key = f"customers/{cid}/campaigns/{_area.digits(item.get('campaign_id'), 'campaign_id')}"
-    now = _area.current(client, cid, "campaign", key, ["name", "advertising_channel_type", *manage_campaigns._BIDDING_READ])
+    now = _area.current(client, cid, "campaign", key, ["name", "advertising_channel_type", *manage_campaigns.BIDDING_READ])
     if not now:
         raise ValueError(f"Campaign {key} was not found in this account.")
     return key, now
+
+
+#: A portfolio type -> the campaign strategy it stands for, where Google names them apart (a portfolio's target CPA
+#: is Maximize conversions with a target on a campaign of its own).
+PORTFOLIO_AS = {"TARGET_CPA": "MAXIMIZE_CONVERSIONS", "TARGET_ROAS": "MAXIMIZE_CONVERSION_VALUE"}
 
 
 def _attach(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:
@@ -194,10 +199,18 @@ def _attach(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:
     rn = _strategy_rn(cid, item)
     if now.get("bidding_strategy") == rn:
         raise ValueError("The campaign is on this portfolio strategy already.")
-    target = _area.current(client, cid, "bidding_strategy", rn, ["name"])
+    target = _area.current(client, cid, "bidding_strategy", rn, ["name", "type_"])
     if not target:
         raise ValueError(f"Portfolio strategy {rn} was not found in this account.")
-    own = manage_campaigns._words(str(now.get("bidding_strategy_type") or ""))
+    channel, kind = str(now.get("advertising_channel_type") or ""), str(_engine._plain(target.get("type_")) or "")
+    offered = settings.BIDDING.get(channel)
+    if offered and kind and kind not in _engine.UNSET_ENUMS and PORTFOLIO_AS.get(kind, kind) not in offered and kind not in offered:
+        usable = sorted(k for k in settings.PORTFOLIO_TAKES if PORTFOLIO_AS.get(k, k) in offered or k in offered)
+        raise ValueError(f'"{target["name"]}" is a {manage_campaigns.strategy_words(kind)} portfolio, which a '
+                         f"{_engine._enum_words(channel).lower()} campaign can't use"
+                         + (f"; choose a portfolio of {', '.join(manage_campaigns.strategy_words(k) for k in usable)}"
+                            if usable else "") + ", or set the campaign's own strategy with manage_campaigns.")
+    own = manage_campaigns.strategy_words(str(now.get("bidding_strategy_type") or ""))
     here = _campaigns_on(client, cid, rn)
     warnings = [f"Moves the campaign from {'another portfolio strategy' if now.get('bidding_strategy') else f'its own {own}'} onto "
                 f"\"{target['name']}\"; Google relearns for up to 7 days."]
@@ -219,7 +232,7 @@ def _detach(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:
         raise ValueError("A campaign taken off a portfolio needs a strategy of its own: give bidding_strategy (and its target), "
                          "e.g. MAXIMIZE_CONVERSIONS.")
     channel = str(now.get("advertising_channel_type") or "")
-    change = manage_campaigns._bidding({**item, "bidding_strategy": str(item["bidding_strategy"]).upper()},
+    change = manage_campaigns.bidding_change({**item, "bidding_strategy": str(item["bidding_strategy"]).upper()},
                                        {**now, "bidding_strategy": "", "bidding_strategy_type": ""}, channel)
     name = _portfolio_name(client, cid, portfolio)
     others = [n for n in _campaigns_on(client, cid, portfolio) if n != now.get("name")]
@@ -228,7 +241,7 @@ def _detach(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:
     change.expect = {**change.expect, "bidding_strategy": None}
     change.shown_as = {portfolio: name}
     change.warnings = [f"Takes the campaign off portfolio \"{name}\" onto its own "
-                       f"{manage_campaigns._words(str(item['bidding_strategy']).upper())}; Google relearns for up to 7 days."
+                       f"{manage_campaigns.strategy_words(str(item['bidding_strategy']).upper())}; Google relearns for up to 7 days."
                        + (f" {len(others)} other campaign{'' if len(others) == 1 else 's'} stay on it." if others else "")]
     return change
 
@@ -262,7 +275,8 @@ def _scope(client: Any, cid: str, item: dict[str, Any]) -> dict[str, Any]:
         return {"scope": "CAMPAIGN", "campaigns": [f"customers/{cid}/campaigns/{_area.digits(i, 'campaign id')}" for i in ids]}
     wanted = [str(c).upper() for c in channels]
     if not set(wanted) <= {"SEARCH", "DISPLAY", "SHOPPING"}:
-        raise ValueError("channels are SEARCH, DISPLAY or SHOPPING: Google takes no others.")
+        raise ValueError("channels are SEARCH, DISPLAY or SHOPPING: Google takes no others (v26). For Performance Max "
+                         "or other campaigns, give their campaign_ids.")
     return {"scope": "CHANNEL", "advertising_channel_types": wanted}
 
 

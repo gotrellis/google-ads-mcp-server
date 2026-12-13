@@ -89,7 +89,7 @@ WORDS = {"target_cpa": "target CPA", "target_roas": "target ROAS", "roas_toleran
          "max_cpc_limit": "max CPC limit", "target_cpc": "target CPC", "enhanced_cpc": "enhanced CPC",
          "target_frequency": "target frequency", **dict.fromkeys(settings.TAKES["TARGET_IMPRESSION_SHARE"], "target impression share")}
 BRAND_COLOURS = ("brand_guidelines.main_color", "brand_guidelines.accent_color")
-_BIDDING_READ = ["bidding_strategy_type", "bidding_strategy", *(path for path, _ in TARGETS),
+BIDDING_READ = ["bidding_strategy_type", "bidding_strategy", *(path for path, _ in TARGETS),
                  "target_impression_share.location", "target_impression_share.cpc_bid_ceiling_micros",
                  "maximize_conversion_value.target_roas_tolerance_percent_millis", "manual_cpc.enhanced_cpc_enabled",
                  "target_cpm.target_frequency_goal.target_count", "target_cpm.target_frequency_goal.time_unit"]
@@ -180,11 +180,11 @@ def _day(value: Any, what: str) -> str:
         raise ValueError(f"{what} must be YYYY-MM-DD.") from None
 
 
-def _words(strategy: str) -> str:
+def strategy_words(strategy: str) -> str:
     return _engine._enum_words(strategy) if strategy else "no strategy"
 
 
-def _bidding(item: dict[str, Any], now: dict[str, Any], channel: str) -> ItemChange:
+def bidding_change(item: dict[str, Any], now: dict[str, Any], channel: str) -> ItemChange:
     """The bidding part of one campaign's change: its fields, the strategy it expects and its warnings."""
     if channel not in settings.BIDDING:
         raise ValueError(f"Qore changes the bid strategy of {', '.join(settings.BIDDING)} campaigns; this campaign is "
@@ -200,7 +200,7 @@ def _bidding(item: dict[str, Any], now: dict[str, Any], channel: str) -> ItemCha
     for key in given:
         if key not in settings.TAKES.get(strategy, ()):
             raise ValueError(f"{strategy} has no {WORDS[key]}; leave it out, or pick the strategy that takes it." if switch
-                             else f"This campaign bids with {_words(kind)}, which has no {WORDS[key]}; switch bidding_strategy.")
+                             else f"This campaign bids with {strategy_words(kind)}, which has no {WORDS[key]}; switch bidding_strategy.")
     answers: dict[str, Any] = {"bidding_strategy": strategy, **{k: item[k] for k in given}}
     if not switch and strategy == "TARGET_IMPRESSION_SHARE":  # Google takes the three together: keep those not given
         answers.setdefault("impression_share_location", now.get("target_impression_share.location"))
@@ -216,7 +216,7 @@ def _bidding(item: dict[str, Any], now: dict[str, Any], channel: str) -> ItemCha
     if dropped and not item.get("clear_existing_targets"):
         raise ValueError(f"Switching to {strategy} would drop the campaign's {', '.join(dropped)}; give the new value or "
                          "clear_existing_targets=true.")
-    warnings = [f"Switches the bid strategy from {_words(kind)} to {_words(strategy)}; Google relearns for up to 7 days."]
+    warnings = [f"Switches the bid strategy from {strategy_words(kind)} to {strategy_words(strategy)}; Google relearns for up to 7 days."]
     if dropped:
         warnings.append(f"Removes the campaign's {', '.join(dropped)}.")
     return ItemChange(resource="campaign", key="", operation="UPDATE", fields=fields, write_only=empty,
@@ -340,14 +340,14 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
     channel = ""
     if bidding or given:
         colours = BRAND_COLOURS if {"main_color", "accent_color"} & set(given) else ()  # the one not given is kept
-        paths = ["advertising_channel_type", *(_BIDDING_READ if bidding else []),
+        paths = ["advertising_channel_type", *(BIDDING_READ if bidding else []),
                  *(p for k in given for p in settings.SETTINGS[k].paths), *colours]
         now = _area.current(client, cid, "campaign", key, list(dict.fromkeys(paths)))
         if not now:
             raise ValueError(f"Campaign {campaign_id} was not found in this account.")
         channel = str(now.get("advertising_channel_type") or "")
 
-    change = _bidding(item, now, channel) if bidding else ItemChange(resource="campaign", key=key, operation="UPDATE")
+    change = bidding_change(item, now, channel) if bidding else ItemChange(resource="campaign", key=key, operation="UPDATE")
     change.key, change.entity, change.name_field, change.labels = key, "Campaign", "name", LABELS
     fields = change.fields
     if item.get("status") is not None:
