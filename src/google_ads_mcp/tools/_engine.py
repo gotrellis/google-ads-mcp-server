@@ -81,6 +81,8 @@ class ItemChange:
     on_new: bool = False
     #: Extra fields of the operation itself, beside the resource (a policy exemption on a new ad or keyword).
     operation_extra: dict[str, Any] = field(default_factory=dict)
+    #: A value (a resource name) -> what a person calls it, on the item's change lines (a custom goal by its name).
+    shown_as: dict[str, str] = field(default_factory=dict)
     #: Where the item sits in a launch tree (``ad_groups[0].keywords[2]``), echoed on its result and refusal.
     ref: str = ""
     #: A removal Google can't undo (``_area.removal``): its change line says ``"permanent": true``.
@@ -184,8 +186,7 @@ def money(micros: Any, currency: str) -> str:
 
 #: Fields whose values are Google's enums: shown as words ("Target CPA", "Exact"), never a person's own text.
 ENUM_FIELDS = ("status", "match_type", "bidding_strategy_type", "advertising_channel_type", "positive_geo_target_type",
-               "negative_geo_target_type", "location", "contains_eu_political_advertising", "goal_config_level",
-               "time_unit")
+               "negative_geo_target_type", "location", "contains_eu_political_advertising", "time_unit")
 ACRONYMS = {"CPA", "CPC", "CPM", "CPV", "ROAS", "URL"}
 
 
@@ -214,6 +215,7 @@ WORDS: dict[str, Callable[[Any], str]] = {
     "location_fraction_micros": lambda v: _percent(v / 10_000),
     "target_roas_tolerance_percent_millis": lambda v: _percent(v / 1000),
     "campaign_priority": lambda v: {0: "Low", 1: "Medium", 2: "High"}.get(v, str(v)),
+    "goal_config_level": lambda v: {"CUSTOMER": "the account's goals", "CAMPAIGN": "this campaign's own goals"}.get(v, v),
     "asset_automation_settings": lambda v: ", ".join(
         f"{_AUTOMATION_WORDS.get(s.get('asset_automation_type'), s.get('asset_automation_type'))} "
         f"{'on' if s.get('asset_automation_status') == 'OPTED_IN' else 'off'}" for s in v) or "none",
@@ -226,15 +228,18 @@ WORDS: dict[str, Callable[[Any], str]] = {
 }
 #: What a cleared field (sent empty, read back empty) means.
 CLEARED = {"end_date_time": "no end date"}
+#: Fields where 0 is Google's "not set" (a proto read returns 0, never None, for one not set); a priority of 0 is Low.
+ZERO_UNSET = ("target_roas", "location_fraction_micros", "target_roas_tolerance_percent_millis", "target_count")
+#: Google's enum values that mean nothing is set.
+UNSET_ENUMS = ("UNSPECIFIED", "UNKNOWN")
 
 
 def _readable(path: str, value: Any, currency: str) -> str:
     value = _comparable(value)
     last = path.rsplit(".", 1)[-1]
-    if value is None:
+    # A proto read returns its type's default for a field not set: "" , UNSPECIFIED, 0.
+    if value is None or value == "" or value in UNSET_ENUMS or (last in ZERO_UNSET and not value):
         return CLEARED.get(last, "not set")
-    if last == "target_roas" and not value:
-        return "not set"
     if last in WORDS and not isinstance(value, bool):
         return WORDS[last](value)
     if last in ENUM_FIELDS and isinstance(value, str) and value.isupper():
@@ -246,6 +251,10 @@ def _readable(path: str, value: Any, currency: str) -> str:
     if isinstance(value, list | dict):
         return json.dumps(value, sort_keys=True, default=str)
     return str(value)
+
+
+def _shown_as(item: ItemChange, path: str, value: Any, currency: str) -> str:
+    return item.shown_as.get(value, "") if isinstance(value, str) and value in item.shown_as else _readable(path, value, currency)
 
 
 def _field_label(path: str) -> str:
@@ -433,11 +442,11 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "entity_readable": item.entity or item.resource,
                     "primary_key_readable": item.name or item.key,
                     "field_readable": item.labels.get(path) or _field_label(path),
-                    "value_readable": _readable(path, value, currency),
+                    "value_readable": _shown_as(item, path, value, currency),
                     "original_value_readable": (
                         "" if item.operation == "CREATE" or item.on_new
                         else "none" if path.endswith("bid_modifier") and not now.get(path)
-                        else _readable(path, now.get(path), currency)
+                        else _shown_as(item, path, now.get(path), currency)
                     ),
                     "item_key": item.key,
                     "warnings": list(item.warnings),

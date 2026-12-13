@@ -74,7 +74,7 @@ LABELS = {
     "shopping_setting.disable_product_feed": "Product feed off",
     "frequency_caps": "Frequency caps",
     "view_through_conversion_optimization_enabled": "View-through conversion optimization",
-    "goal_config_level": "Conversion goals from",
+    "goal_config_level": "Conversion goals used",
     "custom_conversion_goal": "Custom conversion goal",
 }
 #: An existing target a switch would drop: (where the campaign holds it, what it is called).
@@ -96,7 +96,8 @@ _BIDDING_READ = ["bidding_strategy_type", "bidding_strategy", *(path for path, _
 EMPTY_STRATEGIES = ("manual_cpm", "manual_cpv", "target_cpv")
 _SETTING_PATHS = {p for key in (*settings.CAMPAIGN_KEYS, *settings.BID_KEYS) for p in settings.SETTINGS[key].paths}
 OWN_KEYS = ("campaign_id", "status", "name", "start_date", "end_date", "campaign_budget_id", "bidding_strategy",
-            "clear_existing_targets", "conversion_goals", "custom_conversion_goal_id", "brand_guidelines", "inventory_filter")
+            "clear_existing_targets", "conversion_goals", "custom_conversion_goal_id", "brand_guidelines", "inventory_filter",
+            "brand_inclusions")
 KEYS = frozenset({*OWN_KEYS, *settings.BID_KEYS, *settings.CAMPAIGN_KEYS})
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
@@ -120,7 +121,7 @@ TOOL = Tool(
         "location_exclude_type, eu_political_ads, ai_max, text_customization, final_url_expansion, video_enhancement, "
         "image_enhancement, landing_page_images, sourced_videos, audience_mode, tracking_template, final_url_suffix, "
         "custom_parameters, term_exclusions, messaging_restrictions, excluded_account_assets, main_color, accent_color, "
-        "font, brand_guidelines (true only, alone in its call: can't be turned off), campaign_priority, feed_label, "
+        "font, brand_inclusions (AI Max: the whole list of brand list ids to show for), brand_guidelines (true only, alone in its call: can't be turned off), campaign_priority, feed_label, "
         "local_products, shopping_ads_on_excluded_brands, product_feed, inventory_filter (Shopping: [{dimension, value}], "
         "the whole filter), frequency_caps, view_through_optimization, campaign_budget_id (move onto another budget), "
         "conversion_goals (biddable on/off), custom_conversion_goal_id (null: the account's goals). Only the keys given "
@@ -200,7 +201,8 @@ def _bidding(item: dict[str, Any], now: dict[str, Any], channel: str) -> ItemCha
         answers.setdefault("impression_share_location", now.get("target_impression_share.location"))
         answers.setdefault("impression_share_percent", (now.get("target_impression_share.location_fraction_micros") or 0) / 10_000)
         answers.setdefault("impression_share_max_cpc", (now.get("target_impression_share.cpc_bid_ceiling_micros") or 0) / 1e6)
-    fields, empty = settings.bidding(answers, settings.BIDDING[channel])
+    # The channel's set limits a switch only: a campaign keeps a strategy Google no longer offers for new ones.
+    fields, empty = settings.bidding(answers, settings.BIDDING[channel] if switch else None)
     if not switch:  # only what was asked: not the strategy's own message, not the inputs kept
         asked = {p for k in given for p in settings.SETTINGS[k].paths}
         return ItemChange(resource="campaign", key="", operation="UPDATE",
@@ -281,6 +283,46 @@ def _brand_guidelines(client: Any, arguments: dict[str, Any], cid: str, items: l
     return [TextContent(type="text", text=json.dumps(_engine.compact(answer) if arguments.get("compact") else answer))]
 
 
+def _custom_goal(client: Any, cid: str, campaign_id: str, goal_id: Any) -> ItemChange:
+    """The campaign bids for one custom conversion goal, or (``None``) for the account's goals; goals by their names."""
+    key = f"customers/{cid}/conversionGoalCampaignConfigs/{campaign_id}"
+    goal = {"goal_config_level": "CUSTOMER", "custom_conversion_goal": None} if goal_id is None else {
+        "goal_config_level": "CAMPAIGN",
+        "custom_conversion_goal": f"customers/{cid}/customConversionGoals/{_area.digits(goal_id, 'custom_conversion_goal_id')}"}
+    now = _area.current(client, cid, "conversion_goal_campaign_config", key, ["custom_conversion_goal"])
+    goals = [rn for rn in (goal["custom_conversion_goal"], now.get("custom_conversion_goal")) if rn]
+    found = _area.names(client, cid, goals)
+    return ItemChange(resource="conversion_goal_campaign_config", key=key, operation="UPDATE", fields=goal,
+                      entity="Campaign conversion goals", name=f"campaign {campaign_id}", labels=LABELS,
+                      shown_as={rn: _area.called(found, rn, "custom goal") for rn in goals},
+                      warnings=["Changes what the bid strategy optimises for; Google may relearn for up to 7 days."])
+
+
+def _brand_inclusions(client: Any, cid: str, campaign_id: str, key: str, lists: Any) -> list[ItemChange]:
+    """The brand lists the campaign's ads show for (AI Max brand inclusions), as the whole set: lists not given are
+    detached, new ones attached; an empty list detaches every one. Exclusions stay ``manage_targeting``'s."""
+    if not isinstance(lists, list) or len(lists) > 10:
+        raise ValueError("brand_inclusions is the whole list of brand list ids to show ads for (up to 10; [] removes them).")
+    wanted = {settings.brand_list(cid, _area.digits(i, "A brand list id"))["brand_list.shared_set"] for i in lists}
+    service = client.get_service("GoogleAdsService")
+    query = ("SELECT campaign_criterion.resource_name, campaign_criterion.brand_list.shared_set FROM campaign_criterion "
+             f"WHERE campaign_criterion.campaign = '{key}' AND campaign_criterion.type = 'BRAND_LIST' "
+             "AND campaign_criterion.negative = FALSE")
+    rows = _planning.with_retry(lambda: list(service.search(customer_id=cid, query=query)))
+    there = {row.campaign_criterion.brand_list.shared_set: row.campaign_criterion.resource_name for row in rows}
+    found = _area.names(client, cid, sorted(wanted | set(there)))
+    out = [ItemChange(resource="campaign_criterion", key=rn, operation="REMOVE", entity="Brand inclusion",
+                      name=_area.called(found, shared_set, "brand list"), reads=["status"])
+           for shared_set, rn in sorted(there.items()) if shared_set not in wanted]
+    for n, shared_set in enumerate(sorted(wanted - set(there)), 1):
+        out.append(ItemChange(resource="campaign_criterion", key=f"customers/{cid}/campaignCriteria/{campaign_id}~-{n}",
+                              operation="CREATE", fields={"campaign": key, **settings.brand_list(cid, shared_set.rsplit("/", 1)[-1]),
+                                                          "negative": False},
+                              entity="Brand inclusion", name=_area.called(found, shared_set, "brand list"),
+                              labels={"negative": ""}))
+    return out
+
+
 def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
     """One item's changes: the campaign's own, then its conversion goals and inventory filter."""
     campaign_id = _area.digits(item.get("campaign_id"), "campaign_id")
@@ -337,16 +379,11 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
             name=f"{category} / {origin}",
             warnings=["Changes what the bid strategy optimises for; Google may relearn for up to 7 days."]))
     if "custom_conversion_goal_id" in item:
-        goal_id = item["custom_conversion_goal_id"]
-        goal = {"goal_config_level": "CUSTOMER", "custom_conversion_goal": None} if goal_id is None else {
-            "goal_config_level": "CAMPAIGN",
-            "custom_conversion_goal": f"customers/{cid}/customConversionGoals/{_area.digits(goal_id, 'custom_conversion_goal_id')}"}
-        out.append(ItemChange(
-            resource="conversion_goal_campaign_config", key=f"customers/{cid}/conversionGoalCampaignConfigs/{campaign_id}",
-            operation="UPDATE", fields=goal, entity="Campaign conversion goals", name=f"campaign {campaign_id}", labels=LABELS,
-            warnings=["Changes what the bid strategy optimises for; Google may relearn for up to 7 days."]))
+        out.append(_custom_goal(client, cid, campaign_id, item["custom_conversion_goal_id"]))
     if "inventory_filter" in item:
         out += _inventory_filter(client, cid, campaign_id, key, item["inventory_filter"])
+    if "brand_inclusions" in item:
+        out += _brand_inclusions(client, cid, campaign_id, key, item["brand_inclusions"])
     if not out:
         raise ValueError(f"Campaign {campaign_id}: nothing to change.")
     return out
@@ -360,6 +397,6 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     if any("brand_guidelines" in item for item in items):
         return _brand_guidelines(client, arguments, cid, items)
     changes = [change for item in items for change in _campaign(client, cid, item)]
-    # A filter is replaced by removing the old one and creating the new: both or neither, or the campaign would
-    # advertise every product in between.
+    # A filter (or set of brand inclusions) is replaced by removing the old and creating the new: both or neither, or
+    # the campaign would advertise every product (or for every brand) in between.
     return _area.respond(client, arguments, cid, changes, atomic=any(c.resource == "campaign_criterion" for c in changes))

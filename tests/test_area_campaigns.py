@@ -10,7 +10,7 @@ import re
 import unittest
 from types import SimpleNamespace
 
-from google_ads_mcp.tools import manage_budgets, manage_campaigns
+from google_ads_mcp.tools import _engine, manage_budgets, manage_campaigns
 from tests.test_engine import CID, FakeAds, _client, _row
 
 CAMP = f"customers/{CID}/campaigns/11"
@@ -22,9 +22,11 @@ class SharedFake(FakeAds):
     """Also answers 'campaigns on this budget' and 'this campaign's inventory filter' queries."""
 
     def search(self, customer_id, query):
-        if "campaign_criterion.type = 'LISTING_SCOPE'" in query:
+        kind = re.search(r"campaign_criterion\.type = '(\w+)'", query)
+        if kind:
             return [_row("campaign_criterion", rn, values) for rn, (res, values) in self.state.items()
-                    if res == "campaign_criterion" and values.get("type") == "LISTING_SCOPE" and values.get("campaign") in query]
+                    if res == "campaign_criterion" and values.get("type") == kind.group(1) and values.get("campaign") in query
+                    and not ("negative = FALSE" in query and values.get("negative"))]
         m = re.search(r"campaign\.campaign_budget = '([^']+)'", query)
         if m:
             return [
@@ -127,7 +129,9 @@ class EveryCampaignSettingTests(unittest.TestCase):
                     clear_existing_targets=True)
 
     def test_target_impression_share(self):
-        ads = SharedFake(_state({"maximize_conversions.target_cpa_micros": 0}))
+        ads = SharedFake(_state({"maximize_conversions.target_cpa_micros": 0, "target_impression_share.location": "UNSPECIFIED",
+                                 "target_impression_share.location_fraction_micros": 0,
+                                 "target_impression_share.cpc_bid_ceiling_micros": 0}))  # a live read's defaults
         out = _change(ads, bidding_strategy="TARGET_IMPRESSION_SHARE", impression_share_location="TOP_OF_PAGE",
                       impression_share_percent=65, impression_share_max_cpc=3)
         self.assertEqual(_lines(out), [
@@ -151,6 +155,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
         self.assertEqual(_lines(out), [("end date", "2027-01-31 23:59:59", "no end date")])
         self.assertEqual(_update(ads)["update_mask"], {"paths": ["end_date_time"]})
         self.assertIsNone(_update(ads)["update"]["end_date_time"])
+        self.assertEqual(_engine._readable("end_date_time", "", "USD"), "no end date")  # a live read of no end date
 
     def test_location_option(self):
         ads = SharedFake(_state({"geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST"}))
@@ -158,7 +163,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
         self.assertEqual(_lines(out), [("Location option", "Presence or interest", "Presence")])
 
     def test_url_options(self):
-        ads = SharedFake(_state({"url_custom_parameters": []}))
+        ads = SharedFake(_state({"url_custom_parameters": [], "tracking_url_template": "", "final_url_suffix": ""}))
         out = _change(ads, tracking_template="{lpurl}?src=qore", final_url_suffix="utm_source=google",
                       custom_parameters=[{"key": "season", "value": "winter"}])
         self.assertEqual(_lines(out), [
@@ -185,10 +190,11 @@ class EveryCampaignSettingTests(unittest.TestCase):
 
     def test_shopping_priority_and_feed_label(self):
         ads = SharedFake(_state({"advertising_channel_type": "SHOPPING", "shopping_setting.campaign_priority": 0,
-                                 "shopping_setting.feed_label": "US"}))
+                                 "shopping_setting.feed_label": "US",
+                                 "shopping_setting.ignore_brand_exclusion_in_shopping_ads": False}))
         out = _change(ads, campaign_priority=2, feed_label="UK", shopping_ads_on_excluded_brands=True)
         self.assertEqual(_lines(out), [("Campaign priority", "Low", "High"), ("Feed label", "US", "UK"),
-                                       ("Shopping ads on excluded brands", "not set", "True")])
+                                       ("Shopping ads on excluded brands", "False", "True")])
         self.assertIn("shopping_setting.ignore_brand_exclusion_in_shopping_ads", _update(ads)["update_mask"]["paths"])
 
     def test_inventory_filter(self):
@@ -213,7 +219,8 @@ class EveryCampaignSettingTests(unittest.TestCase):
 
     def test_cpm_and_cpv_on_video(self):
         ads = SharedFake(_state({"advertising_channel_type": "VIDEO", "bidding_strategy_type": "MANUAL_CPV",
-                                 "maximize_conversions.target_cpa_micros": 0}))
+                                 "maximize_conversions.target_cpa_micros": 0, "target_cpm.target_frequency_goal.target_count": 0,
+                                 "target_cpm.target_frequency_goal.time_unit": "UNSPECIFIED"}))
         out = _change(ads, bidding_strategy="TARGET_CPM", target_frequency={"count": 3, "time_unit": "WEEK"})
         self.assertEqual(_lines(out), [("Bid strategy", "Manual CPV", "Target CPM"),
                                        ("Target frequency", "not set", "3"), ("Target frequency per", "not set", "Week")])
@@ -225,7 +232,7 @@ class EveryCampaignSettingTests(unittest.TestCase):
 
     def test_brand_colors(self):
         ads = SharedFake(_state({"advertising_channel_type": "PERFORMANCE_MAX", "brand_guidelines.main_color": "#000000",
-                                 "brand_guidelines.accent_color": "#ffffff"}))
+                                 "brand_guidelines.accent_color": "#ffffff", "brand_guidelines.predefined_font_family": ""}))
         out = _change(ads, main_color="#112233", font="Lato")
         self.assertEqual(_lines(out), [("Brand main colour", "#000000", "#112233"), ("Brand accent colour", "#ffffff", "#ffffff"),
                                        ("Brand font", "not set", "Lato")])
@@ -281,11 +288,42 @@ class EveryCampaignSettingTests(unittest.TestCase):
         self.assertEqual(_update(ads)["update_mask"], {"paths": ["target_spend.cpc_bid_ceiling_micros"]})
 
     def test_custom_conversion_goal(self):
-        ads = SharedFake(_state(**{f"customers/{CID}/conversionGoalCampaignConfigs/11": (
-            "conversion_goal_campaign_config", {"goal_config_level": "CUSTOMER"})}))
+        ads = SharedFake(_state(**{
+            f"customers/{CID}/conversionGoalCampaignConfigs/11": (
+                "conversion_goal_campaign_config", {"goal_config_level": "CUSTOMER", "custom_conversion_goal": ""}),
+            f"customers/{CID}/customConversionGoals/555": ("custom_conversion_goal", {"name": "Purchases only"})}))
         out = _change(ads, custom_conversion_goal_id="555")
-        self.assertEqual(_lines(out), [("Conversion goals from", "Customer", "Campaign"),
-                                       ("Custom conversion goal", "not set", f"customers/{CID}/customConversionGoals/555")])
+        self.assertEqual(_lines(out), [("Conversion goals used", "the account's goals", "this campaign's own goals"),
+                                       ("Custom conversion goal", "not set", 'custom goal "Purchases only"')])
+
+    def test_a_target_alone_keeps_a_strategy_outside_the_switch_set(self):
+        for channel, kind, item, line in (
+            ("SEARCH", "TARGET_CPA", {"target_cpa": 50}, ("Target CPA", "40.00 USD", "50.00 USD")),
+            ("SEARCH", "TARGET_ROAS", {"target_roas": 400}, ("Target ROAS", "350%", "400%")),
+            ("DISPLAY", "TARGET_CPA", {"target_cpa": 50}, ("Target CPA", "40.00 USD", "50.00 USD")),
+        ):
+            with self.subTest(channel=channel, kind=kind):
+                ads = SharedFake(_state({"advertising_channel_type": channel, "bidding_strategy_type": kind,
+                                         "maximize_conversions.target_cpa_micros": 0, "target_cpa.target_cpa_micros": 40_000_000,
+                                         "target_roas.target_roas": 3.5}))
+                self.assertEqual(_lines(_change(ads, **item)), [line])
+
+    def test_brand_inclusions_are_the_whole_list(self):
+        old = f"customers/{CID}/campaignCriteria/11~31"
+        ads = SharedFake(_state(**{
+            old: ("campaign_criterion", {"type": "BRAND_LIST", "campaign": CAMP, "negative": False, "status": "ENABLED",
+                                         "brand_list.shared_set": f"customers/{CID}/sharedSets/901"}),
+            f"customers/{CID}/campaignCriteria/11~32": ("campaign_criterion", {
+                "type": "BRAND_LIST", "campaign": CAMP, "negative": True, "brand_list.shared_set": f"customers/{CID}/sharedSets/903"}),
+            f"customers/{CID}/sharedSets/901": ("shared_set", {"name": "Our brands"}),
+            f"customers/{CID}/sharedSets/902": ("shared_set", {"name": "Partner brands"})}))
+        out = _change(ads, brand_inclusions=["902"])
+        ops = ads.requests[0]["mutate_operations"]
+        self.assertEqual(ops[0], {"campaign_criterion_operation": {"remove": old}})  # the exclusion (903) is left alone
+        self.assertEqual(ops[1]["campaign_criterion_operation"]["create"],
+                         {"campaign": CAMP, "brand_list": {"shared_set": f"customers/{CID}/sharedSets/902"}, "negative": False})
+        self.assertEqual([(line["operation"], line["primary_key_readable"]) for line in out["change_items"]],
+                         [("REMOVE", 'brand list "Our brands"'), ("CREATE", 'brand list "Partner brands"')])
 
     def test_other_operations_point_to_the_launch(self):
         with self.assertRaises(ValueError) as caught:
