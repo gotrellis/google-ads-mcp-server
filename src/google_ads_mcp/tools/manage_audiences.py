@@ -304,9 +304,9 @@ def _list_fields(client: Any, cid: str, kind: str, item: dict[str, Any], rn: str
     elif rn is None and kind == "REMARKETING_LIST":
         fields["membership_status"] = "OPEN"
     if item.get("eligible_for_search") is not None:
-        fields["eligible_for_search"] = bool(item["eligible_for_search"])
+        fields["eligible_for_search"] = settings.switch(item["eligible_for_search"], "eligible_for_search")
     if kind == "REMARKETING_LIST":
-        if item.get("include_past_visitors"):
+        if settings.switch(item.get("include_past_visitors"), "include_past_visitors"):
             fields["rule_based_user_list.prepopulation_status"] = "REQUESTED"
         fields |= _remarketing(client, cid, rn, item, where, now or {})
     elif kind == "COMBINED_AUDIENCE":

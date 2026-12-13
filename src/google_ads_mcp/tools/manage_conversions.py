@@ -26,6 +26,7 @@ from google.ads.googleads.v26.enums.types.value_rule_geo_location_match_type imp
 from google.ads.googleads.v26.enums.types.value_rule_operation import ValueRuleOperationEnum
 from mcp.types import TextContent, Tool
 
+from .. import settings
 from . import _area, _engine
 from ._engine import ItemChange
 from ._errors import google_ads_error_message
@@ -179,13 +180,13 @@ def _conversion_action(client: Any, cid: str, item: dict[str, Any], currency: st
         if item.get(ask) is not None:
             fields[path] = int(_number(item[ask], ask, over_zero=True))
     if item.get("primary") is not None:
-        fields["primary_for_goal"] = bool(item["primary"])
+        fields["primary_for_goal"] = settings.switch(item["primary"], "primary")
     if item.get("default_value") is not None:
         fields["value_settings.default_value"] = _number(item["default_value"], "default_value")
         if currency:
             fields["value_settings.default_currency_code"] = currency
     if item.get("always_use_default_value") is not None:
-        fields["value_settings.always_use_default_value"] = bool(item["always_use_default_value"])
+        fields["value_settings.always_use_default_value"] = settings.switch(item["always_use_default_value"], "always_use_default_value")
     labels = {"value_settings.default_currency_code": "", "type": "", "primary_for_goal": "primary for goal",
               "value_settings.default_value": "default value", "value_settings.always_use_default_value": "always use the default value"}
     if op == "ADD":

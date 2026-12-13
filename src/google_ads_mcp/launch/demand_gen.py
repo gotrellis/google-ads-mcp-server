@@ -197,9 +197,9 @@ def _ad_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: i
         raise ValueError(f"{where}: the campaign sets locations and languages for all its ad groups; leave them out here.")
     key = _rn(cid, "adGroups", launch.ids.next())
     fields: dict[str, Any] = {"name": name, "campaign": campaign_key, "status": "PAUSED",
-                              "optimized_targeting_enabled": bool(a["optimized_targeting"])}
-    if a["optimized_targeting"]:
-        fields["exclude_demographic_expansion"] = bool(a["exclude_demographic_expansion"])
+                              "optimized_targeting_enabled": settings.switch(a["optimized_targeting"], "optimized_targeting")}
+    if fields["optimized_targeting_enabled"]:
+        fields["exclude_demographic_expansion"] = settings.switch(a["exclude_demographic_expansion"], "exclude_demographic_expansion")
     controls = "demand_gen_ad_group_settings.channel_controls"
     if a["channels"] == "SELECTED":  # all seven are sent, as Google asks
         if not isinstance(a["selected_channels"], list | tuple):
@@ -270,7 +270,8 @@ def _campaign(launch: Launch, answers: dict[str, Any]) -> tuple[list[ItemChange]
     a = _require("demand_gen_campaign", answers, "The campaign")
     refuse_lifecycle(a)
     fields = next(i for i in items if i.resource == "campaign").fields
-    ad_group_level, feed = bool(a["upgraded_targeting"]), bool(a["product_feed"])
+    ad_group_level = settings.switch(a["upgraded_targeting"], "upgraded_targeting")
+    feed = settings.switch(a["product_feed"], "product_feed")
     fields["demand_gen_campaign_settings.upgraded_targeting"] = ad_group_level
     if feed:
         fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))

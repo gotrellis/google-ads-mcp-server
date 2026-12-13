@@ -250,9 +250,10 @@ def _add(client: Any, cid: str, item: dict[str, Any], kind: str, parent: tuple[s
          pending: list[tuple[ItemChange, _area.Parts]]) -> ItemChange:
     fields, parts = _criterion_fields(client, cid, item, kind)
     word = "A custom segment" if item.get("custom_audience_id") else _word(kind)
-    if item.get("exclude") and (kind in TARGET_ONLY or item.get("custom_audience_id")):
+    exclude = settings.switch(item.get("exclude"), "exclude")
+    if exclude and (kind in TARGET_ONLY or item.get("custom_audience_id")):
         raise ValueError(f"{word} can't be excluded: Google only targets it.")
-    negative = kind in EXCLUDE_ONLY or bool(item.get("exclude"))
+    negative = kind in EXCLUDE_ONLY or exclude
     fields = {parent[0]: parent[1], **fields, **({"negative": True} if negative else {})}
     if item.get("bid_adjustment") is not None:
         if negative or kind == "LANGUAGE":

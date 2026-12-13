@@ -89,7 +89,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     fields, _ = settings.fields(("tracking_template", "final_url_suffix"), arguments, cid)
     warnings = []
     if arguments.get("auto_tagging") is not None:
-        fields["auto_tagging_enabled"] = bool(arguments["auto_tagging"])
+        fields["auto_tagging_enabled"] = settings.switch(arguments["auto_tagging"], "auto_tagging")
         if not fields["auto_tagging_enabled"]:
             warnings.append("Without auto-tagging, clicks carry no Google click id and Analytics can't attribute them to Google Ads.")
     if not fields:

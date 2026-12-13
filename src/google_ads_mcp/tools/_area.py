@@ -11,6 +11,7 @@ from mcp.types import TextContent
 # Re-exported: every area tool reads them as _area.digits / _area.micros.
 from ..settings import digits as digits
 from ..settings import micros as micros
+from .. import settings
 from . import _engine, _planning
 from ._engine import ItemChange
 
@@ -291,7 +292,7 @@ def respond(
         validate_only=arguments.get("validate_only", True) is not False,
         checksum=arguments.get("checksum"),
         currency=str(arguments.get("_account_currency") or ""),
-        allow_large_change=bool(arguments.get("allow_large_change")),
+        allow_large_change=settings.switch(arguments.get("allow_large_change"), "allow_large_change"),
         atomic=atomic,
         exemptions=exemptions(arguments),
     )

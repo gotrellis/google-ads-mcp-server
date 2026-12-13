@@ -214,7 +214,7 @@ def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, c
             items.append(ItemChange(
                 resource="campaign_conversion_goal", operation="UPDATE", on_new=True,
                 key=_rn(cid, "campaignConversionGoals", f"{campaign_id}~{goal['category']}~{goal['origin']}"),
-                fields={"biddable": bool(goal["biddable"])},
+                fields={"biddable": settings.switch(goal["biddable"], "biddable")},
                 name=f"conversion goal {goal['category']} ({goal['origin']}) on '{name}'",
             ))
 
@@ -348,7 +348,7 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
         fields["target_cpa_micros"] = micros(a["target_cpa_override"], f"{where} target CPA")
     fields.update(settings.fields(["target_roas_override"], a, cid)[0])
     if "search_term_matching" in group and group["search_term_matching"] is not None:
-        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not bool(group["search_term_matching"])
+        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not settings.switch(group["search_term_matching"], "search_term_matching")
     if a.get("audience_mode"):
         fields["targeting_setting.target_restrictions"] = [
             {"targeting_dimension": "AUDIENCE", "bid_only": a["audience_mode"] == "OBSERVATION"}]

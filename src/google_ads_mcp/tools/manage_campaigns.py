@@ -376,7 +376,7 @@ def _campaign(client: Any, cid: str, item: dict[str, Any]) -> list[ItemChange]:
             raise ValueError("conversion goal category and origin must be Google's names, e.g. PURCHASE / WEBSITE.")
         out.append(ItemChange(
             resource="campaign_conversion_goal", key=f"customers/{cid}/campaignConversionGoals/{campaign_id}~{category}~{origin}",
-            operation="UPDATE", fields={"biddable": bool(goal["biddable"])}, entity="Campaign conversion goal",
+            operation="UPDATE", fields={"biddable": settings.switch(goal["biddable"], "biddable")}, entity="Campaign conversion goal",
             name=f"{category} / {origin}",
             warnings=["Changes what the bid strategy optimises for; Google may relearn for up to 7 days."]))
     if "custom_conversion_goal_id" in item:

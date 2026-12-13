@@ -110,13 +110,13 @@ def _campaign(launch: Launch, answers: dict[str, Any], group: dict[str, Any]) ->
     budget, campaign, rest = head[0], head[1], head[2:]  # campaign_items gives the new budget, then the campaign
     launch.assets += [i for i in rest if i.resource == "asset"]  # new sitelinks and callouts go before the campaign too
     rest = [i for i in rest if i.resource != "asset"]
-    fields, brand_on, retail = campaign.fields, bool(a["brand_guidelines"]), bool(a.get("retail"))
+    fields, brand_on, retail = campaign.fields, settings.switch(a["brand_guidelines"], "brand_guidelines"), settings.switch(a.get("retail"), "retail")
     fields["brand_guidelines_enabled"] = brand_on
     keys = [*settings.AUTOMATION, "main_color", "accent_color", "font"]
     if retail:
         fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
         keys += ["feed_label", "shopping_ads_on_excluded_brands"]
-    answers = {**a, "shopping_ads_on_excluded_brands": bool(a.get("shopping_ads_on_excluded_brands"))}
+    answers = {**a, "shopping_ads_on_excluded_brands": settings.switch(a.get("shopping_ads_on_excluded_brands"), "shopping_ads_on_excluded_brands")}
     own, hidden = settings.fields(keys, answers, launch.cid)
     fields.update(own)
     campaign.write_only += hidden

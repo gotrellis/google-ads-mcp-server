@@ -166,6 +166,30 @@ class TestFields(unittest.TestCase):
             self.assertTrue(setting.paths, key)
 
 
+class TestSwitch(unittest.TestCase):
+    """A yes/no input is true/false or "true"/"false": a sheet's "false" must never turn a setting on (I2)."""
+
+    def test_string_false_is_off(self):
+        built, _ = settings.fields(["ai_max", "product_feed", "search_partners", "view_through_optimization"],
+                                   {"ai_max": "false", "product_feed": "FALSE", "search_partners": " False ",
+                                    "view_through_optimization": "true"}, CID)
+        self.assertEqual(built, {"ai_max_setting.enable_ai_max": False, "shopping_setting.disable_product_feed": True,
+                                 "network_settings.target_search_network": False,
+                                 "view_through_conversion_optimization_enabled": True})
+
+    def test_anything_else_is_refused(self):
+        for value in ("no", "0", 0, 1, "yes", "", [True]):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "ai_max must be true or false"):
+                settings.fields(["ai_max"], {"ai_max": value}, CID)
+
+    def test_bidding_and_brand_switches(self):
+        self.assertEqual(settings.bidding({"bidding_strategy": "MANUAL_CPC", "enhanced_cpc": "false"}),
+                         ({"manual_cpc.enhanced_cpc_enabled": False}, []))
+        built, _ = settings.fields(["shopping_ads_on_excluded_brands"],
+                                   {"shopping_ads_on_excluded_brands": "false", "advertising_channel_type": "SHOPPING"}, CID)
+        self.assertEqual(built, {"shopping_setting.ignore_brand_exclusion_in_shopping_ads": False})
+
+
 class TestSameAsLaunch(unittest.TestCase):
     def test_every_tree_field_comes_from_settings(self):
         before = json.loads(FIXTURE.read_text(encoding="utf-8"))

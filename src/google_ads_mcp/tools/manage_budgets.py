@@ -111,7 +111,7 @@ def budget_change(client: Any, cid: str, budget: str, item: dict[str, Any]) -> I
     if item.get("delivery_method") is not None:
         fields["delivery_method"], labels["delivery_method"] = _delivery(item["delivery_method"]), "delivery"
     if item.get("shared") is not None:
-        if not item["shared"]:
+        if not settings.switch(item["shared"], "shared"):
             raise ValueError("Google can't make a shared budget unshared.")
         fields["explicitly_shared"], labels["explicitly_shared"] = True, "shared by several campaigns"
         shown |= {"True": "yes", "False": "no"}
@@ -136,7 +136,7 @@ def _create(cid: str, index: int, item: dict[str, Any]) -> ItemChange:
     if not name:
         raise ValueError("A new budget needs a name.")
     amount = _area.micros(item.get("amount"))
-    fields: dict[str, Any] = {"name": name, "explicitly_shared": bool(item.get("shared", True))}
+    fields: dict[str, Any] = {"name": name, "explicitly_shared": settings.switch(item.get("shared", True), "shared")}
     if _period(item) == "TOTAL":
         fields.update(total_amount_micros=amount, period="CUSTOM_PERIOD")
     else:

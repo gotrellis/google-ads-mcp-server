@@ -236,7 +236,7 @@ def bidding(a: dict[str, Any], allowed: Iterable[str] | None = None) -> Built:
             "target_impression_share.cpc_bid_ceiling_micros": micros(a["impression_share_max_cpc"], "maximum CPC"),
         }
     elif strategy == "MANUAL_CPC" and a.get("enhanced_cpc") is not None:
-        fields["manual_cpc.enhanced_cpc_enabled"] = bool(a["enhanced_cpc"])
+        fields["manual_cpc.enhanced_cpc_enabled"] = switch(a["enhanced_cpc"], "enhanced_cpc")
     elif strategy == "TARGET_CPM" and a.get("target_frequency"):
         goal = a["target_frequency"]
         if not isinstance(goal, dict) or not str(goal.get("count", "")).isdigit() or goal.get("time_unit") not in ("WEEK", "MONTH"):
@@ -884,9 +884,19 @@ def _current(a: dict[str, Any], path: str) -> Any:
     return (a.get("current") or {}).get(path)
 
 
+def switch(value: Any, what: str) -> bool:
+    """A yes/no input: JSON true/false or the strings "true"/"false" (any case). Anything else is refused, so a sheet's
+    "false" or "no" never turns a setting on. An absent switch (None) reads as off, as it did before."""
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    raise ValueError(f"{what} must be true or false, not {str(value)[:40]!r}.")
+
+
 def _flag(key: str, path: str) -> Setting:
     """A yes/no campaign setting that is one field."""
-    return Setting(key, "Campaign", (path,), lambda a, cid: ({path: bool(a[key])}, []))
+    return Setting(key, "Campaign", (path,), lambda a, cid: ({path: switch(a[key], key)}, []))
 
 
 def _choice(key: str, path: str, options: tuple[str, ...]) -> Setting:
@@ -1010,13 +1020,13 @@ def _ads_on_excluded_brands(a: dict[str, Any], cid: str) -> Built:
     """Performance Max keeps the switch in its own settings, Shopping in its Shopping setting (``advertising_channel_type``
     rides in the answers; a launch of Performance Max is the default)."""
     if a.get("advertising_channel_type", "PERFORMANCE_MAX") == "SHOPPING":
-        return {"shopping_setting.ignore_brand_exclusion_in_shopping_ads": bool(a["shopping_ads_on_excluded_brands"])}, []
+        return {"shopping_setting.ignore_brand_exclusion_in_shopping_ads": switch(a["shopping_ads_on_excluded_brands"], "shopping_ads_on_excluded_brands")}, []
     return {"pmax_campaign_settings.brand_targeting_overrides.ignore_exclusions_for_shopping_ads":
-            bool(a["shopping_ads_on_excluded_brands"])}, []
+            switch(a["shopping_ads_on_excluded_brands"], "shopping_ads_on_excluded_brands")}, []
 
 
 def _product_feed(a: dict[str, Any], cid: str) -> Built:
-    return {"shopping_setting.disable_product_feed": not bool(a["product_feed"])}, []
+    return {"shopping_setting.disable_product_feed": not switch(a["product_feed"], "product_feed")}, []
 
 
 CAP_EVENTS, CAP_UNITS, CAP_LEVELS = ("IMPRESSION", "VIDEO_VIEW"), ("DAY", "WEEK", "MONTH"), ("CAMPAIGN", "AD_GROUP", "AD_GROUP_AD")

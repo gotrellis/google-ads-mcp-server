@@ -618,5 +618,5 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
 
     answer = _engine.run(client, cid, changes, validate_only=arguments.get("validate_only", True) is not False,
                          checksum=arguments.get("checksum"), currency=currency,
-                         allow_large_change=bool(arguments.get("allow_large_change")), send=send)
+                         allow_large_change=settings.switch(arguments.get("allow_large_change"), "allow_large_change"), send=send)
     return [TextContent(type="text", text=json.dumps(answer))]

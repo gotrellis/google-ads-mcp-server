@@ -168,13 +168,13 @@ def _settings(client: Any, cid: str, key: str, item: dict[str, Any], where: str)
         fields["ad_rotation_mode"] = rotation
     fields.update(settings.fields(settings.URL_OPTIONS, item, cid)[0])
     if item.get("optimized_targeting") is not None:
-        fields["optimized_targeting_enabled"] = bool(item["optimized_targeting"])
+        fields["optimized_targeting_enabled"] = settings.switch(item["optimized_targeting"], "optimized_targeting")
     if item.get("exclude_demographic_expansion") is not None:
-        if item.get("optimized_targeting") is False:
+        if fields.get("optimized_targeting_enabled") is False:
             raise ValueError(f"{where}: exclude_demographic_expansion needs optimized targeting on.")
-        fields["exclude_demographic_expansion"] = bool(item["exclude_demographic_expansion"])
+        fields["exclude_demographic_expansion"] = settings.switch(item["exclude_demographic_expansion"], "exclude_demographic_expansion")
     if item.get("ai_max_search_term_matching") is not None:
-        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not bool(item["ai_max_search_term_matching"])
+        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not settings.switch(item["ai_max_search_term_matching"], "ai_max_search_term_matching")
     if item.get("excluded_parent_assets") is not None:
         fields.update(settings.fields(["excluded_account_assets"], {"excluded_account_assets": item["excluded_parent_assets"]}, cid)[0])
     if item.get("audience_mode") is not None:

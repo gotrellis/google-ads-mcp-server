@@ -119,7 +119,7 @@ def _flatten(tree: dict[str, Any] | None) -> list[_Node]:
             if dim == "custom_label" and index not in INDEXES:
                 raise ValueError(f"{here}: a custom label needs its index, one of {', '.join(INDEXES)}.")
             grand = child.get("children") or []
-            excluded = bool(child.get("excluded"))
+            excluded = settings.switch(child.get("excluded"), "excluded")
             if grand and excluded:
                 raise ValueError(f"{here} is excluded and split; only a last group can be excluded.")
             out.append(_Node(here, dim, value, level, index, child.get("bid"), excluded, me, not grand, child.get("id"),

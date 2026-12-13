@@ -17,6 +17,7 @@ from mcp.types import TextContent, Tool
 
 from ..launch import listing_groups, performance_max, shopping, steps
 from ..launch import tree as launch_tree
+from .. import settings
 from . import _area, _engine
 from ._errors import google_ads_error_message
 from ._planning import with_retry
@@ -306,7 +307,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             "message": "These parts of the launch break Google's rules; nothing was sent. Fix them and preview again.",
         }))]
     _exemptions(items, arguments.get("exempt_policy_keys") or [])
-    _budget_sanity(client, cid, items, bool(arguments.get("allow_large_change")),
+    _budget_sanity(client, cid, items, settings.switch(arguments.get("allow_large_change"), "allow_large_change"),
                    str(arguments.get("_account_currency") or ""))
 
     validate_only = arguments.get("validate_only", True) is not False
@@ -314,7 +315,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         _no_match_warnings(client, cid, campaign_type, tree, items, now)
     answer = _engine.run(
         client, cid, items, validate_only=validate_only, checksum=arguments.get("checksum"),
-        currency=str(arguments.get("_account_currency") or ""), allow_large_change=bool(arguments.get("allow_large_change")),
+        currency=str(arguments.get("_account_currency") or ""), allow_large_change=settings.switch(arguments.get("allow_large_change"), "allow_large_change"),
         atomic=True,
     )
     if answer.get("status") == "PROPOSED":

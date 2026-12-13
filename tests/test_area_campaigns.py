@@ -434,6 +434,15 @@ class ManageBudgetsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Google can't make a shared budget unshared."):
             _call(manage_budgets, SharedFake(_state()), items=[{"budget_id": "22", "shared": False}])
 
+    def test_string_false_never_shares_a_budget(self):
+        with self.assertRaisesRegex(ValueError, "Google can't make a shared budget unshared."):
+            _call(manage_budgets, SharedFake(_state()), items=[{"budget_id": "22", "shared": "false"}])
+        ads = SharedFake(_state())
+        _call(manage_budgets, ads, operation="CREATE", items=[{"name": "Own", "amount": 5, "shared": "False"}])
+        self.assertFalse(ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]["create"]["explicitly_shared"])
+        with self.assertRaisesRegex(ValueError, "shared must be true or false"):
+            _call(manage_budgets, SharedFake(_state()), operation="CREATE", items=[{"name": "Own", "amount": 5, "shared": "no"}])
+
     def test_rename_and_delivery(self):
         ads = SharedFake(_state())
         out = _call(manage_budgets, ads, items=[{"budget_id": "22", "name": "Spring", "delivery_method": "ACCELERATED"}])

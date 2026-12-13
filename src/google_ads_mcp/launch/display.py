@@ -90,7 +90,7 @@ def fields(launch: Launch, a: dict[str, Any], where: str, ref: str,
                 raise ValueError(f"{where}: colour {colour!r} must be #rrggbb (six hexadecimal digits).")
         out[f"{INFO}.main_color"], out[f"{INFO}.accent_color"] = (str(c).strip() or None for c in colours)
     if a.get("allow_flexible_color") is not None:
-        out[f"{INFO}.allow_flexible_color"] = bool(a["allow_flexible_color"])
+        out[f"{INFO}.allow_flexible_color"] = settings.switch(a["allow_flexible_color"], "allow_flexible_color")
     if a.get("call_to_action") and len(str(a["call_to_action"]).strip()) > CALL_TO_ACTION_CHARS:
         raise ValueError(f"{where}: the call to action is over {CALL_TO_ACTION_CHARS} characters.")
     for answer, field in TEXTS.items():
@@ -102,7 +102,7 @@ def fields(launch: Launch, a: dict[str, Any], where: str, ref: str,
         out[f"{INFO}.format_setting"] = str(a["format"]).upper()
     for answer, field in CONTROLS.items():
         if a.get(answer) is not None:
-            out[f"{INFO}.control_spec.{field}"] = bool(a[answer])
+            out[f"{INFO}.control_spec.{field}"] = settings.switch(a[answer], answer)
     return out
 
 
