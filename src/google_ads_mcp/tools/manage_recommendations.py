@@ -100,7 +100,7 @@ def _campaign_target(client: Any, cid: str, campaign: str, which: str) -> tuple[
 
 
 def _budget(client: Any, cid: str, campaign_budget: str, amount: int) -> ItemChange:
-    return manage_budgets.budget_change(client, cid, campaign_budget, amount)
+    return manage_budgets.budget_change(client, cid, campaign_budget, {"amount": amount / 1_000_000})
 
 
 def _campaign(campaign: str, fields: dict[str, Any], warnings: list[str] | None = None) -> ItemChange:

@@ -378,6 +378,61 @@ class ManageBudgetsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "amount"):
             _call(manage_budgets, SharedFake(_state()), items=[{"campaign_id": "11", "amount": 0}])
 
+    def test_create_total_budget(self):
+        ads = SharedFake(_state())
+        _call(manage_budgets, ads, operation="CREATE", items=[{"name": "Launch", "amount": 500, "budget_type": "TOTAL"}])
+        op = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]
+        self.assertEqual(op["create"], {"name": "Launch", "total_amount_micros": 500_000_000, "period": "CUSTOM_PERIOD",
+                                        "explicitly_shared": True})
+
+    def test_create_unshared_daily_with_delivery(self):
+        ads = SharedFake(_state())
+        _call(manage_budgets, ads, operation="CREATE",
+              items=[{"name": "Own", "amount": 5, "shared": False, "delivery_method": "accelerated"}])
+        create = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]["create"]
+        self.assertEqual((create["explicitly_shared"], create["delivery_method"]), (False, "ACCELERATED"))
+
+    def test_share_a_launch_budget(self):
+        ads = SharedFake(_state())
+        _call(manage_budgets, ads, items=[{"budget_id": "22", "shared": True}])
+        op = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]
+        self.assertEqual(op["update"], {"resource_name": BUDGET, "explicitly_shared": True})
+
+    def test_unshare_refused(self):
+        with self.assertRaisesRegex(ValueError, "Google can't make a shared budget unshared."):
+            _call(manage_budgets, SharedFake(_state()), items=[{"budget_id": "22", "shared": False}])
+
+    def test_rename_and_delivery(self):
+        ads = SharedFake(_state())
+        out = _call(manage_budgets, ads, items=[{"budget_id": "22", "name": "Spring", "delivery_method": "ACCELERATED"}])
+        op = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]
+        self.assertEqual(op["update"], {"resource_name": BUDGET, "name": "Spring", "delivery_method": "ACCELERATED"})
+        self.assertEqual({line["field_readable"] for line in out["change_items"]}, {"name", "delivery"})
+
+    def test_bad_delivery_and_switching_period_refused(self):
+        with self.assertRaisesRegex(ValueError, "delivery_method"):
+            _call(manage_budgets, SharedFake(_state()), items=[{"budget_id": "22", "delivery_method": "FAST"}])
+        with self.assertRaisesRegex(ValueError, "can't switch"):
+            _call(manage_budgets, SharedFake(_state()), items=[{"budget_id": "22", "budget_type": "TOTAL"}])
+
+    def test_channel_tiers(self):
+        ads = SharedFake(_state())
+        _call(manage_budgets, ads, items=[{"campaign_id": "11", "channel_prioritization": {"tier2": ["SEARCH_PARTNER"], "caps": {"SEARCH_PARTNER": 20}}}])
+        update = ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]["update"]
+        setting = update["budget_network_settings"]["settings"][0]
+        self.assertEqual(setting["advertising_channel_type"], "SEARCH")
+        self.assertEqual(setting["budget_caps"], [{"network_channel": "SEARCH_PARTNER", "cap_percent_millis": 20_000}])
+
+    def test_remove_budget(self):
+        ads = SharedFake(_state(**{CAMP: ("campaign", {"name": "Custom Runners", "campaign_budget": f"customers/{CID}/campaignBudgets/99"})}))
+        out = _call(manage_budgets, ads, operation="REMOVE", items=[{"budget_id": "22"}])
+        self.assertTrue(out["change_items"][0]["permanent"])
+        self.assertEqual(ads.requests[0]["mutate_operations"][0]["campaign_budget_operation"]["remove"], BUDGET)
+
+    def test_remove_budget_in_use_refused(self):
+        with self.assertRaisesRegex(ValueError, "Custom Runners"):
+            _call(manage_budgets, SharedFake(_state()), operation="REMOVE", items=[{"budget_id": "22"}])
+
 
 if __name__ == "__main__":
     unittest.main()
