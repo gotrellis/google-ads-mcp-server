@@ -406,6 +406,23 @@ class ManageAdsF6Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
             _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "end_date": "soon"}])
 
+    def test_ad_asset_optimization_keeps_the_types_not_named(self):
+        state = _dg_state()
+        state[AGAD][1]["ad_group_ad_asset_automation_settings"] = [
+            {"asset_automation_type": "GENERATE_SHORTER_YOUTUBE_VIDEOS", "asset_automation_status": "OPTED_IN"}]
+        ads = KeywordFake(state)
+        out = _call(manage_ads, ads, items=[{"ad_group_id": "7", "ad_id": "99", "vertical_videos": "OPTED_OUT"}])
+        op = _op(ads, "ad_group_ad_operation")
+        self.assertEqual(op["update_mask"], {"paths": ["ad_group_ad_asset_automation_settings"]})
+        self.assertEqual(op["update"]["ad_group_ad_asset_automation_settings"], [
+            {"asset_automation_type": "GENERATE_SHORTER_YOUTUBE_VIDEOS", "asset_automation_status": "OPTED_IN"},
+            {"asset_automation_type": "GENERATE_VERTICAL_YOUTUBE_VIDEOS", "asset_automation_status": "OPTED_OUT"}])
+        line = out["change_items"][0]
+        self.assertEqual(line["field_readable"], "Asset optimization")
+        self.assertIn("GENERATE_VERTICAL_YOUTUBE_VIDEOS", line["value_readable"])
+        with self.assertRaisesRegex(ValueError, "OPTED_IN or OPTED_OUT"):
+            _call(manage_ads, KeywordFake(_dg_state()), items=[{"ad_group_id": "7", "ad_id": "99", "vertical_videos": "OFF"}])
+
     def test_remove_ad(self):
         ads = KeywordFake(_dg_state())
         out = _call(manage_ads, ads, operation="REMOVE", items=[{"ad_group_id": "7", "ad_id": "99"}])

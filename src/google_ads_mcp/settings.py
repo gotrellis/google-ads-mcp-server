@@ -60,6 +60,18 @@ AUTOMATION = {
     "landing_page_images": "GENERATE_IMAGE_EXTRACTION",
     "sourced_videos": "AUTOMATED_VIDEO_CRAWL",
 }
+#: answer -> Google's asset automation type on one ad (ad_group_ad_asset_automation_settings; Demand Gen image and
+#: video ads, v26); the answer is OPTED_IN or OPTED_OUT, as on a campaign.
+AD_AUTOMATION = {
+    "vertical_videos": "GENERATE_VERTICAL_YOUTUBE_VIDEOS",
+    "shorter_videos": "GENERATE_SHORTER_YOUTUBE_VIDEOS",
+    "landing_page_preview": "GENERATE_LANDING_PAGE_PREVIEW",
+    "landing_page_text": "GENERATE_LANDING_PAGE_TEXT",
+    "text_on_videos": "OVERLAY_TEXT_ON_VIDEOS",
+    "image_design_versions": "GENERATE_DESIGN_VERSIONS_FOR_IMAGES",
+    "videos_from_assets": "GENERATE_VIDEOS_FROM_OTHER_ASSETS",
+    "animated_images": "GENERATE_ANIMATED_IMAGES_FROM_OTHER_ASSETS",
+}
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 
 Built = tuple[dict[str, Any], list[str]]
@@ -416,11 +428,13 @@ def _eu_political_ads(a: dict[str, Any], cid: str) -> Built:
     return {"contains_eu_political_advertising": value}, []
 
 
-def asset_automation(a: dict[str, Any], current: Iterable[dict[str, Any]] = ()) -> list[dict[str, Any]]:
-    """The campaign's asset automation settings: ``current`` (as Google holds them) with each answered type set, in
-    ``AUTOMATION`` order for a type not there yet. Google sends the list whole."""
+def asset_automation(a: dict[str, Any], current: Iterable[dict[str, Any]] = (),
+                     types: dict[str, str] = AUTOMATION) -> list[dict[str, Any]]:
+    """The asset automation settings of a campaign (``types`` AUTOMATION) or an ad (AD_AUTOMATION): ``current`` (as
+    Google holds them) with each answered type set, in ``types`` order for a type not there yet. Google sends the list
+    whole."""
     out = [dict(s) for s in current]
-    for key, kind in AUTOMATION.items():
+    for key, kind in types.items():
         if a.get(key):
             status = str(a[key]).upper()
             if status not in ("OPTED_IN", "OPTED_OUT"):

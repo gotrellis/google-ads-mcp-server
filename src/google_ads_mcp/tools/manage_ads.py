@@ -38,7 +38,9 @@ URL_LABELS = {"final_urls": "landing page", "final_mobile_urls": "mobile landing
               "url_custom_parameters": "custom parameters"}
 URL_KEYS = ("final_urls", "mobile_final_urls", *settings.URL_OPTIONS)
 #: The ad group ad's own fields (any ad type) -> what people call them.
-AD_GROUP_AD_LABELS = {"status": "status", "start_date_time": "start date", "end_date_time": "end date"}
+AD_GROUP_AD_LABELS = {"status": "status", "start_date_time": "start date", "end_date_time": "end date",
+                      "ad_group_ad_asset_automation_settings": "Asset optimization"}
+AUTOMATION_PATH = "ad_group_ad_asset_automation_settings"
 
 #: Google's ad type -> the kind this tool edits (Demand Gen kinds as ``launch/demand_gen.py`` names them).
 KINDS = {"RESPONSIVE_SEARCH_AD": "RSA", "DEMAND_GEN_MULTI_ASSET_AD": "IMAGE", "DEMAND_GEN_VIDEO_RESPONSIVE_AD": "VIDEO",
@@ -84,7 +86,7 @@ DG_LABELS = {"headlines": "headlines", "long_headlines": "long headlines", "desc
 
 #: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
 CHANGES: dict[str, frozenset[str]] = {
-    "AdGroupAd": frozenset({"status", "start_date_time", "end_date_time"}),
+    "AdGroupAd": frozenset({"status", "start_date_time", "end_date_time", "ad_group_ad_asset_automation_settings"}),
     "Ad": frozenset({
         "final_urls", "final_mobile_urls", "tracking_url_template", "final_url_suffix", "url_custom_parameters",
         *(f"responsive_search_ad.{f}" for f in ("headlines", "descriptions", "path1", "path2")),
@@ -113,7 +115,9 @@ TOOL = Tool(
     description=(
         "Change, add or remove ads. UPDATE (ad_group_id + ad_id) takes the fields of the ad's type; every list replaces "
         "the current one; an ad's copy is updated in place and keeps its history. Any type: status (ENABLED/PAUSED), "
-        "start_date / end_date (YYYY-MM-DD; end_date null: no end). Every editable type: final_urls, mobile_final_urls, "
+        "start_date / end_date (YYYY-MM-DD; end_date null: no end); asset optimization of a Demand Gen ad, each OPTED_IN or "
+        "OPTED_OUT (others kept): vertical_videos, shorter_videos, landing_page_preview, landing_page_text, "
+        "text_on_videos, image_design_versions, videos_from_assets, animated_images. Every editable type: final_urls, mobile_final_urls, "
         "tracking_template, final_url_suffix, custom_parameters [{key, value}] ("" or [] clears). "
         "Responsive search ad: headlines (3-15, <= 30 characters), descriptions (2-4, <= 90), path1/path2 (<= 15); a "
         "text is a string (keeps the pin the same text has now) or {text, pin} (pin HEADLINE_1-3 / DESCRIPTION_1-2, or "
@@ -188,6 +192,7 @@ TOOL = Tool(
                         "format": {"type": "string", "enum": list(display.FORMATS)},
                         "asset_enhancements": {"type": "boolean"},
                         "auto_videos": {"type": "boolean"},
+                        **{key: {"type": "string", "enum": ["OPTED_IN", "OPTED_OUT"]} for key in settings.AD_AUTOMATION},
                     },
                     "required": ["ad_group_id"],
                 },
@@ -377,6 +382,13 @@ def _url_fields(item: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def _automation(item: dict[str, Any], current: Any = ()) -> dict[str, Any]:
+    """The ad's asset optimization through the campaign setting's own builder: the types named, the others kept."""
+    if not any(item.get(key) for key in settings.AD_AUTOMATION):
+        return {}
+    return {AUTOMATION_PATH: settings.asset_automation(item, current or (), settings.AD_AUTOMATION)}
+
+
 def _dates(item: dict[str, Any]) -> dict[str, Any]:
     """When the ad serves, within its campaign's dates; end_date null serves it with no end of its own."""
     fields: dict[str, Any] = {}
@@ -410,6 +422,7 @@ def _create(launch: Launch, item: dict[str, Any], group: str, index: int) -> lis
     ad = made[-1]
     ad.fields.update({f"ad.{p}": v for p, v in _url_fields(item).items()})
     ad.fields.update(_dates(item))
+    ad.fields.update(_automation(item))
     if item.get("status") is not None:
         ad.fields["status"] = _area.status(item["status"])
     ad.entity = WHAT[kind][0].upper() + WHAT[kind][1:]
@@ -447,6 +460,8 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             pending.append((changes[-1], named))
             continue
         own = _dates(item)
+        if any(item.get(k) for k in settings.AD_AUTOMATION):
+            own.update(_automation(item, _area.current(client, cid, "ad_group_ad", key, [AUTOMATION_PATH]).get(AUTOMATION_PATH)))
         if item.get("status") is not None:
             own = {"status": _area.status(item["status"]), **own}
         if own:

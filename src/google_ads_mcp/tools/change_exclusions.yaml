@@ -86,10 +86,6 @@ AdGroupCriterion:
   url_custom_parameters.key: "pending: F7"
   url_custom_parameters.value: "pending: F7"
 
-AdGroupAd:
-  ad_group_ad_asset_automation_settings.asset_automation_status: "ad-level automation (Demand Gen vertical/shorter videos, image design versions, landing page previews) keeps Google's defaults, as the launch does (launch exclusions §2C.1); not on research/16 B's list: out by decision for F6, raised in its report"
-  ad_group_ad_asset_automation_settings.asset_automation_type: "ad-level automation (Demand Gen vertical/shorter videos, image design versions, landing page previews) keeps Google's defaults, as the launch does (launch exclusions §2C.1); not on research/16 B's list: out by decision for F6, raised in its report"
-
 Ad:
   app_ad: "out of scope: App campaigns (D61)"
   app_engagement_ad: "out of scope: App campaigns (D61)"
