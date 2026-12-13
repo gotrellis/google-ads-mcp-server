@@ -586,6 +586,9 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
             op: dict[str, Any] = {"resource_name": rn}
         else:
             planned, params = _apply_plan(client, cid, rec, item, currency)
+            if recommendation_types.load().get(str(_engine._plain(rec.type_)), {}).get("creates"):
+                for change in planned:
+                    change.makes_new = True
             op = {"resource_name": rn, **params}
         owner += [len(operations)] * len(planned)
         operations.append(op)

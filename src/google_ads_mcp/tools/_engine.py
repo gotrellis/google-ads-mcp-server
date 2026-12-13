@@ -89,6 +89,9 @@ class ItemChange:
     ref: str = ""
     #: A removal Google can't undo (``_area.removal``): its change line says ``"permanent": true``.
     permanent: bool = False
+    #: The change makes something new even when it reads as an UPDATE (an applied recommendation that adds ad text): its
+    #: change line says ``"makes_new": true``, so Clio waits for a person.
+    makes_new: bool = False
     #: A change Google confirms by accepting it, not by a read (an applied recommendation's new ad or asset, which no read
     #: finds; a change Google finishes minutes later): accepted, it settles applied with this note; only a send whose
     #: outcome is lost settles unknown.
@@ -553,6 +556,7 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "item_key": item.key,
                     "warnings": list(item.warnings),
                     **({"permanent": True} if item.permanent else {}),
+                    **({"makes_new": True} if item.makes_new else {}),
                 }
             )
             continue
@@ -576,6 +580,7 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     ),
                     "item_key": item.key,
                     "warnings": list(item.warnings),
+                    **({"makes_new": True} if item.makes_new else {}),
                 }
             )
         if item.operation == "CREATE" and len(lines) == shown_before:  # only links (e.g. a list attached to a campaign)
@@ -589,6 +594,7 @@ def _change_items(items: list[ItemChange], current: dict[str, dict], currency: s
                     "original_value_readable": "",
                     "item_key": item.key,
                     "warnings": list(item.warnings),
+                    **({"makes_new": True} if item.makes_new else {}),
                 }
             )
     refs = {item.key: item.ref for item in items if item.ref}

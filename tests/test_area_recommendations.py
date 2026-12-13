@@ -377,6 +377,25 @@ class RecommendationTests(unittest.TestCase):
                    ad_group=AG1)
         self.assertEqual(_lines(_preview(state, rec)), [('Ad in ad group "Shoes"', "headlines", "Shoes | Trail", "Shoes | Trail | Free returns")])
 
+    def test_creates_type_preview_marks_makes_new(self):
+        ad = f"customers/{CID}/ads/55"
+        state = _state()
+        state[AG1] = ("ad_group", {"name": "Shoes", "campaign": CAMP})
+        state[ad] = ("ad", {"responsive_search_ad.headlines": ["Shoes", "Trail"]})
+        rsa = NS(headlines=[NS(text="Shoes", pinned_field=None)], descriptions=[])
+        rec = _rec("RESPONSIVE_SEARCH_AD_ASSET", NS(current_ad=NS(resource_name=ad, id=55, responsive_search_ad=rsa),
+                                                    recommended_assets=NS(responsive_search_ad=NS(headlines=[NS(text="Free returns", pinned_field=None)], descriptions=[]))),
+                   ad_group=AG1)
+        out = _preview(state, rec)
+        self.assertEqual(out["change_items"][0]["operation"], "UPDATE")
+        self.assertTrue(all(line.get("makes_new") is True for line in out["change_items"]))
+
+    def test_plain_type_has_no_makes_new(self):
+        out = _preview(_state(), _rec("RAISE_BUDGET_PERFORMANCE_TOO_LOW", NS(current_budget_amount_micros=40_000_000,
+                                                                              recommended_budget_amount_micros=52_000_000)))
+        self.assertTrue(out["change_items"])
+        self.assertFalse(any(line.get("makes_new") for line in out["change_items"]))
+
     def test_improve_ad_strength_replaces_the_text_and_an_empty_suggestion_is_refused(self):
         ad = f"customers/{CID}/ads/55"
         state = _state()
