@@ -16,6 +16,11 @@ MOVED = [
     ("search", "37 months"),
     ("search", "segments.keyword"),
     ("search", "check_fields"),
+    ("search", "metrics.search_impression_share"),
+    ("search", "metrics.search_rank_lost_impression_share"),
+    ("search", "metrics.search_top_impression_share"),
+    ("search", "metrics.search_absolute_top_impression_share"),
+    ("search", "metrics.search_budget_lost_impression_share"),
     ("check_fields", "names the incompatible field"),
     ("keyword_ideas", "Settle the country and language first"),
     ("keyword_ideas", "settings line"),
@@ -34,6 +39,9 @@ MOVED = [
     ("manage_budgets", "between daily and total"),
     ("manage_campaigns", "start date"),
     ("manage_campaigns", "portfolio"),
+    ("manage_campaigns", "manage_bid_strategies"),
+    ("manage_bid_strategies", "ask whether they mean all of them"),
+    ("manage_bid_strategies", "14 days"),
     ("search", "date window to any metrics query"),
     ("keyword_ideas", "rounded average"),
     ("keyword_ideas", "not a price"),
@@ -41,7 +49,17 @@ MOVED = [
     ("keyword_volumes", "rounded average"),
     ("find_locations", "type and country fit"),
     ("manage_budgets", "ask whether they mean all of them"),
+    ("manage_budgets", "CREATE with shared false"),
+    ("manage_shared_negative_lists", "CREATE type BRAND with brands"),
+    ("manage_shared_negative_lists", "ADD_BRANDS / REMOVE_BRANDS"),
 ]
+
+
+class StaleWordsTests(unittest.TestCase):
+    def test_brand_lists_are_not_said_to_be_impossible(self):
+        from google_ads_mcp.tools import manage_shared_negative_lists
+
+        self.assertNotIn("can't be created", manage_shared_negative_lists.TOOL.description)
 
 
 class MovedFactsTests(unittest.TestCase):

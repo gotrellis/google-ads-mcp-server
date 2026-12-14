@@ -1,0 +1,6297 @@
+{
+ "demand_gen": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Demand Gen budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "DEMAND_GEN",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "demand_gen_campaign_settings.upgraded_targeting": true,
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions": {},
+    "name": "Shoes - Demand Gen",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "maximize_conversions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "demand_gen_ad_group_settings.channel_controls.channel_strategy": "ALL_CHANNELS",
+    "exclude_demographic_expansion": false,
+    "name": "Runners",
+    "optimized_targeting_enabled": true,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroups/-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-4",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-5",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.demand_gen_multi_asset_ad.business_name": "Acme Shoes",
+    "ad.demand_gen_multi_asset_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.headlines": [
+     {
+      "text": "Running shoes"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.logo_images": [
+     {
+      "asset": "customers/6584437513/assets/-4"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.marketing_images": [
+     {
+      "asset": "customers/6584437513/assets/-5"
+     }
+    ],
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/-3~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Runners' (image)",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.demand_gen_multi_asset_ad.logo_images",
+    "ad.demand_gen_multi_asset_ad.marketing_images"
+   ]
+  }
+ ],
+ "demand_gen_audiences": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Demand Gen budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "DEMAND_GEN",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "demand_gen_campaign_settings.upgraded_targeting": true,
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions": {},
+    "name": "Shoes - Demand Gen",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "maximize_conversions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "demand_gen_ad_group_settings.channel_controls.channel_strategy": "ALL_CHANNELS",
+    "exclude_demographic_expansion": false,
+    "name": "Runners",
+    "optimized_targeting_enabled": true,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroups/-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "ENABLED",
+    "user_list.user_list": "customers/6584437513/userLists/77"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience user list 77 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "ENABLED",
+    "user_interest.user_interest_category": "customers/6584437513/userInterests/80432"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience user interest 80432 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[1]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "custom_audience.custom_audience": "customers/6584437513/customAudiences/88",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience custom audience 88 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[2]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "ENABLED",
+    "user_list.user_list": "customers/6584437513/userLists/78"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-7",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience user list 78 in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].audiences[3]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-8",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-9",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.demand_gen_multi_asset_ad.business_name": "Acme Shoes",
+    "ad.demand_gen_multi_asset_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.headlines": [
+     {
+      "text": "Running shoes"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.logo_images": [
+     {
+      "asset": "customers/6584437513/assets/-8"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.marketing_images": [
+     {
+      "asset": "customers/6584437513/assets/-9"
+     }
+    ],
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/-3~-10",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Runners' (image)",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.demand_gen_multi_asset_ad.logo_images",
+    "ad.demand_gen_multi_asset_ad.marketing_images"
+   ]
+  }
+ ],
+ "demand_gen_target_cpa": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Demand Gen budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "DEMAND_GEN",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "demand_gen_campaign_settings.upgraded_targeting": true,
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Demand Gen",
+    "status": "PAUSED",
+    "target_cpa.target_cpa_micros": 7500000
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "demand_gen_ad_group_settings.channel_controls.channel_strategy": "ALL_CHANNELS",
+    "exclude_demographic_expansion": false,
+    "name": "Runners",
+    "optimized_targeting_enabled": true,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroups/-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-4",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-5",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.demand_gen_multi_asset_ad.business_name": "Acme Shoes",
+    "ad.demand_gen_multi_asset_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.headlines": [
+     {
+      "text": "Running shoes"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.logo_images": [
+     {
+      "asset": "customers/6584437513/assets/-4"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.marketing_images": [
+     {
+      "asset": "customers/6584437513/assets/-5"
+     }
+    ],
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/-3~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Runners' (image)",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.demand_gen_multi_asset_ad.logo_images",
+    "ad.demand_gen_multi_asset_ad.marketing_images"
+   ]
+  }
+ ],
+ "demand_gen_target_cpc": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Demand Gen budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "DEMAND_GEN",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "demand_gen_campaign_settings.upgraded_targeting": true,
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Demand Gen",
+    "status": "PAUSED",
+    "target_cpc.target_cpc_micros": 400000
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "demand_gen_ad_group_settings.channel_controls.channel_strategy": "ALL_CHANNELS",
+    "exclude_demographic_expansion": false,
+    "name": "Runners",
+    "optimized_targeting_enabled": true,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroups/-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-4",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-5",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.demand_gen_multi_asset_ad.business_name": "Acme Shoes",
+    "ad.demand_gen_multi_asset_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.headlines": [
+     {
+      "text": "Running shoes"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.logo_images": [
+     {
+      "asset": "customers/6584437513/assets/-4"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.marketing_images": [
+     {
+      "asset": "customers/6584437513/assets/-5"
+     }
+    ],
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/-3~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Runners' (image)",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.demand_gen_multi_asset_ad.logo_images",
+    "ad.demand_gen_multi_asset_ad.marketing_images"
+   ]
+  }
+ ],
+ "demand_gen_target_roas": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "budget_network_settings.settings": [
+     {
+      "advertising_channel_type": "DEMAND_GEN",
+      "budget_caps": [
+       {
+        "cap_percent_millis": 12500,
+        "network_channel": "GOOGLE_DISPLAY"
+       }
+      ],
+      "channel_priorities": [
+       {
+        "network_channels": [
+         "OWNED_AND_OPERATED"
+        ],
+        "priority_tier": "TIER1"
+       },
+       {
+        "network_channels": [
+         "SEARCH_PARTNER",
+         "GOOGLE_DISPLAY"
+        ],
+        "priority_tier": "TIER2"
+       }
+      ]
+     }
+    ],
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Demand Gen budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name",
+    "budget_network_settings.settings"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "DEMAND_GEN",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "demand_gen_campaign_settings.upgraded_targeting": true,
+    "final_url_suffix": "utm_source=google",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Demand Gen",
+    "status": "PAUSED",
+    "target_roas.target_roas": 3.0,
+    "tracking_url_template": "{lpurl}?src=qore",
+    "url_custom_parameters": [
+     {
+      "key": "season",
+      "value": "winter"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Demand Gen'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "url_custom_parameters"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "demand_gen_ad_group_settings.channel_controls.channel_strategy": "ALL_CHANNELS",
+    "exclude_demographic_expansion": false,
+    "name": "Runners",
+    "optimized_targeting_enabled": true,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroups/-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "gender.type_": "FEMALE",
+    "negative": true,
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-3~-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "excluded female in ad group 'Runners'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-5",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-6",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.demand_gen_multi_asset_ad.business_name": "Acme Shoes",
+    "ad.demand_gen_multi_asset_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.headlines": [
+     {
+      "text": "Running shoes"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.logo_images": [
+     {
+      "asset": "customers/6584437513/assets/-5"
+     }
+    ],
+    "ad.demand_gen_multi_asset_ad.marketing_images": [
+     {
+      "asset": "customers/6584437513/assets/-6"
+     }
+    ],
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad_group": "customers/6584437513/adGroups/-3",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/-3~-7",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Runners' (image)",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.demand_gen_multi_asset_ad.logo_images",
+    "ad.demand_gen_multi_asset_ad.marketing_images"
+   ]
+  }
+ ],
+ "performance_max": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - PMax budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Acme Shoes"
+   },
+   "key": "customers/6584437513/assets/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Acme Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-5",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign.logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Running shoes"
+   },
+   "key": "customers/6584437513/assets/-7",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Running shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Free delivery"
+   },
+   "key": "customers/6584437513/assets/-8",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Free delivery'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Shop the sale"
+   },
+   "key": "customers/6584437513/assets/-9",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Shop the sale'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Running shoes for every distance, delivered free"
+   },
+   "key": "customers/6584437513/assets/-10",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Running shoes for every distance, delivered free'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "All sizes in stock."
+   },
+   "key": "customers/6584437513/assets/-11",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'All sizes in stock.'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Returns within 30 days on every pair of running shoes we sell here."
+   },
+   "key": "customers/6584437513/assets/-12",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Returns within 30 days on every pair of running shoes we sell here.'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-13",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:454cd2952e32ed8d1e78d33d365f0c5af18ece017e345412a9bd5c627c73b63f",
+    "name": "square.png"
+   },
+   "key": "customers/6584437513/assets/-14",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"square.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].square_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "PERFORMANCE_MAX",
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "GENERATE_ENHANCED_YOUTUBE_VIDEOS"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "GENERATE_IMAGE_ENHANCEMENT"
+     },
+     {
+      "asset_automation_status": "OPTED_OUT",
+      "asset_automation_type": "AUTOMATED_VIDEO_CRAWL"
+     }
+    ],
+    "brand_guidelines_enabled": true,
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions": {},
+    "name": "Shoes - PMax",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "maximize_conversions",
+    "asset_automation_settings"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-4",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "BUSINESS_NAME"
+   },
+   "key": "customers/6584437513/campaignAssets/-2~-4~BUSINESS_NAME",
+   "labels": {},
+   "makes_new": false,
+   "name": "business name in The campaign",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign.business_name",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-5",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "LOGO"
+   },
+   "key": "customers/6584437513/campaignAssets/-2~-5~LOGO",
+   "labels": {},
+   "makes_new": false,
+   "name": "square logo 1 in The campaign",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign.logos[0]",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "final_urls": [
+     "https://example.com/shoes"
+    ],
+    "name": "All shoes",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/assetGroups/-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-7",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-7~HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "headline 'Running shoes' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].headlines[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-8",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-8~HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "headline 'Free delivery' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].headlines[1]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-9",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-9~HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "headline 'Shop the sale' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].headlines[2]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-10",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "LONG_HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-10~LONG_HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "long headline 'Running shoes for every distance, delivered free' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].long_headlines[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-11",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "DESCRIPTION"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-11~DESCRIPTION",
+   "labels": {},
+   "makes_new": false,
+   "name": "description 'All sizes in stock.' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].descriptions[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-12",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "DESCRIPTION"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-12~DESCRIPTION",
+   "labels": {},
+   "makes_new": false,
+   "name": "description 'Returns within 30 days on every pair of running shoes we sell here.' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].descriptions[1]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-13",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "MARKETING_IMAGE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-13~MARKETING_IMAGE",
+   "labels": {},
+   "makes_new": false,
+   "name": "landscape image 1 in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].landscape_images[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-14",
+    "asset_group": "customers/6584437513/assetGroups/-6",
+    "field_type": "SQUARE_MARKETING_IMAGE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-6~-14~SQUARE_MARKETING_IMAGE",
+   "labels": {},
+   "makes_new": false,
+   "name": "square image 1 in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].square_images[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "performance_max_rich": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 40000000,
+    "budget_network_settings.settings": [
+     {
+      "advertising_channel_type": "PERFORMANCE_MAX",
+      "budget_caps": [
+       {
+        "cap_percent_millis": 12500,
+        "network_channel": "GOOGLE_DISPLAY"
+       }
+      ],
+      "channel_priorities": [
+       {
+        "network_channels": [
+         "OWNED_AND_OPERATED"
+        ],
+        "priority_tier": "TIER1"
+       },
+       {
+        "network_channels": [
+         "SEARCH_PARTNER",
+         "GOOGLE_DISPLAY"
+        ],
+        "priority_tier": "TIER2"
+       }
+      ]
+     }
+    ],
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - PMax budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name",
+    "budget_network_settings.settings"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Acme Shoes"
+   },
+   "key": "customers/6584437513/assets/-7",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Acme Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:10cad5dd99629b0b79b3f9910fd9021f96219363eb183267d77a63a9031b1864",
+    "name": "logo.png"
+   },
+   "key": "customers/6584437513/assets/-8",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"logo.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign.logos[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Running shoes"
+   },
+   "key": "customers/6584437513/assets/-10",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Running shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Free delivery"
+   },
+   "key": "customers/6584437513/assets/-11",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Free delivery'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Shop the sale"
+   },
+   "key": "customers/6584437513/assets/-12",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Shop the sale'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Running shoes for every distance, delivered free"
+   },
+   "key": "customers/6584437513/assets/-13",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Running shoes for every distance, delivered free'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "All sizes in stock."
+   },
+   "key": "customers/6584437513/assets/-14",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'All sizes in stock.'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Text",
+   "expect": {},
+   "fields": {
+    "text_asset.text": "Returns within 30 days on every pair of running shoes we sell here."
+   },
+   "key": "customers/6584437513/assets/-15",
+   "labels": {},
+   "makes_new": false,
+   "name": "Text 'Returns within 30 days on every pair of running shoes we sell here.'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:76857bcc73c8dd991a1b1360de5c64d7b83b78f915362036ad14101c97c9217d",
+    "name": "wide.png"
+   },
+   "key": "customers/6584437513/assets/-16",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"wide.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].landscape_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "Image",
+   "expect": {},
+   "fields": {
+    "image_asset.data": "sha256:454cd2952e32ed8d1e78d33d365f0c5af18ece017e345412a9bd5c627c73b63f",
+    "name": "square.png"
+   },
+   "key": "customers/6584437513/assets/-17",
+   "labels": {
+    "image_asset.data": "",
+    "name": "name"
+   },
+   "makes_new": false,
+   "name": "Image \"square.png\"",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].square_images[0]",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "image_asset.data"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "PERFORMANCE_MAX",
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "GENERATE_ENHANCED_YOUTUBE_VIDEOS"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "GENERATE_IMAGE_ENHANCEMENT"
+     },
+     {
+      "asset_automation_status": "OPTED_OUT",
+      "asset_automation_type": "AUTOMATED_VIDEO_CRAWL"
+     }
+    ],
+    "brand_guidelines_enabled": true,
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "final_url_suffix": "utm_source=google",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversion_value.target_roas": 4.0,
+    "name": "Shoes - PMax",
+    "status": "PAUSED",
+    "tracking_url_template": "{lpurl}?src=qore",
+    "url_custom_parameters": [
+     {
+      "key": "season",
+      "value": "winter"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "url_custom_parameters",
+    "asset_automation_settings"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-7",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "BUSINESS_NAME"
+   },
+   "key": "customers/6584437513/campaignAssets/-2~-7~BUSINESS_NAME",
+   "labels": {},
+   "makes_new": false,
+   "name": "business name in The campaign",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign.business_name",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-8",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "LOGO"
+   },
+   "key": "customers/6584437513/campaignAssets/-2~-8~LOGO",
+   "labels": {},
+   "makes_new": false,
+   "name": "square logo 1 in The campaign",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign.logos[0]",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "language.language_constant": "languageConstants/1000"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "language 1000 on 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_schedule.day_of_week": "FRIDAY",
+    "ad_schedule.end_hour": 17,
+    "ad_schedule.end_minute": "ZERO",
+    "ad_schedule.start_hour": 9,
+    "ad_schedule.start_minute": "ZERO",
+    "campaign": "customers/6584437513/campaigns/-2"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad schedule Friday 9-17 on 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "bid_modifier": 0.0,
+    "campaign": "customers/6584437513/campaigns/-2",
+    "device.type_": "TABLET"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "device TABLET on 'Shoes - PMax'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "final_urls": [
+     "https://example.com/shoes"
+    ],
+    "name": "All shoes",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/assetGroups/-9",
+   "labels": {},
+   "makes_new": false,
+   "name": "asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0]",
+   "resource": "asset_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-10",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-10~HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "headline 'Running shoes' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].headlines[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-11",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-11~HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "headline 'Free delivery' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].headlines[1]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-12",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-12~HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "headline 'Shop the sale' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].headlines[2]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-13",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "LONG_HEADLINE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-13~LONG_HEADLINE",
+   "labels": {},
+   "makes_new": false,
+   "name": "long headline 'Running shoes for every distance, delivered free' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].long_headlines[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-14",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "DESCRIPTION"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-14~DESCRIPTION",
+   "labels": {},
+   "makes_new": false,
+   "name": "description 'All sizes in stock.' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].descriptions[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-15",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "DESCRIPTION"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-15~DESCRIPTION",
+   "labels": {},
+   "makes_new": false,
+   "name": "description 'Returns within 30 days on every pair of running shoes we sell here.' in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].descriptions[1]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-16",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "MARKETING_IMAGE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-16~MARKETING_IMAGE",
+   "labels": {},
+   "makes_new": false,
+   "name": "landscape image 1 in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].landscape_images[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-17",
+    "asset_group": "customers/6584437513/assetGroups/-9",
+    "field_type": "SQUARE_MARKETING_IMAGE"
+   },
+   "key": "customers/6584437513/assetGroupAssets/-9~-17~SQUARE_MARKETING_IMAGE",
+   "labels": {},
+   "makes_new": false,
+   "name": "square image 1 in asset group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "asset_groups[0].square_images[0]",
+   "resource": "asset_group_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions.target_cpa_micros": 12500000,
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_conversion_value_plain": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversion_value": {},
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "maximize_conversion_value",
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_existing_campaign": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/111",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-1",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-1~-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-1",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-1~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_impression_share": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "target_impression_share.cpc_bid_ceiling_micros": 3000000,
+    "target_impression_share.location": "TOP_OF_PAGE",
+    "target_impression_share.location_fraction_micros": 650000,
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_manual_cpc": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "manual_cpc": {},
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "manual_cpc",
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_maximize_conversions_plain": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions": {},
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "maximize_conversions",
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_rich": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "budget_network_settings.settings": [
+     {
+      "advertising_channel_type": "SEARCH",
+      "budget_caps": [
+       {
+        "cap_percent_millis": 12500,
+        "network_channel": "GOOGLE_DISPLAY"
+       }
+      ],
+      "channel_priorities": [
+       {
+        "network_channels": [
+         "OWNED_AND_OPERATED"
+        ],
+        "priority_tier": "TIER1"
+       },
+       {
+        "network_channels": [
+         "SEARCH_PARTNER",
+         "GOOGLE_DISPLAY"
+        ],
+        "priority_tier": "TIER2"
+       }
+      ]
+     }
+    ],
+    "delivery_method": "ACCELERATED",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name",
+    "budget_network_settings.settings"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "end_date_time": "2027-03-01 23:59:59",
+    "excluded_parent_asset_field_types": [
+     "SITELINK"
+    ],
+    "final_url_suffix": "utm_source=google",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversion_value.target_roas": 3.5,
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "start_date_time": "2027-01-05 00:00:00",
+    "status": "PAUSED",
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ],
+    "text_guidelines.messaging_restrictions": [
+     {
+      "restriction_text": "Never mention discounts",
+      "restriction_type": "RESTRICTION_BASED_EXCLUSION"
+     }
+    ],
+    "text_guidelines.term_exclusions": [
+     "cheap"
+    ],
+    "tracking_url_template": "{lpurl}?src=qore",
+    "url_custom_parameters": [
+     {
+      "key": "season",
+      "value": "winter"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions",
+    "url_custom_parameters",
+    "text_guidelines.messaging_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2124",
+    "negative": true
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "excluded location 2124 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "proximity.geo_point.latitude_in_micro_degrees": 40700000,
+    "proximity.geo_point.longitude_in_micro_degrees": -74000000,
+    "proximity.radius": 10.0,
+    "proximity.radius_units": "KILOMETERS"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "radius 10 kilometers on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "proximity.address.city_name": "Austin",
+    "proximity.address.country_code": "US",
+    "proximity.radius": 5.0,
+    "proximity.radius_units": "MILES"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "radius 5 miles on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "bid_modifier": 1.1,
+    "campaign": "customers/6584437513/campaigns/-2",
+    "user_list.user_list": "customers/6584437513/userLists/55"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-7",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience 55 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "user_interest.user_interest_category": "customers/6584437513/userInterests/80432"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-8",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience 80432 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "brand_list.shared_set": "customers/6584437513/sharedSets/901",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-9",
+   "labels": {},
+   "makes_new": false,
+   "name": "brand list 901 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "brand_list.shared_set": "customers/6584437513/sharedSets/902",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "negative": true
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-10",
+   "labels": {},
+   "makes_new": false,
+   "name": "excluded brand list 902 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "keyword.match_type": "BROAD",
+    "keyword.text": "free",
+    "negative": true
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-11",
+   "labels": {},
+   "makes_new": false,
+   "name": "negative keyword 'free' on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "ip_block.ip_address": "203.0.113.7",
+    "negative": true
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-12",
+   "labels": {},
+   "makes_new": false,
+   "name": "excluded IP 203.0.113.7 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "negative": true,
+    "webpage.conditions": [
+     {
+      "argument": "example.com/careers",
+      "operand": "URL",
+      "operator": "CONTAINS"
+     }
+    ],
+    "webpage.criterion_name": "example.com/careers"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-13",
+   "labels": {},
+   "makes_new": false,
+   "name": "URL exclusion example.com/careers on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "webpage.conditions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_schedule.day_of_week": "MONDAY",
+    "ad_schedule.end_hour": 18,
+    "ad_schedule.end_minute": "ZERO",
+    "ad_schedule.start_hour": 8,
+    "ad_schedule.start_minute": "ZERO",
+    "bid_modifier": 1.2,
+    "campaign": "customers/6584437513/campaigns/-2"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-14",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad schedule Monday 8-18 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "bid_modifier": 0.9,
+    "campaign": "customers/6584437513/campaigns/-2",
+    "device.type_": "MOBILE"
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-15",
+   "labels": {},
+   "makes_new": false,
+   "name": "device MOBILE on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "final_urls": [
+     "https://example.com/sale"
+    ],
+    "sitelink_asset.description1": "Up to 50% off",
+    "sitelink_asset.description2": "This week only",
+    "sitelink_asset.link_text": "Sale"
+   },
+   "key": "customers/6584437513/assets/-16",
+   "labels": {},
+   "makes_new": false,
+   "name": "sitelink 'Sale'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-16",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "SITELINK"
+   },
+   "key": "customers/6584437513/campaignAssets/customers/6584437513/campaigns/-2~customers/6584437513/assets/-16~SITELINK",
+   "labels": {},
+   "makes_new": false,
+   "name": "sitelink 'Sale' on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "callout_asset.callout_text": "Free returns"
+   },
+   "key": "customers/6584437513/assets/-17",
+   "labels": {},
+   "makes_new": false,
+   "name": "callout 'Free returns'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-17",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "CALLOUT"
+   },
+   "key": "customers/6584437513/campaignAssets/customers/6584437513/campaigns/-2~customers/6584437513/assets/-17~CALLOUT",
+   "labels": {},
+   "makes_new": false,
+   "name": "callout 'Free returns' on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "structured_snippet_asset.header": "Brands",
+    "structured_snippet_asset.values": [
+     "Acme",
+     "Zeta",
+     "Nova"
+    ]
+   },
+   "key": "customers/6584437513/assets/-18",
+   "labels": {},
+   "makes_new": false,
+   "name": "snippet 'Brands'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "asset",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "asset": "customers/6584437513/assets/-18",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "field_type": "STRUCTURED_SNIPPET"
+   },
+   "key": "customers/6584437513/campaignAssets/customers/6584437513/campaigns/-2~customers/6584437513/assets/-18~STRUCTURED_SNIPPET",
+   "labels": {},
+   "makes_new": false,
+   "name": "snippet 'Brands' on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_asset",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "ROTATE_FOREVER",
+    "ai_max_ad_group_setting.disable_search_term_matching": true,
+    "campaign": "customers/6584437513/campaigns/-2",
+    "cpc_bid_micros": 750000,
+    "excluded_parent_asset_field_types": [
+     "CALLOUT"
+    ],
+    "final_url_suffix": "utm_source=google",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "target_cpa_micros": 9000000,
+    "target_roas": 4.2,
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": false,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ],
+    "tracking_url_template": "{lpurl}?src=qore",
+    "type_": "SEARCH_STANDARD",
+    "url_custom_parameters": [
+     {
+      "key": "season",
+      "value": "winter"
+     }
+    ]
+   },
+   "key": "customers/6584437513/adGroups/-19",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "targeting_setting.target_restrictions",
+    "url_custom_parameters"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "cpc_bid_micros": 1100000,
+    "final_urls": [
+     "https://example.com/r"
+    ],
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-19~-20",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "kids",
+    "negative": true,
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-19~-21",
+   "labels": {},
+   "makes_new": false,
+   "name": "negative keyword 'kids' in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "status": "ENABLED",
+    "user_list.user_list": "customers/6584437513/userLists/56"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-19~-22",
+   "labels": {},
+   "makes_new": false,
+   "name": "audience 56 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "age_range.type_": "AGE_RANGE_65_UP",
+    "negative": true,
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-19~-23",
+   "labels": {},
+   "makes_new": false,
+   "name": "excluded age_range_65_up in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "status": "ENABLED",
+    "webpage.conditions": [
+     {
+      "argument": "example.com/shoes",
+      "operand": "URL",
+      "operator": "CONTAINS"
+     }
+    ],
+    "webpage.criterion_name": "example.com/shoes"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-19~-24",
+   "labels": {},
+   "makes_new": false,
+   "name": "URL inclusion example.com/shoes in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "webpage.conditions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "location.geo_target_constant": "geoTargetConstants/1023191",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-19~-25",
+   "labels": {},
+   "makes_new": false,
+   "name": "location of interest 1023191 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "pinned_field": "HEADLINE_1",
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad.responsive_search_ad.path1": "shoes",
+    "ad.responsive_search_ad.path2": "running",
+    "ad_group": "customers/6584437513/adGroups/-19",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-19~-26",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_target_spend": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "target_spend.cpc_bid_ceiling_micros": 2000000,
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_target_spend_plain": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 25000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "status": "PAUSED",
+    "target_spend": {},
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "target_spend",
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "search_total_budget": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Search budget",
+    "period": "CUSTOM_PERIOD",
+    "total_amount_micros": 900000000
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SEARCH",
+    "ai_max_setting.enable_ai_max": true,
+    "asset_automation_settings": [
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "TEXT_ASSET_AUTOMATION"
+     },
+     {
+      "asset_automation_status": "OPTED_IN",
+      "asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+     }
+    ],
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "end_date_time": "2027-02-05 23:59:59",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversions.target_cpa_micros": 12500000,
+    "name": "Shoes - Search",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": true,
+    "start_date_time": "2027-01-05 00:00:00",
+    "status": "PAUSED",
+    "targeting_setting.target_restrictions": [
+     {
+      "bid_only": true,
+      "targeting_dimension": "AUDIENCE"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "asset_automation_settings",
+    "targeting_setting.target_restrictions"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Search'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_rotation_mode": "OPTIMIZE",
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "Shoes",
+    "status": "PAUSED",
+    "type_": "SEARCH_STANDARD"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "keyword.match_type": "PHRASE",
+    "keyword.text": "running shoes",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "keyword 'running shoes' (phrase) in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].keywords[0]",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.final_urls": [
+     "https://example.com/shoes"
+    ],
+    "ad.responsive_search_ad.descriptions": [
+     {
+      "text": "All sizes in stock."
+     },
+     {
+      "text": "Returns within 30 days."
+     }
+    ],
+    "ad.responsive_search_ad.headlines": [
+     {
+      "text": "Running shoes"
+     },
+     {
+      "text": "Free delivery"
+     },
+     {
+      "text": "Shop the sale"
+     }
+    ],
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad 1 in ad group 'Shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].ads[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "shopping": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 30000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Shopping budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SHOPPING",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "manual_cpc": {},
+    "name": "Shoes - Shopping",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": false,
+    "shopping_setting.campaign_priority": 0,
+    "shopping_setting.enable_local": true,
+    "shopping_setting.merchant_id": 123456,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "manual_cpc"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "cpc_bid_micros": 800000,
+    "name": "All shoes",
+    "status": "PAUSED",
+    "type_": "SHOPPING_PRODUCT_ADS"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.shopping_product_ad": {},
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "product ad in ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.shopping_product_ad"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "cpc_bid_micros": 800000,
+    "listing_group.type": "UNIT",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "product group all products",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].product_groups",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "shopping_conversion_value": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 30000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Shopping budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SHOPPING",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "maximize_conversion_value.target_roas": 2.75,
+    "name": "Shoes - Shopping",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": false,
+    "shopping_setting.campaign_priority": 0,
+    "shopping_setting.enable_local": true,
+    "shopping_setting.merchant_id": 123456,
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "All shoes",
+    "status": "PAUSED",
+    "type_": "SHOPPING_PRODUCT_ADS"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.shopping_product_ad": {},
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "product ad in ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.shopping_product_ad"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "listing_group.type": "UNIT",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "product group all products",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].product_groups",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "shopping_target_roas": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 30000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Shopping budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SHOPPING",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "final_url_suffix": "utm_source=google",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Shopping",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": false,
+    "shopping_setting.campaign_priority": 0,
+    "shopping_setting.enable_local": true,
+    "shopping_setting.merchant_id": 123456,
+    "status": "PAUSED",
+    "target_roas.target_roas": 5.0,
+    "tracking_url_template": "{lpurl}?src=qore",
+    "url_custom_parameters": [
+     {
+      "key": "season",
+      "value": "winter"
+     }
+    ]
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "url_custom_parameters"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "All shoes",
+    "status": "PAUSED",
+    "type_": "SHOPPING_PRODUCT_ADS"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.shopping_product_ad": {},
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "product ad in ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.shopping_product_ad"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "listing_group.type": "UNIT",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "product group all products",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].product_groups",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ],
+ "shopping_target_spend": [
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "amount_micros": 30000000,
+    "delivery_method": "STANDARD",
+    "explicitly_shared": false,
+    "name": "Shoes - Shopping budget",
+    "period": "DAILY"
+   },
+   "key": "customers/6584437513/campaignBudgets/-1",
+   "labels": {},
+   "makes_new": false,
+   "name": "budget for 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_budget",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "name"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "advertising_channel_type": "SHOPPING",
+    "campaign_budget": "customers/6584437513/campaignBudgets/-1",
+    "contains_eu_political_advertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "geo_target_type_setting.negative_geo_target_type": "PRESENCE",
+    "geo_target_type_setting.positive_geo_target_type": "PRESENCE_OR_INTEREST",
+    "name": "Shoes - Shopping",
+    "network_settings.target_content_network": false,
+    "network_settings.target_google_search": true,
+    "network_settings.target_search_network": false,
+    "shopping_setting.campaign_priority": 0,
+    "shopping_setting.enable_local": true,
+    "shopping_setting.merchant_id": 123456,
+    "status": "PAUSED",
+    "target_spend.cpc_bid_ceiling_micros": 1500000
+   },
+   "key": "customers/6584437513/campaigns/-2",
+   "labels": {},
+   "makes_new": false,
+   "name": "campaign 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "location.geo_target_constant": "geoTargetConstants/2840",
+    "negative": false
+   },
+   "key": "customers/6584437513/campaignCriteria/customers/6584437513/campaigns/-2~-3",
+   "labels": {},
+   "makes_new": false,
+   "name": "location 2840 on 'Shoes - Shopping'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "campaign",
+   "resource": "campaign_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "campaign": "customers/6584437513/campaigns/-2",
+    "name": "All shoes",
+    "status": "PAUSED",
+    "type_": "SHOPPING_PRODUCT_ADS"
+   },
+   "key": "customers/6584437513/adGroups/-4",
+   "labels": {},
+   "makes_new": false,
+   "name": "ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group",
+   "shown_as": {},
+   "temp_id": true,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad.shopping_product_ad": {},
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "status": "PAUSED"
+   },
+   "key": "customers/6584437513/adGroupAds/customers/6584437513/adGroups/-4~-5",
+   "labels": {},
+   "makes_new": false,
+   "name": "product ad in ad group 'All shoes'",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0]",
+   "resource": "ad_group_ad",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": [
+    "ad.shopping_product_ad"
+   ]
+  },
+  {
+   "accepted_note": "",
+   "entity": "",
+   "expect": {},
+   "fields": {
+    "ad_group": "customers/6584437513/adGroups/-4",
+    "listing_group.type": "UNIT",
+    "status": "ENABLED"
+   },
+   "key": "customers/6584437513/adGroupCriteria/-4~-6",
+   "labels": {},
+   "makes_new": false,
+   "name": "product group all products",
+   "name_field": null,
+   "on_new": false,
+   "operation": "CREATE",
+   "operation_extra": {},
+   "permanent": false,
+   "reads": [],
+   "ref": "ad_groups[0].product_groups",
+   "resource": "ad_group_criterion",
+   "shown_as": {},
+   "temp_id": false,
+   "tolerance": {},
+   "warnings": [],
+   "write_only": []
+  }
+ ]
+}

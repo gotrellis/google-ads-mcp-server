@@ -31,7 +31,12 @@ _LOCK = threading.Lock()
 _LANGUAGES: dict[str, tuple[str, str]] = {}
 
 
-def pace(customer_id: str, *, now: Callable[[], float] = time.monotonic, sleep: Callable[[float], Any] = time.sleep) -> None:
+def pace(
+    customer_id: str,
+    *,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Any] = time.sleep,
+) -> None:
     """Wait until at least ``MIN_GAP`` seconds have passed since this account's last call."""
     with _LOCK:
         last = _LAST_CALL.get(customer_id)
@@ -68,7 +73,9 @@ def with_retry(fn: Callable[[], T], *, sleep: Callable[[float], Any] = time.slee
     raise AssertionError("unreachable")
 
 
-def language_resource(client: Any, customer_id: str, language: str | None) -> tuple[str, str] | None:
+def language_resource(
+    client: Any, customer_id: str, language: str | None
+) -> tuple[str, str] | None:
     """``(resource name, name)`` for a language given by name or code; ``None`` = every language."""
     wanted = str(language or "").strip().lower()
     if not wanted:
@@ -78,14 +85,22 @@ def language_resource(client: Any, customer_id: str, language: str | None) -> tu
             "SELECT language_constant.id, language_constant.code, language_constant.name "
             "FROM language_constant WHERE language_constant.targetable = TRUE"
         )
-        rows = with_retry(lambda: list(client.get_service("GoogleAdsService").search(customer_id=customer_id, query=query)))
+        rows = with_retry(
+            lambda: list(
+                client.get_service("GoogleAdsService").search(
+                    customer_id=customer_id, query=query
+                )
+            )
+        )
         for row in rows:
             lc = row.language_constant
             entry = (f"languageConstants/{lc.id}", lc.name)
             _LANGUAGES[str(lc.code).lower()] = entry
             _LANGUAGES[str(lc.name).lower()] = entry
     if wanted not in _LANGUAGES:
-        raise ValueError(f"Unknown language '{language}'. Use a name such as English or a code such as en.")
+        raise ValueError(
+            f"Unknown language '{language}'. Use a name such as English or a code such as en."
+        )
     return _LANGUAGES[wanted]
 
 
@@ -96,8 +111,44 @@ def location_resources(ids: Any) -> list[str]:
         raise ValueError(f"Give at most {MAX_LOCATIONS} locations.")
     for item in cleaned:
         if not item.isdigit():
-            raise ValueError(f"'{item}' is not a Google location id. Call find_locations with the place name first.")
+            raise ValueError(
+                f"'{item}' is not a Google location id. Call find_locations with the place name first."
+            )
     return [f"geoTargetConstants/{item}" for item in cleaned]
+
+
+def account_currency(client: Any, customer_id: str) -> str:
+    """The account's currency code, read from Google (one query); "" when Google won't say, so the answer still comes."""
+    try:
+        rows = with_retry(lambda: list(client.get_service("GoogleAdsService").search(
+            customer_id=customer_id, query="SELECT customer.currency_code FROM customer")))
+    except (GoogleAdsException, grpc.RpcError, RuntimeError):
+        return ""
+    return str(rows[0].customer.currency_code) if rows else ""
+
+
+def location_names(client: Any, customer_id: str, resources: list[str]) -> list[str]:
+    """Place names for location resource names; a failed read leaves the id, never an error."""
+    ids = [r.split("/")[-1] for r in resources]
+    if not ids:
+        return []
+    query = (
+        "SELECT geo_target_constant.id, geo_target_constant.canonical_name FROM geo_target_constant "
+        f"WHERE geo_target_constant.id IN ({', '.join(ids)})"
+    )
+    try:
+        rows = list(
+            client.get_service("GoogleAdsService").search(
+                customer_id=customer_id, query=query
+            )
+        )
+        names = {
+            str(r.geo_target_constant.id): r.geo_target_constant.canonical_name
+            for r in rows
+        }
+    except (GoogleAdsException, grpc.RpcError, RuntimeError):  # a name is a nicety: fall back to the id
+        names = {}
+    return [names.get(i) or i for i in ids]
 
 
 def network_enum(client: Any, network: str | None) -> tuple[Any, str]:
@@ -122,15 +173,22 @@ def month_labels(metrics: Any) -> list[str]:
     return [f"{v.year}-{int(v.month.value) - 1:02d}" for v in _known_months(metrics)]
 
 
+def _given(metrics: Any, name: str) -> Any:
+    """An optional number Google may leave out (too little data): None then, never the 0 an unset field reads as."""
+    return getattr(metrics, name) if name in metrics else None
+
+
 def metrics_row(text: str, metrics: Any, currency: str) -> dict[str, Any]:
     """One keyword's numbers, flat, with money in the account's currency; the trend is bare counts
-    in the order of ``settings.trend_months`` (labels per keyword made a 200-idea answer too big for chat)."""
+    in the order of ``settings.trend_months`` (labels per keyword made a 200-idea answer too big for chat). What Google
+    doesn't know (no volume, competition UNSPECIFIED / UNKNOWN) is None."""
+    competition = metrics.competition.name
     return {
         "keyword": text,
-        "avg_monthly_searches": metrics.avg_monthly_searches,
+        "avg_monthly_searches": _given(metrics, "avg_monthly_searches"),
         "monthly_searches": [v.monthly_searches for v in _known_months(metrics)],
-        "competition": metrics.competition.name,
-        "competition_index": metrics.competition_index,
+        "competition": None if competition in ("UNSPECIFIED", "UNKNOWN") else competition,
+        "competition_index": _given(metrics, "competition_index"),
         "top_of_page_bid_low": _money(metrics.low_top_of_page_bid_micros),
         "top_of_page_bid_high": _money(metrics.high_top_of_page_bid_micros),
         "currency": currency,

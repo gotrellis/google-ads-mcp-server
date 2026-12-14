@@ -29,7 +29,8 @@ BUDGET = f"customers/{CID}/campaignBudgets/22"
 
 def _state(kind="MANUAL_CPC", **campaign):
     return {
-        CAMP: ("campaign", {"name": "Brand", "bidding_strategy_type": kind, "bidding_strategy": "",
+        CAMP: ("campaign", {"name": "Brand", "advertising_channel_type": "SEARCH", "bidding_strategy_type": kind,
+                            "bidding_strategy": "",
                             "maximize_conversions.target_cpa_micros": 0, "maximize_conversion_value.target_roas": 0.0,
                             "target_spend.cpc_bid_ceiling_micros": 0, "target_cpa.target_cpa_micros": 0,
                             "target_roas.target_roas": 0.0, "campaign_budget": BUDGET, **campaign}),
@@ -64,6 +65,21 @@ class BidsIgnoredUnderAutomatedBiddingTests(unittest.TestCase):
         self.assertEqual(_warnings(out), [])
 
 
+    def test_an_ad_group_target_the_strategy_ignores_says_so(self):
+        out = _call(manage_ad_groups, _state("MANUAL_CPC"), items=[{"ad_group_id": "5", "target_cpa": 20}])
+        self.assertIn("Google ignores this target while the campaign bids with Manual CPC; it counts under Target CPA or "
+                      "Maximize conversions.", _warnings(out))
+        out = _call(manage_ad_groups, _state("TARGET_CPA"), items=[{"ad_group_id": "5", "target_cpm": 4}])
+        self.assertIn("Google ignores this target", " ".join(_warnings(out)))
+        for kind, item in (("MAXIMIZE_CONVERSIONS", {"target_cpa": 20}), ("TARGET_CPM", {"target_cpm": 4})):
+            with self.subTest(kind=kind):
+                self.assertEqual(_warnings(_call(manage_ad_groups, _state(kind), items=[{"ad_group_id": "5", **item}])), [])
+
+    def test_a_bid_note_names_the_strategy_in_words(self):
+        out = _call(manage_ad_groups, _state("TARGET_SPEND"), items=[{"ad_group_id": "5", "cpc_bid": 1.5}])
+        self.assertIn("bids with Maximize clicks; switch the campaign to Manual CPC", " ".join(_warnings(out)))
+
+
 class AdjustmentsIgnoredTests(unittest.TestCase):
     def test_a_location_adjustment_under_maximize_conversions_says_google_ignores_it(self):
         out = _call(manage_targeting, _state("MAXIMIZE_CONVERSIONS"), items=[
@@ -94,7 +110,7 @@ class CampaignBiddingInputsTests(unittest.TestCase):
         self.assertEqual(op["update_mask"], {"paths": ["target_spend.cpc_bid_ceiling_micros"]})
 
     def test_a_max_cpc_limit_on_another_strategy_is_refused_not_dropped(self):
-        with self.assertRaisesRegex(ValueError, "max CPC limit is only for Maximize clicks"):
+        with self.assertRaisesRegex(ValueError, "bids with Manual CPC, which has no max CPC limit"):
             _call(manage_campaigns, _state("MANUAL_CPC"), items=[{"campaign_id": "11", "max_cpc_limit": 0.4}])
 
     def test_a_target_that_does_not_fit_the_new_strategy_is_refused_not_dropped(self):
@@ -142,6 +158,30 @@ class GoogleRefusalsNameTheFixTests(unittest.TestCase):
         message = _errors.google_ads_error_message(NS(failure=GoogleAdsFailure(errors=[error]), request_id="r1"))
         self.assertIn("European Union political ads", message)
         self.assertIn("eu_political_ads", message)
+
+    def test_not_allowlisted_message(self):
+        from google.ads.googleads.v26.errors.types.budget_network_setting_error import BudgetNetworkSettingErrorEnum
+        from google.ads.googleads.v26.errors.types.errors import ErrorCode, GoogleAdsError, GoogleAdsFailure
+
+        error = GoogleAdsError(message="Customer not allowlisted.", error_code=ErrorCode(
+            budget_network_setting_error=BudgetNetworkSettingErrorEnum.BudgetNetworkSettingError.CUSTOMER_NOT_ALLOWLISTED))
+        message = _errors.google_ads_error_message(NS(failure=GoogleAdsFailure(errors=[error]), request_id=None))
+        self.assertIn("This account can only change channel prioritization in the Google Ads console.", message)
+
+    def test_an_error_newer_than_the_api_version_names_the_field_it_hit(self):
+        from google.ads.googleads.v26.errors.types.errors import (
+            ErrorCode, ErrorLocation, GoogleAdsError, GoogleAdsFailure)
+        from google.ads.googleads.v26.errors.types.request_error import RequestErrorEnum
+
+        path = [ErrorLocation.FieldPathElement(field_name="operations", index=0),
+                ErrorLocation.FieldPathElement(field_name="update"),
+                ErrorLocation.FieldPathElement(field_name="bidding_strategy")]
+        error = GoogleAdsError(message="The error code is not in this version.",
+                               error_code=ErrorCode(request_error=RequestErrorEnum.RequestError.UNKNOWN),
+                               location=ErrorLocation(field_path_elements=path))
+        message = _errors.google_ads_error_message(NS(failure=GoogleAdsFailure(errors=[error]), request_id=None))
+        self.assertIn("bidding_strategy", message)
+        self.assertIn("newer", message)
 
     def test_an_unknown_refusal_is_left_as_google_wrote_it(self):
         message = _errors.google_ads_error_message(NS(failure=NS(errors=[NS(message="Too low.")]), request_id=None))

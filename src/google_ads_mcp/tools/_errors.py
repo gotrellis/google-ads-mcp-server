@@ -52,6 +52,7 @@ FIXES = {
     "YOUTUBE_VIDEO_DURATION_NOT_DEFINED": "YouTube hasn't finished processing this video; try again later.",
     "DUPLICATE_ASSET": "This image or video is already in the account's library; find it with list_media and add it by "
     "asset_id.",
+    "CUSTOMER_NOT_ALLOWLISTED": "This account can only change channel prioritization in the Google Ads console.",
     "RECOMMENDATION_ALREADY_APPLIED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_ALREADY_DISMISSED": "Google's recommendation is no longer current; read the recommendations again.",
     "RECOMMENDATION_INVALIDATED": "Google's recommendation is no longer current; read the recommendations again.",
@@ -68,9 +69,23 @@ def _code(error: Any) -> str:
         return ""
 
 
+#: Google's whole message when its error is newer than this API version: its code then reads UNKNOWN.
+NEWER_ERROR = "The error code is not in this version."
+
+
+def _field(error: Any) -> str:
+    """The field Google's error points at (e.g. ``bidding_strategy``), or "" when it names none."""
+    path = getattr(getattr(error, "location", None), "field_path_elements", None) or []
+    return str(getattr(path[-1], "field_name", "") or "") if path else ""
+
+
 def explain(error: Any) -> str:
     """Google's message for one error, followed by the next step when the error has a known one."""
     fix = FIXES.get(_code(error))
+    if error.message == NEWER_ERROR:  # nothing else to go on: say which field Google refused
+        field = _field(error)
+        fix = (f"Google refused the {field} with an error newer than this API version; check what this "
+               "campaign allows for it (its budget type, campaign type and current settings).") if field else ""
     return f"{error.message} {fix}" if fix else error.message
 
 

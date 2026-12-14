@@ -27,6 +27,7 @@ import proto
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
+from . import _field_hints
 from ._errors import google_ads_error_message
 
 TOOL = Tool(
@@ -43,7 +44,9 @@ TOOL = Tool(
         "two dates); data runs about three hours behind, so end comparison windows yesterday; daily data goes back "
         "37 months. `segments.keyword.*` in fields silently drops Performance Max and Shopping rows. Before using fields "
         "not yet used on a resource, call check_fields. Add a date window to any metrics query (a segments.date "
-        "condition), so the numbers cover a known period."
+        "condition), so the numbers cover a known period. Share of voice (fractions 0-1): metrics.search_impression_share, "
+        "metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, "
+        "metrics.search_top_impression_share, metrics.search_absolute_top_impression_share."
     ),
     inputSchema={
         "type": "object",
@@ -169,6 +172,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         # Re-raise with a clean message; server.py lets it propagate so the SDK
         # marks the result isError=True (the parent relies on that to detect
         # read failures rather than silently parsing an error as zero rows).
-        raise RuntimeError(google_ads_error_message(exc)) from exc
+        hint = _field_hints.search_hint(client, exc)
+        raise RuntimeError(google_ads_error_message(exc) + (f" {hint}" if hint else "")) from exc
 
     return [TextContent(type="text", text=json.dumps({"rows": rows, "row_count": len(rows)}))]

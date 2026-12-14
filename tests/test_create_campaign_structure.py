@@ -86,6 +86,89 @@ def _call(ads, **arguments):
 
 
 class CreateCampaignStructureTests(unittest.TestCase):
+    def test_unknown_type_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            _call(LaunchAds(), campaign_type="VIDEO", tree=_tree())
+        for name in ("SEARCH", "PERFORMANCE_MAX", "SHOPPING", "DEMAND_GEN"):
+            self.assertIn(name, str(caught.exception))
+
+    def test_missing_type_refused(self):
+        ads = LaunchAds()
+        args = {"customer_id": CID, "_account_currency": "USD", "tree": _tree()}
+        with self.assertRaises(ValueError):
+            tool.call(_client(ads), args)
+        self.assertEqual(ads.requests, [])
+
+    def test_type_without_builder_refused_plainly(self):
+        from unittest import mock
+
+        from google_ads_mcp.launch import steps
+
+        with mock.patch.dict(steps.KINDS, {"NEW_TYPE": ("new_campaign", "new_ad_group")}):
+            with self.assertRaises(ValueError) as caught:
+                _call(LaunchAds(), campaign_type="NEW_TYPE", tree={"campaign": {}})
+        self.assertIn("not available yet", str(caught.exception))
+
+    def test_demand_gen_previews(self):
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        ads = LaunchAds()
+        out = _call(ads, campaign_type="DEMAND_GEN", tree=demand_gen_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+
+    def test_demand_gen_asks_each_ad_after_its_ad_group(self):
+        from tests.test_launch_demand_gen import _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        group = _group()
+        group["ads"] = [{}]
+        out = _call(LaunchAds(), campaign_type="DEMAND_GEN", tree=demand_gen_tree(None, group))
+        self.assertEqual(out["status"], "NEEDS_ANSWERS")
+        self.assertEqual((out["for"], out["kind"]), ("ad_groups[0].ads[0]", "demand_gen_ad"))
+        self.assertEqual(out["next_questions"][0]["key"], "kind")
+
+    def test_wrong_child_key_is_named_before_any_question(self):
+        with self.assertRaises(ValueError) as caught:
+            _call(LaunchAds(), campaign_type="PERFORMANCE_MAX", tree={"campaign": {}, "ad_groups": [{}]})
+        self.assertIn("asset_groups", str(caught.exception))
+
+    def test_performance_max_previews(self):
+        from tests.test_launch_performance_max import _tree as pmax_tree
+
+        ads = LaunchAds()
+        out = _call(ads, campaign_type="PERFORMANCE_MAX", tree=pmax_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+
+    def test_shopping_previews(self):
+        from tests.test_launch_shopping import _tree as shopping_tree
+
+        ads = LaunchAds()
+        out = _call(ads, campaign_type="SHOPPING", tree=shopping_tree())
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len(ads.requests), 1)
+
+    def test_shopping_ad_group_cap_comes_before_any_question(self):
+        ads = LaunchAds()
+        with self.assertRaises(ValueError) as caught:
+            _call(ads, campaign_type="SHOPPING", tree={"campaign": {}, "ad_groups": [{}, {}, {}]})
+        self.assertIn("at most 2 ad groups in one request (3 given)", str(caught.exception))
+        self.assertEqual(ads.requests, [])
+
+    def test_performance_max_asset_group_cap_comes_before_any_question(self):
+        ads = LaunchAds()
+        with self.assertRaises(ValueError) as caught:
+            _call(ads, campaign_type="PERFORMANCE_MAX", tree={"campaign": {}, "asset_groups": [{}, {}]})
+        self.assertIn("A new Performance Max campaign takes exactly one asset group (2 given)", str(caught.exception))
+        self.assertEqual(ads.requests, [])
+
+    def test_preview_change_lines_carry_their_part_of_the_tree(self):
+        out = _call(LaunchAds(), tree=_tree())
+        refs = {line.get("ref") for line in out["change_items"]}
+        self.assertIn("campaign", refs)
+        self.assertIn("ad_groups[0]", refs)
+
     def test_incomplete_tree_returns_next_questions_without_calling_google(self):
         ads = LaunchAds()
         out = _call(ads, tree={"campaign": {}})
@@ -148,6 +231,22 @@ class CreateCampaignStructureTests(unittest.TestCase):
             "exempt_policy_violation_keys")
         self.assertEqual(keys, [{"policy_name": "TRADEMARKS", "violating_text": "Acme"}])
 
+    def test_an_exemption_can_name_its_item_by_its_place_in_the_tree(self):
+        """A temporary key shifts when anything before it leaves the tree; the place (``ref``) is the caller's own."""
+        tree = _tree()
+        tree["ad_groups"][0]["keywords"].append({"text": "trail shoes", "match_type": "EXACT"})
+        ads = LaunchAds()
+        exempt = [{"ref": "ad_groups[0].keywords[1]", "policy_name": "TRADEMARKS", "violating_text": "trail"}]
+        _call(ads, tree=tree, exempt_policy_keys=exempt)
+        exempted = [body for op in ads.requests[0]["mutate_operations"] for body in op.values()
+                    if body.get("exempt_policy_violation_keys")]
+        self.assertEqual([body["create"]["keyword"]["text"] for body in exempted], ["trail shoes"])
+        tree["ad_groups"][0]["negative_keywords"] = [{"text": "cheap", "match_type": "BROAD"},
+                                                     {"text": "free", "match_type": "BROAD"}]  # both on the group's ref
+        for ref, words in (("ad_groups[0]", "names 2 or more"), ("ad_groups[3].keywords[0]", "names no ad or keyword")):
+            with self.subTest(ref=ref), self.assertRaisesRegex(ValueError, words):
+                _call(LaunchAds(), tree=tree, exempt_policy_keys=[{"ref": ref, "policy_name": "X"}])
+
     def test_exemption_for_an_item_that_cannot_be_exempted_is_refused(self):
         exempt = [{"item_key": f"customers/{CID}/campaigns/-2", "policy_name": "X", "violating_text": "y"}]
         with self.assertRaisesRegex(ValueError, "only ads and keywords"):
@@ -165,6 +264,249 @@ class CreateCampaignStructureTests(unittest.TestCase):
         _call(ads, tree={"campaign_id": "111", "ad_groups": _tree()["ad_groups"]})
         group_op = next(op for op in ads.requests[0]["mutate_operations"] if "ad_group_operation" in op)
         self.assertEqual(group_op["ad_group_operation"]["create"]["status"], "PAUSED")
+
+
+class FeedAds(LaunchAds):
+    """A feed whose columns hold ``feed`` (column -> values; brand Acme only by default); ``fail`` makes reading it raise."""
+
+    def __init__(self, fail=False, feed=None, **kw):
+        super().__init__(**kw)
+        self.fail, self.feed = fail, feed or {"brand": ["Acme"]}
+
+    def search(self, customer_id, query):
+        if "shopping_product" not in query:
+            return super().search(customer_id, query)
+        self.queries.append(query)
+        if self.fail:
+            raise RuntimeError("feed read refused")
+        column = query.split("SELECT shopping_product.")[1].split(" FROM")[0]
+        return [SimpleNamespace(shopping_product=SimpleNamespace(**{column: v})) for v in self.feed.get(column, [])]
+
+
+class NoMatchWarningTests(unittest.TestCase):
+    NO_MATCH = "matches no product in the feed (check its spelling and capitals)"
+
+    def _shopping(self, ads, **kw):
+        from tests.test_launch_shopping import BRANDS, _group, _tree as shopping_tree
+
+        return _call(ads, campaign_type="SHOPPING", tree=shopping_tree(None, _group(product_groups=BRANDS)), **kw)
+
+    def _flagged(self, out):
+        # a warning rides on every change line of its item: one entry per item
+        return {i["primary_key_readable"]: i["warnings"] for i in out["change_items"]
+                if self.NO_MATCH in " ".join(i["warnings"])}
+
+    def test_an_unknown_brand_is_warned_on_its_own_item_and_the_launch_stays_proposed(self):
+        out = self._shopping(FeedAds())
+        self.assertEqual(out["status"], "PROPOSED")
+        flagged = self._flagged(out)
+        self.assertEqual(list(flagged), ["product group brand 'Zeta'"])
+
+    def test_a_feed_with_every_value_is_not_warned(self):
+        from tests.test_launch_shopping import _group, _tree as shopping_tree
+
+        tree = shopping_tree(None, _group(product_groups={"dimension": "brand", "children": [{"value": "Acme", "bid": 1.5},
+                                                                                           {"value": None}]}))
+        out = _call(FeedAds(), campaign_type="SHOPPING", tree=tree)
+        self.assertEqual(self._flagged(out), {})
+
+    def test_the_check_runs_once_per_preview_and_not_on_apply(self):
+        ads = FeedAds()
+        preview = self._shopping(ads)
+        def feed_reads():
+            return len([q for q in ads.queries if "shopping_product" in q])
+
+        self.assertEqual(feed_reads(), 1)
+        applied = self._shopping(ads, validate_only=False, checksum=preview["checksum"])
+        self.assertEqual(feed_reads(), 1)
+        self.assertNotEqual(applied["status"], "STALE")
+
+    def test_an_unreadable_feed_is_one_warning_on_the_tree_never_a_refusal(self):
+        out = self._shopping(FeedAds(fail=True))
+        self.assertEqual(out["status"], "PROPOSED")
+        flagged = {i["item_key"] for i in out["change_items"] if any("couldn't be checked" in w for w in i["warnings"])}
+        self.assertEqual(len(flagged), 1)
+
+    def test_performance_max_retail_filters_are_checked(self):
+        from tests.test_launch_performance_max import _campaign, _group, _tree as pmax_tree
+
+        tree = pmax_tree(_campaign(retail=True, merchant_id="123456"),
+                         _group(listing_filters={"dimension": "brand", "children": [{"value": "Acme"}, {"value": "Ghost"}, {"value": None}]}))
+        out = _call(FeedAds(), campaign_type="PERFORMANCE_MAX", tree=tree)
+        self.assertEqual(list(self._flagged(out)), ["product filter brand 'Ghost'"])
+
+    def test_a_label_value_present_under_one_index_is_warned_only_under_the_other(self):
+        from tests.test_launch_shopping import _group, _tree as shopping_tree
+
+        labels = {"dimension": "custom_label", "children": [
+            {"value": "sale", "index": "INDEX0"}, {"value": "sale", "index": "INDEX2"}, {"value": None, "index": "INDEX0"}]}
+        out = _call(FeedAds(feed={"custom_attribute0": ["sale"]}), campaign_type="SHOPPING",
+                    tree=shopping_tree(None, _group(product_groups=labels)))
+        self.assertEqual(len(self._flagged(out)), 1)
+
+    def test_demand_gen_trees_are_checked_only_with_a_product_feed(self):
+        from tests.test_launch_demand_gen import _campaign, _group, _tree as dg_tree
+
+        groups = {"dimension": "brand", "children": [{"value": "Acme"}, {"value": "Ghost"}, {"value": None}]}
+        with_feed = dg_tree(_campaign(product_feed=True, merchant_id="123456"), _group(product_groups=groups))
+        out = _call(FeedAds(), campaign_type="DEMAND_GEN", tree=with_feed)
+        self.assertEqual(list(self._flagged(out)), ["product group brand 'Ghost'"])
+        ads = FeedAds()
+        out = _call(ads, campaign_type="DEMAND_GEN", tree=dg_tree(_campaign(product_feed=False), _group()))
+        self.assertEqual(self._flagged(out), {})
+        self.assertFalse([q for q in ads.queries if "shopping_product" in q])
+
+
+class EmptyFeedWarningTests(unittest.TestCase):
+    """A tree that is absent or All products is checked once per launch for any product in the feed (and label)."""
+
+    EMPTY = "the feed has no products under this label, so nothing will serve"
+
+    def _warned(self, out, text=None):
+        return [i for i in out["change_items"] if (text or self.EMPTY) in " ".join(i["warnings"])]
+
+    def _shopping(self, ads, *groups):
+        from tests.test_launch_shopping import _campaign, _group, _tree as shopping_tree
+
+        return _call(ads, campaign_type="SHOPPING",
+                     tree=shopping_tree(_campaign(feed_label="US"), *(groups or [_group(product_groups=None)])))
+
+    def test_shopping_all_products_on_an_empty_feed_is_warned_on_the_tree_root(self):
+        ads = FeedAds(feed={})
+        out = self._shopping(ads)
+        self.assertEqual(out["status"], "PROPOSED")
+        warned = self._warned(out)
+        self.assertEqual({i["primary_key_readable"] for i in warned}, {"product group all products"})
+        query = next(q for q in ads.queries if "shopping_product" in q)
+        self.assertIn("SELECT shopping_product.item_id FROM shopping_product", query)
+        self.assertIn("shopping_product.merchant_center_id = 123456", query)
+        self.assertIn("shopping_product.feed_label = 'US'", query)
+        self.assertIn("LIMIT 1", query)
+
+    def test_a_feed_with_products_is_not_warned_and_is_read_once_per_launch(self):
+        from tests.test_launch_shopping import _group
+
+        ads = FeedAds(feed={"item_id": ["sku-1"]})
+        out = self._shopping(ads, _group(product_groups=None), _group(name="Two", product_groups=None))
+        self.assertEqual(self._warned(out), [])
+        self.assertEqual(len([q for q in ads.queries if "shopping_product" in q]), 1)
+
+    def test_an_unreadable_feed_is_the_couldnt_be_checked_warning(self):
+        out = self._shopping(FeedAds(fail=True))
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertTrue(self._warned(out, "couldn't be checked"))
+        self.assertEqual(self._warned(out), [])
+
+    def test_performance_max_feed_only_asset_group_on_an_empty_feed(self):
+        from tests.test_launch_performance_max import _campaign
+        from tests.test_launch_tree import _skipping_the_rest
+
+        campaign = _campaign(retail=True, merchant_id="123456", feed_label="US", business_name=None, logos=None)
+        group = _skipping_the_rest("pmax_asset_group", {"name": "Feed", "more_settings_seen": True})
+        out = _call(FeedAds(feed={}), campaign_type="PERFORMANCE_MAX", tree={"campaign": campaign, "asset_groups": [group]})
+        self.assertEqual(out["status"], "PROPOSED")
+        warned = self._warned(out)
+        self.assertEqual(len({i["item_key"] for i in warned}), 1)
+        self.assertTrue(all(i["entity_readable"] != "Asset group" for i in warned))
+
+    def test_demand_gen_product_ad_without_a_tree_on_an_empty_feed(self):
+        from tests.test_launch_demand_gen import _ad, _campaign, _group, _tree as dg_tree
+
+        product = _ad(kind="PRODUCT", headline="Running shoes", description="All sizes in stock.", final_urls=None,
+                      headlines=None, descriptions=None, landscape_images=None)
+        tree = dg_tree(_campaign(product_feed=True, merchant_id="123456", feed_label="US"), _group(product))
+        out = _call(FeedAds(feed={}), campaign_type="DEMAND_GEN", tree=tree)
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertEqual(len({i["item_key"] for i in self._warned(out)}), 1)
+
+    def test_a_tree_with_values_is_left_to_the_value_check(self):
+        from tests.test_launch_shopping import BRANDS, _group
+
+        ads = FeedAds(feed={"brand": ["Acme"]})
+        self._shopping(ads, _group(product_groups=BRANDS))
+        self.assertFalse([q for q in ads.queries if "shopping_product.item_id" in q])
+
+
+class ExistingCampaignFeedTests(unittest.TestCase):
+    """Adding to a campaign that exists checks the feed in that campaign's own Shopping setting."""
+
+    def _ads(self, ads_cls=FeedAds, **kw):
+        ads = ads_cls(**kw)
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {
+            "status": "ENABLED", "shopping_setting.merchant_id": 123456, "shopping_setting.feed_label": "US"})
+        return ads
+
+    def test_adding_to_existing_shopping_campaign_warns_on_no_match(self):
+        from tests.test_launch_shopping import BRANDS, _group
+
+        ads = self._ads()
+        out = _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group(product_groups=BRANDS)]})
+        self.assertEqual(out["status"], "PROPOSED")
+        flagged = sorted({i["primary_key_readable"] for i in out["change_items"] if NoMatchWarningTests.NO_MATCH in " ".join(i["warnings"])})
+        self.assertEqual(flagged, ["product group brand 'Zeta'"])
+        self.assertIn("shopping_product.feed_label = 'US'", next(q for q in ads.queries if "shopping_product" in q))
+
+    def test_adding_to_existing_pmax_retail_warns_on_empty_feed(self):
+        from tests.test_launch_performance_max import _group
+
+        group = _group(listing_filters={"dimension": "brand", "children": [{"value": None}]})
+        out = _call(self._ads(feed={}), campaign_type="PERFORMANCE_MAX", tree={"campaign_id": "111", "asset_groups": [group]})
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertTrue([i for i in out["change_items"] if EmptyFeedWarningTests.EMPTY in " ".join(i["warnings"])])
+
+    def test_failed_feed_read_warns_not_refuses(self):
+        from tests.test_launch_shopping import BRANDS, _group
+
+        class FailingSetting(FeedAds):
+            def search(self, customer_id, query):
+                if "shopping_setting" in query:
+                    raise RuntimeError("read refused")
+                return super().search(customer_id, query)
+
+        out = _call(self._ads(FailingSetting), campaign_type="SHOPPING",
+                    tree={"campaign_id": "111", "ad_groups": [_group(product_groups=BRANDS)]})
+        self.assertEqual(out["status"], "PROPOSED")
+        warnings = [w for i in out["change_items"] for w in i["warnings"]]
+        self.assertIn("Couldn't check the campaign's products.", warnings)
+
+    def test_existing_shopping_campaign_without_a_merchant_id_warns(self):
+        from tests.test_launch_shopping import _group
+
+        ads = FeedAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "ENABLED"})
+        out = _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group()]})
+        self.assertEqual(out["status"], "PROPOSED")
+        self.assertIn("Couldn't check the campaign's products.", [w for i in out["change_items"] for w in i["warnings"]])
+
+    def test_preview_reads_the_existing_campaign_once(self):
+        from tests.test_launch_shopping import _group
+
+        ads = self._ads()
+        _call(ads, campaign_type="SHOPPING", tree={"campaign_id": "111", "ad_groups": [_group()]})
+        self.assertEqual(len([q for q in ads.queries if "shopping_setting" in q]), 1)
+
+    def _warnings(self, out):
+        return [w for i in out["change_items"] for w in i["warnings"]]
+
+    def test_search_into_an_existing_campaign_is_never_warned_about_products(self):
+        class Failing(FeedAds):
+            def search(self, customer_id, query):
+                if "shopping_setting" in query:
+                    raise RuntimeError("read refused")
+                return super().search(customer_id, query)
+
+        for ads in (self._ads(), self._ads(Failing)):
+            ads.state[f"customers/{CID}/campaigns/111"][1].pop("shopping_setting.merchant_id", None)
+            out = _call(ads, tree={"campaign_id": "111", "ad_groups": _tree()["ad_groups"]})
+            self.assertNotIn("Couldn't check the campaign's products.", self._warnings(out))
+
+    def test_existing_pmax_campaign_without_a_merchant_id_warns(self):
+        from tests.test_launch_performance_max import _group
+
+        ads = FeedAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "ENABLED"})
+        out = _call(ads, campaign_type="PERFORMANCE_MAX", tree={"campaign_id": "111", "asset_groups": [_group()]})
+        self.assertIn("Couldn't check the campaign's products.", self._warnings(out))
 
 
 if __name__ == "__main__":
@@ -224,14 +566,135 @@ class CeilingMessageTests(unittest.TestCase):
         from google_ads_mcp.tools import _limits
 
         with self.assertRaisesRegex(ValueError, "the most is"):
-            _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros() / 1_000_000 + 1))
+            _call(LaunchAds(), tree=_tree(budget_amount=_limits.max_amount_micros("USD") / 1_000_000 + 1))
+
+
+class PartRefusalTests(unittest.TestCase):
+    """A part of the tree that breaks a rule comes back as a REFUSED item with its place in the tree (the shape of
+    Google's own preview refusals), and the other parts are still checked; nothing is sent to Google."""
+
+    def _refs(self, out):
+        self.assertEqual(out["status"], "REFUSED")
+        return {r["ref"]: r["reason"] for r in out["refusals"]}
+
+    def test_performance_max_asset_group_short_of_a_headline(self):
+        from tests.test_launch_performance_max import _group
+
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "PAUSED"})
+        tree = {"campaign_id": "111", "asset_groups": [_group(), _group(name="Two", headlines=["One", "Two"])]}
+        refs = self._refs(_call(ads, campaign_type="PERFORMANCE_MAX", tree=tree))
+        self.assertEqual(list(refs), ["asset_groups[1]"])
+        self.assertIn("headlines: 2 of at least 3", refs["asset_groups[1]"])
+        self.assertEqual(ads.requests, [])
+
+    def test_every_refused_part_is_named(self):
+        from tests.test_launch_performance_max import _group
+
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "PAUSED"})
+        tree = {"campaign_id": "111", "asset_groups": [_group(headlines=["One"]), _group(), _group(path2="x")]}
+        refs = self._refs(_call(ads, campaign_type="PERFORMANCE_MAX", tree=tree))
+        self.assertEqual(list(refs), ["asset_groups[0]", "asset_groups[2]"])
+        self.assertIn("path 2 needs path 1", refs["asset_groups[2]"])
+
+    def test_demand_gen_ad_short_of_an_image(self):
+        from tests.test_launch_demand_gen import _ad, _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        ads = LaunchAds()
+        tree = demand_gen_tree(None, _group(_ad(), _ad(landscape_images=None)))
+        refs = self._refs(_call(ads, campaign_type="DEMAND_GEN", tree=tree))
+        self.assertEqual(list(refs), ["ad_groups[0].ads[1]"])
+        self.assertIn("an image ad needs a landscape or square image", refs["ad_groups[0].ads[1]"])
+        self.assertEqual(ads.requests, [])
+
+    def test_shopping_product_groups_without_everything_else(self):
+        from tests.test_launch_shopping import _group
+        from tests.test_launch_shopping import _tree as shopping_tree
+
+        groups = {"dimension": "brand", "children": [{"value": "Acme", "bid": 1.5}]}
+        ads = LaunchAds()
+        refs = self._refs(_call(ads, campaign_type="SHOPPING", tree=shopping_tree(None, _group(product_groups=groups))))
+        self.assertEqual(list(refs), ["ad_groups[0].product_groups"])
+        self.assertIn("'Everything else'", refs["ad_groups[0].product_groups"])
+        self.assertEqual(ads.requests, [])
+
+    def test_a_campaign_refusal_refuses_the_launch(self):
+        from tests.test_launch_shopping import _campaign
+        from tests.test_launch_shopping import _tree as shopping_tree
+
+        ads = LaunchAds()
+        refs = self._refs(_call(ads, campaign_type="SHOPPING", tree=shopping_tree(_campaign(campaign_priority="7"))))
+        self.assertEqual(refs, {"campaign": "Campaign priority is 0 (Low), 1 (Medium) or 2 (High)."})
+        self.assertEqual(ads.requests, [])
+
+    def test_search_ad_group_refused_on_its_own(self):
+        tree = _tree()
+        tree["ad_groups"].append({**tree["ad_groups"][0], "name": "Two", "keywords": [{"text": "x", "match_type": "NONE"}]})
+        refs = self._refs(_call(LaunchAds(), tree=tree))
+        self.assertEqual(list(refs), ["ad_groups[1]"])
+
+    def test_the_answer_has_googles_refusal_shape(self):
+        from tests.test_launch_demand_gen import _ad, _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        out = _call(LaunchAds(), campaign_type="DEMAND_GEN", tree=demand_gen_tree(None, _group(_ad(landscape_images=None))))
+        self.assertEqual(set(out), {"status", "customer_id", "refusals", "message"})
+        self.assertEqual(set(out["refusals"][0]), {"index", "item_key", "name", "reason", "policy", "ref", "source"})
+        self.assertEqual(out["refusals"][0]["source"], "connector")
+
+    def test_a_group_that_is_not_an_object_is_refused_in_words(self):
+        from tests import test_launch_demand_gen, test_launch_performance_max, test_launch_shopping
+
+        ads = LaunchAds()
+        ads.state[f"customers/{CID}/campaigns/111"] = ("campaign", {"status": "PAUSED"})
+        cases = {
+            "SEARCH": ("ad_groups", _tree()["ad_groups"][0], "Ad group"),
+            "SHOPPING": ("ad_groups", test_launch_shopping._group(), "Ad group"),
+            "DEMAND_GEN": ("ad_groups", test_launch_demand_gen._group(), "Ad group"),
+            "PERFORMANCE_MAX": ("asset_groups", test_launch_performance_max._group(), "Asset group"),
+        }
+        for campaign_type, (key, good, word) in cases.items():
+            with self.subTest(campaign_type):
+                out = _call(ads, campaign_type=campaign_type, tree={"campaign_id": "111", key: [good, "Runners"]})
+                self.assertEqual(self._refs(out), {f"{key}[1]": f"{word} 2 must be an object holding its answers."})
+        self.assertEqual(ads.requests, [])
+
+    def test_a_new_performance_max_campaign_with_a_group_that_is_not_an_object(self):
+        from tests import test_launch_performance_max as pmax
+
+        out = _call(LaunchAds(), campaign_type="PERFORMANCE_MAX", tree={**pmax._tree(), "asset_groups": ["Sale"]})
+        self.assertEqual(self._refs(out), {"asset_groups[0]": "Asset group 1 must be an object holding its answers."})
+
+    def test_campaign_answers_that_are_not_an_object_are_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "^Give the campaign's answers"):
+            _call(LaunchAds(), tree={**_tree(), "campaign": "Summer sale"})
+
+    def test_googles_preview_refusals_carry_no_source(self):
+        out = _call(LaunchAds(refuse=_google_refusal(("Too long.", 5, None, None))), tree=_tree())
+        self.assertEqual(out["status"], "REFUSED")
+        self.assertEqual(out["refusals"][0]["reason"], "Too long.")
+        self.assertNotIn("source", out["refusals"][0])
+
+    def test_an_apply_of_a_tree_that_breaks_a_rule_sends_nothing(self):
+        from tests.test_launch_demand_gen import _ad, _group
+        from tests.test_launch_demand_gen import _tree as demand_gen_tree
+
+        ads = LaunchAds()
+        tree = demand_gen_tree(None, _group(_ad(landscape_images=None)))
+        out = _call(ads, campaign_type="DEMAND_GEN", tree=tree, validate_only=False, checksum="abc123")
+        self.assertEqual(out["status"], "REFUSED")
+        self.assertEqual([r["ref"] for r in out["refusals"]], ["ad_groups[0].ads[0]"])
+        self.assertEqual(ads.requests, [])
 
 
 class ToolSchemaTests(unittest.TestCase):
     def test_tool_schema_describes_the_tree(self):
-        from google_ads_mcp.launch import steps
-
-        self.assertEqual(tool.TOOL.input_schema["properties"]["tree"], steps.tree_schema("SEARCH"))
+        self.assertEqual(tool.TOOL.input_schema["properties"]["tree"]["type"], "object")
+        self.assertNotIn("properties", tool.TOOL.input_schema["properties"]["tree"])
+        self.assertEqual(tool.TOOL.input_schema["properties"]["campaign_type"]["enum"],
+                         ["SEARCH", "PERFORMANCE_MAX", "SHOPPING", "DEMAND_GEN"])
 
 
 def _required_only(**campaign_overrides) -> dict:

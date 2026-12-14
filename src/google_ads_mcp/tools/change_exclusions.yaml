@@ -1,0 +1,202 @@
+# Fields Google lets an advertiser change on the resources Qore manages (design §5.1) that no manage_* tool's
+# CHANGES reaches, each with its reason: out by decision (D61, D66, D74, D75) or not Google's to let us change.
+# tests/test_change_coverage.py reads this file; a field a tool should change goes in its CHANGES, never here as "pending".
+# A message path (Ad: app_ad) covers every field inside it.
+
+Campaign:
+  ad_serving_optimization_status: "Google deprecated it at campaign level: ad rotation is set per ad group (ad_rotation_mode, manage_ad_groups)"
+  app_campaign_setting: "out of scope: App campaigns (D61)"
+  asset_automation_settings.automated_video_crawl_setting: "which sources Google crawls for sourced videos: a change keeps it as Google holds it; only sourced_videos (on or off) is asked, as at launch (unproven live; Part L)"
+  campaign_group: "out on purpose (research/16 A): a group for reporting against performance targets, not a campaign setting"
+  commission: "out of scope: travel campaigns (D61); commission bidding is for hotel campaigns"
+  dynamic_search_ads_setting.domain_name: "Dynamic Search Ads are being retired (AI Max replaces them from Feb 2027); not offered (research/16 A)"
+  dynamic_search_ads_setting.language_code: "Dynamic Search Ads are being retired (AI Max replaces them from Feb 2027); not offered (research/16 A)"
+  dynamic_search_ads_setting.use_supplied_urls_only: "Dynamic Search Ads are being retired (AI Max replaces them from Feb 2027); not offered (research/16 A)"
+  excluded_parent_asset_set_types: "Google takes only LOCATION_SYNC here (Business Profile locations, v26); location groups are parked (D32, D38)"
+  fixed_cpm.goal: "Fixed CPM is the strategy of reservation Video buys booked with Google (booking_details, v26), not a self-serve strategy (unproven live; Part L)"
+  fixed_cpm.target_frequency_info: "Fixed CPM is the strategy of reservation Video buys booked with Google (booking_details, v26), not a self-serve strategy (unproven live; Part L)"
+  hotel_setting: "out of scope: travel campaigns (D61)"
+  keyword_match_type: "campaign-level broad match is replaced by AI Max and now errors (launch exclusions, research 01)"
+  local_campaign_setting.location_source_type: "out of scope: Google retired Local campaigns into Performance Max"
+  local_services_campaign_settings: "out of scope: Local Services campaigns (D61)"
+  manual_cpa: "out of scope: Local Services campaigns (D61); Google supports it only for Local Services campaigns"
+  maximize_conversion_value.cpc_bid_ceiling_micros: "Google: \"Mutable for portfolio bidding strategies only\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  maximize_conversion_value.cpc_bid_floor_micros: "Google: \"Mutable for portfolio bidding strategies only\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  maximize_conversions.cpc_bid_ceiling_micros: "Google: \"Mutable for portfolio bidding strategies only\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  maximize_conversions.cpc_bid_floor_micros: "Google: \"Mutable for portfolio bidding strategies only\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  network_settings.target_google_search: "Search and Shopping campaigns always show on Google Search (the launch sends true), and Google needs it on for search partners (v26)"
+  network_settings.target_partner_search_network: "Google: \"available only to some select partner accounts\" (v26); not search partners (search_partners)"
+  optimization_goal_setting.optimization_goal_types: "App pre-registration and Local campaigns' call and directions goals (v26): App and Local are out (D61, D66)"
+  payment_mode: "pay-for-conversions on Display, and Hotel payment: out on purpose (research/16 A; travel D61)"
+  percent_cpc: "out of scope: travel campaigns (D61); percent CPC bidding is for hotel campaigns"
+  pmax_campaign_settings.local_services_pmax_campaign_settings: "out of scope: Local Services campaigns (D61)"
+  real_time_bidding_setting.opt_in: "Ad Exchange real-time bidding, \"only available for campaigns targeting the Ad Exchange network\" (v26): out on purpose (research/16 A)"
+  selective_optimization: "out of scope: App campaigns (D61); Google says it only applies to App campaigns"
+  shopping_setting.advertising_partner_ids: "Google: needs an advertising partner link, and \"once set, the field is immutable\" (v26)"
+  shopping_setting.merchant_id: "Google: \"immutable for Shopping campaigns\" (v26); Performance Max and Demand Gen keep the Merchant Center account they launched with (unproven live; Part L)"
+  target_cpa.cpc_bid_ceiling_micros: "Google: \"should only be set for portfolio bid strategies\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  target_cpa.cpc_bid_floor_micros: "Google: \"should only be set for portfolio bid strategies\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  target_roas.cpc_bid_ceiling_micros: "Google: \"should only be set for portfolio bid strategies\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  target_roas.cpc_bid_floor_micros: "Google: \"should only be set for portfolio bid strategies\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  target_roas.target_roas_tolerance_percent_millis: "Google: \"only mutable for portfolio bidding strategies\" (v26); on a portfolio strategy it is set with manage_bid_strategies"
+  target_spend.target_spend_micros: "Google: deprecated, \"should no longer be used\" (v26)"
+  targeting_setting.target_restriction_operations: "an update helper for target_restrictions, which manage_campaigns sends whole (other dimensions kept)"
+  third_party_integration_partners.brand_lift_integration_partners: "third-party measurement partners (need a contract with the partner): out on purpose (research/16 A)"
+  third_party_integration_partners.brand_safety_integration_partners: "third-party measurement partners (need a contract with the partner): out on purpose (research/16 A)"
+  third_party_integration_partners.conversion_attribution_integration_partners: "third-party measurement partners (need a contract with the partner): out on purpose (research/16 A)"
+  third_party_integration_partners.reach_integration_partners: "third-party measurement partners (need a contract with the partner): out on purpose (research/16 A)"
+  third_party_integration_partners.viewability_integration_partners: "third-party measurement partners (need a contract with the partner): out on purpose (research/16 A)"
+  vanity_pharma.vanity_pharma_display_url_mode: "pharmaceutical advertisers' display URL mode: out on purpose (research/16 A)"
+  vanity_pharma.vanity_pharma_text: "pharmaceutical advertisers' display URL mode: out on purpose (research/16 A)"
+  video_campaign_settings.reservation_ad_category_self_disclosure: "built with the Video campaign in Google Ads (ad sequence, video responsive ad formats or inventory, reservation self-disclosure); the API can't create Video campaigns (D62) and none is on research/16's list (unproven live; Part L)"
+  video_campaign_settings.video_ad_format_control: "built with the Video campaign in Google Ads (ad sequence, video responsive ad formats or inventory, reservation self-disclosure); the API can't create Video campaigns (D62) and none is on research/16's list (unproven live; Part L)"
+  video_campaign_settings.video_ad_inventory_control: "built with the Video campaign in Google Ads (ad sequence, video responsive ad formats or inventory, reservation self-disclosure); the API can't create Video campaigns (D62) and none is on research/16's list (unproven live; Part L)"
+  video_campaign_settings.video_ad_sequence: "built with the Video campaign in Google Ads (ad sequence, video responsive ad formats or inventory, reservation self-disclosure); the API can't create Video campaigns (D62) and none is on research/16's list (unproven live; Part L)"
+
+CampaignBudget:
+  aligned_bidding_strategy_id: "Google: immutable, set only when a portfolio bidding strategy is aligned to the budget (v26); the launch never creates one"
+
+CampaignConversionGoal:
+  category: "part of the goal's own name (campaignConversionGoals/{campaign}~{category}~{origin}, v26): one goal per category and origin; only biddable changes"
+  origin: "part of the goal's own name (campaignConversionGoals/{campaign}~{category}~{origin}, v26): one goal per category and origin; only biddable changes"
+
+AdGroup:
+  excluded_parent_asset_set_types: "Google takes only LOCATION_SYNC here (Business Profile locations, v26); location groups are parked (D32, D38)"
+  fixed_cpm_micros: "Fixed CPM is the bid of reservation Video buys booked with Google, not a self-serve bid (unproven live; Part L)"
+  percent_cpc_bid_micros: "out of scope: travel campaigns (D61); percent CPC bidding is for hotel campaigns"
+  targeting_setting.target_restriction_operations: "an update helper Google offers beside target_restrictions; the tool sends target_restrictions, as the launch does"
+  vertical_ads_format_setting: "out of scope: travel campaigns (D61); Google: needs a travel feed"
+  video_ad_group_settings.video_ad_sequence: "out of scope: Video ad sequences need Video campaigns, which Qore does not create (creating Display or Video campaigns is out)"
+
+AdGroupCriterion:
+  percent_cpc_bid_micros: "out of scope: travel campaigns (D61); percent CPC bidding is for hotel campaigns"
+
+Ad:
+  app_ad: "out of scope: App campaigns (D61)"
+  app_engagement_ad: "out of scope: App campaigns (D61)"
+  app_pre_registration_ad: "out of scope: App campaigns (D61)"
+  device_preference: "Google: \"only supported by some ad types\" (v26): the mobile preference of legacy text ads, which Google won't update (ad types table); no ad type manage_ads edits takes it (unproven live; Part L)"
+  display_upload_ad.display_upload_product_type: "HTML5 upload ads: a change is a new media bundle (a zip of HTML5 files); Qore uploads no creative files (D50) and makes no Display campaigns (D62); manage_ads refuses an edit in words"
+  display_upload_ad.media_bundle: "HTML5 upload ads: a change is a new media bundle (a zip of HTML5 files); Qore uploads no creative files (D50) and makes no Display campaigns (D62); manage_ads refuses an edit in words"
+  display_url: "the shown URL of legacy text and image ads, which Google won't update (ad types table: TextAd, ImageAd not mutable); search ads show path1/path2"
+  expanded_text_ad.description: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  expanded_text_ad.description2: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  expanded_text_ad.headline_part1: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  expanded_text_ad.headline_part2: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  expanded_text_ad.headline_part3: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  expanded_text_ad.path1: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  expanded_text_ad.path2: "Google: expanded text ads are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  hotel_ad: "out of scope: travel campaigns (D61)"
+  legacy_responsive_display_ad.accent_color: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.allow_flexible_color: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.business_name: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.call_to_action_text: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.description: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.format_setting: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.logo_image: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.long_headline: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.main_color: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.marketing_image: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.price_prefix: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.promo_text: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.short_headline: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.square_logo_image: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  legacy_responsive_display_ad.square_marketing_image: "Google: legacy responsive display ads (replaced by responsive display ads) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  local_ad.call_to_actions: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.descriptions: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.headlines: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.logo_images: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.marketing_images: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.path1: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.path2: "out of scope: Google retired Local campaigns into Performance Max"
+  local_ad.videos: "out of scope: Google retired Local campaigns into Performance Max"
+  shopping_comparison_listing_ad.headline: "Comparison shopping service ads, not a merchant's own ads; Qore's users are ecommerce sellers (D66)."
+  shopping_product_ad: "Google: shopping product ads are not mutable and carry no content of their own (ad types table); they can only be paused or removed"
+  shopping_smart_ad: "out of scope: Smart campaigns (D61) (Smart Shopping)"
+  smart_campaign_ad: "out of scope: Smart campaigns (D61)"
+  synthetic_content_info.advertiser_attestation: "Only image ads take it; Qore doesn't create or edit legacy image ads (D66)."
+  travel_ad: "out of scope: travel campaigns (D61)"
+  url_collections.final_mobile_urls: "URL collections tag extra URL sets for ad formats Qore doesn't make (app and legacy ads) and are not in Google's ad editor; an ad's landing pages and URL options are set directly (manage_ads) (unproven live; Part L)"
+  url_collections.final_urls: "URL collections tag extra URL sets for ad formats Qore doesn't make (app and legacy ads) and are not in Google's ad editor; an ad's landing pages and URL options are set directly (manage_ads) (unproven live; Part L)"
+  url_collections.tracking_url_template: "URL collections tag extra URL sets for ad formats Qore doesn't make (app and legacy ads) and are not in Google's ad editor; an ad's landing pages and URL options are set directly (manage_ads) (unproven live; Part L)"
+  url_collections.url_collection_id: "URL collections tag extra URL sets for ad formats Qore doesn't make (app and legacy ads) and are not in Google's ad editor; an ad's landing pages and URL options are set directly (manage_ads) (unproven live; Part L)"
+  video_ad.audio: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  video_ad.bumper: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  video_ad.in_feed: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  video_ad.in_stream: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  video_ad.non_skippable: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  video_ad.out_stream: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+  video_ad.video: "Google: video ads (in-stream, bumper, non-skippable, in-feed, out-stream, audio; the API reports on them only) are not mutable (developers.google.com/google-ads/api/docs/ads/ad-types); manage_ads refuses an edit in words and they can only be paused or removed"
+
+Asset:
+  book_on_google_asset: "out of scope: travel campaigns (D61)"
+  business_message_asset: "out on purpose (research/16 C): business message assets (start a WhatsApp, Messenger or text chat from the ad) are not asked by ecommerce sellers"
+  dynamic_custom_asset: "out on purpose: a dynamic remarketing feed for Display campaigns of businesses with no product feed; Qore doesn't make Display campaigns (D62), and an ecommerce seller's dynamic remarketing reads its Merchant Center product feed (Performance Max, Demand Gen) instead"
+  dynamic_education_asset: "out on purpose: a dynamic remarketing feed of school programs for Display campaigns; not ecommerce, and Qore doesn't make Display campaigns (D62)"
+  dynamic_flights_asset: "out of scope: travel campaigns (D61); a dynamic remarketing feed for Display (D62)"
+  dynamic_hotels_and_rentals_asset: "out of scope: travel campaigns (D61); a dynamic remarketing feed for Display (D62)"
+  dynamic_jobs_asset: "out on purpose: a dynamic remarketing feed of job openings for Display campaigns; not ecommerce, and Qore doesn't make Display campaigns (D62)"
+  dynamic_local_asset: "out on purpose: a dynamic remarketing feed of local deals for Display campaigns; not ecommerce, and Qore doesn't make Display campaigns (D62)"
+  dynamic_real_estate_asset: "out on purpose: a dynamic remarketing feed of property listings for Display campaigns; not ecommerce, and Qore doesn't make Display campaigns (D62)"
+  dynamic_travel_asset: "out of scope: travel campaigns (D61); a dynamic remarketing feed for Display (D62)"
+  hotel_callout_asset: "out of scope: travel campaigns (D61)"
+  lead_form_asset.custom_disclosure: "Google: \"accessible to allowed customers only\" (v26)"
+  lead_form_asset.delivery_methods: "out on purpose: sending leads to a webhook needs a secret key shared with the advertiser's CRM, which would pass through Qore; leads are downloaded in Google Ads"
+  mobile_app_asset: "out of scope: App campaigns (D61); an app link asset"
+  promotion_asset.promotion_barcode_info: "out on purpose: an in-store barcode to redeem the promotion; ecommerce promotions use a code (promotion_code) or a minimum order"
+  promotion_asset.promotion_qr_code_info: "out on purpose: an in-store QR code to redeem the promotion; ecommerce promotions use a code (promotion_code) or a minimum order"
+
+AssetGroup:
+  google_local_services_info: "out of scope: Local Services campaigns (D61)"
+
+AssetGroupAsset:
+  field_type: "an asset's place is part of the link's resource name (asset group~asset~field type), so a move is a new link: remove it and add it as the other kind (manage_assets kind ASSET, or manage_asset_groups for text), which keeps each kind's minimums checked"
+
+AssetGroupListingGroupFilter:
+  case_value.retail_filter_bundle: "Google: retail filter bundles (Retail Product Tags) are for allowlisted accounts only, as at launch (launch exclusions)"
+
+UserList:
+  account_user_list_status: "Google: whether a list shared with this account is still shared; the list's owner revokes it (v26), not this account"
+  closing_reason: "Google sets it: \"only populated on lists that were automatically closed due to inactivity\" and cleared when the list opens again (v26); manage_audiences opens a list with membership_status OPEN"
+  crm_based_user_list.app_id: "out of scope: App campaigns (D61); Google: only for customer lists of mobile advertising ids (v26)"
+  crm_based_user_list.data_source_type: "Google: \"Only customers on the allow-list can create third-party sourced CRM lists\" (v26); Qore's customer lists are first party, set when made"
+  crm_based_user_list.upload_key_type: "chosen when the customer list is made (manage_audiences CUSTOMER_LIST key_type); Google: \"Mixed data types are not allowed on the same list\" (v26), so it is not changed afterwards"
+  integration_code: "Google: \"used by user list sellers to correlate IDs on their systems\" (v26); not an advertiser's setting"
+
+# Not fields to change, so not listed above: YouTube viewer lists can't be created through Google's API (no YouTube list
+# in v26's UserList; Google's API forum, 2025: "the 'YouTube User' audience segment type is not supported in the API"),
+# and Google's own combined segments (CombinedAudience) have no mutate service in v26. manage_audiences says both are
+# made in Google Ads; its COMBINED_AUDIENCE makes a combination of the account's lists (logical_user_list).
+
+ConversionAction:
+  app_id: "out of scope: App campaigns (D61)"
+  include_in_conversions_metric: "Google's older switch for what primary_for_goal now decides (Primary or Secondary in Google Ads); Qore sets primary_for_goal (manage_conversions `primary`)"
+  phone_call_duration_seconds: "Call conversions need call tracking, which Qore doesn't set up; ecommerce sales come through the website tag."
+
+ConversionValueRule:
+  itinerary_condition: "out of scope: travel campaigns (D61)"
+
+CustomerConversionGoal:
+  category: "part of the goal's own name (customerConversionGoals/{category}~{origin}, v26): one goal per category and origin; only biddable changes"
+  origin: "part of the goal's own name (customerConversionGoals/{category}~{origin}, v26): one goal per category and origin; only biddable changes"
+
+BiddingStrategy:
+  aligned_campaign_budget_id: "out by decision: pairing a portfolio with a budget so every campaign on it must share that budget is a Google Ads setup Qore does not offer; Google refuses a budget change on a campaign tied to one in words (BIDDING_STRATEGY_AND_BUDGET_MUST_BE_ALIGNED)"
+  enhanced_cpc: "out by decision: a portfolio of Enhanced CPC is not offered; Enhanced CPC is a Manual CPC option on the campaign (enhanced_cpc, manage_campaigns) (unproven live; Part L)"
+  target_spend.target_spend_micros: "Google deprecated it: Maximize clicks is held to the budget; the highest CPC bid (max_cpc_limit) is the limit that is set"
+
+BiddingSeasonalityAdjustment:
+  scope: "out by decision: a seasonality adjustment or data exclusion is created for campaigns or for campaign types (manage_bid_strategies ADD) and its scope is not changed afterwards: the tool says to remove it and add a new one"
+
+BiddingDataExclusion:
+  scope: "out by decision: a seasonality adjustment or data exclusion is created for campaigns or for campaign types (manage_bid_strategies ADD) and its scope is not changed afterwards: the tool says to remove it and add a new one"
+
+Customer:
+  call_reporting_setting.call_conversion_action: "out by decision: call reporting is account-level call tracking set up once in Google Ads (Admin > Account settings) together with call conversions; it is not a setting Qore changes"
+  call_reporting_setting.call_conversion_reporting_enabled: "out by decision: call reporting is account-level call tracking set up once in Google Ads (Admin > Account settings) together with call conversions; it is not a setting Qore changes"
+  call_reporting_setting.call_reporting_enabled: "out by decision: call reporting is account-level call tracking set up once in Google Ads (Admin > Account settings) together with call conversions; it is not a setting Qore changes"
+  conversion_tracking_setting.google_ads_conversion_customer: "Account admin is done by an admin in Google Ads, not from Qore (D74)."
+  descriptive_name: "Account admin is done by an admin in Google Ads, not from Qore (D74)."
+  local_services_settings: "out of scope: Local Services campaigns (D61)"
+  video_brand_safety_suitability: "out by decision: the account-wide video brand suitability level is a brand-safety choice made in Google Ads account settings, not changed from Qore"
+  video_customer.third_party_integration_partners: "Account admin is done by an admin in Google Ads, not from Qore (D74)."

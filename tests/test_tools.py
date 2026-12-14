@@ -197,6 +197,12 @@ class CheckFieldsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown resource 'campain'"):
             self._call({"resource": "campain", "fields": ["metrics.clicks"]}, found=[_field("metrics.clicks")])
 
+    def test_check_fields_drops_empty_names(self):
+        result, service = self._call({"resource": "campaign", "fields": ["campaign.name", " ", "", None]})
+        self.assertEqual([entry["name"] for entry in _payload(result)["fields"]], ["campaign.name"])
+        query = service.search_google_ads_fields.call_args.kwargs["query"]
+        self.assertIn("WHERE name IN ('campaign', 'campaign.name')", query)
+
     def test_a_field_name_cannot_inject_query_text(self):
         with self.assertRaisesRegex(ValueError, "not a Google Ads field name"):
             self._call({"resource": "campaign", "fields": ["x') OR name LIKE ('%"]})

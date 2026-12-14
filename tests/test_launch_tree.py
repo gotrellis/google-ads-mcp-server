@@ -162,6 +162,94 @@ class TreeTests(unittest.TestCase):
         self.assertLess(order.index("ad_group"), order.index("ad_group_criterion"))
 
 
+class SearchImageTests(unittest.TestCase):
+    def test_images_go_on_the_campaign_through_the_shared_image_builder(self):
+        from tests.test_launch_images import _png
+
+        square = {"image_base64": _png(300, 300), "filename": "square.png"}
+        items = launch_tree.build_search_tree(CID, _tree(images=[square, square, {"asset_id": "71"}, {"asset_id": "71"}]))
+        links = [i for i in _by(items, "campaign_asset") if i.fields["field_type"] == "AD_IMAGE"]
+        self.assertEqual(len(links), 2)  # the same image twice is one asset with one link: Google refuses a duplicate
+        self.assertEqual(len({i.key for i in links}), 2)
+        self.assertEqual(len([i for i in _by(items, "asset") if "image_asset.data" in i.fields]), 1)
+        self.assertEqual(links[1].fields["asset"], f"customers/{CID}/assets/71")
+
+    def test_a_wrong_shape_or_21_images_is_refused(self):
+        from tests.test_launch_images import _png
+
+        with self.assertRaisesRegex(ValueError, "image 1"):
+            launch_tree.build_search_tree(CID, _tree(images=[{"image_base64": _png(128, 400), "filename": "tall.png"}]))
+        with self.assertRaisesRegex(ValueError, "at most 20"):
+            launch_tree.build_search_tree(CID, _tree(images=[{"asset_id": str(i)} for i in range(21)]))
+
+
+class AudienceTests(unittest.TestCase):
+    def test_search_launch_with_combined_audience(self):
+        items = launch_tree.build_search_tree(CID, _tree(audiences=[{"combined_audience": "9"}, {"user_interest": "80432"}]))
+        criteria = [i for i in _by(items, "campaign_criterion") if "combined_audience.combined_audience" in i.fields
+                    or "user_interest.user_interest_category" in i.fields]
+        self.assertEqual([c.fields.get("combined_audience.combined_audience") for c in criteria],
+                         [f"customers/{CID}/combinedAudiences/9", None])
+        self.assertIn("audience 9", criteria[0].name)
+
+    def test_an_audience_names_one_segment(self):
+        with self.assertRaisesRegex(ValueError, "one segment"):
+            launch_tree.build_search_tree(CID, _tree(audiences=[{"user_list": "1", "combined_audience": "9"}]))
+
+
+class DeviceTests(unittest.TestCase):
+    def test_search_device_keeps_its_bid_adjustment(self):
+        items = launch_tree.build_search_tree(CID, _tree(devices=[{"device": "TABLET", "bid_modifier": 1.2}]))
+        self.assertEqual(next(i for i in items if "device.type_" in i.fields).fields["bid_modifier"], 1.2)
+
+    def test_search_device_without_adjustment_is_refused_in_words(self):
+        with self.assertRaisesRegex(ValueError, "TABLET needs a bid adjustment"):
+            launch_tree.build_search_tree(CID, _tree(devices=[{"device": "TABLET"}]))
+
+
+class ChannelPrioritizationTests(unittest.TestCase):
+    def _budget(self, **overrides):
+        return launch_tree.build_search_tree(CID, _tree(**overrides))[0]
+
+    def test_channel_prioritization_on_budget(self):
+        budget = self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"SEARCH_PARTNER": 50}})
+        (setting,) = budget.fields["budget_network_settings.settings"]
+        self.assertEqual(setting["advertising_channel_type"], "SEARCH")
+        tiers = {p["priority_tier"]: p["network_channels"] for p in setting["channel_priorities"]}
+        self.assertEqual(tiers, {"TIER1": ["OWNED_AND_OPERATED", "GOOGLE_DISPLAY"], "TIER2": ["SEARCH_PARTNER"]})
+        self.assertEqual(setting["budget_caps"], [{"network_channel": "SEARCH_PARTNER", "cap_percent_millis": 50000}])
+
+    def test_no_channel_prioritization_sends_nothing(self):
+        self.assertNotIn("budget_network_settings.settings", self._budget().fields)
+
+    def test_write_only_only_when_sent(self):
+        given = self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"]})
+        self.assertIn("budget_network_settings.settings", given.write_only)
+        self.assertNotIn("budget_network_settings.settings", self._budget().write_only)
+
+    def test_empty_tier2_sends_nothing(self):
+        budget = self._budget(channel_prioritization={"tier2": []})
+        self.assertNotIn("budget_network_settings.settings", budget.fields)
+        self.assertNotIn("budget_network_settings.settings", budget.write_only)
+
+    def test_cap_on_a_tier_one_channel_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"GOOGLE_DISPLAY": 20}})
+        self.assertIn("can be capped", str(caught.exception))
+
+    def test_cap_must_be_a_percent(self):
+        with self.assertRaises(ValueError):
+            self._budget(channel_prioritization={"tier2": ["SEARCH_PARTNER"], "caps": {"SEARCH_PARTNER": 150}})
+
+    def test_existing_budget_refuses_it(self):
+        answers = _campaign(budget_source="EXISTING", budget_id="123",
+                            channel_prioritization={"tier2": ["SEARCH_PARTNER"]})
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.campaign_items(CID, launch_tree._Ids(), answers, kind="search_campaign", channel_type="SEARCH",
+                                       bidding=launch_tree.SEARCH_BIDDING, shared_budget_ok=True)
+        self.assertIn("existing budget", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -207,3 +295,27 @@ class CapCountTests(unittest.TestCase):
         big["ad_groups"][0]["keywords"] = [{"text": f"shoe {i}", "match_type": "EXACT"} for i in range(launch_tree.MAX_OPERATIONS)]
         items = launch_tree.build_search_tree(CID, big, check_cap=False)
         self.assertGreater(launch_tree.operation_count(items), launch_tree.MAX_OPERATIONS)
+
+
+class TestBuildTree(unittest.TestCase):
+    def test_search_unchanged(self):
+        self.assertEqual(launch_tree.build_tree("SEARCH", CID, _tree()), launch_tree.build_search_tree(CID, _tree()))
+
+    def test_wrong_child_key_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.build_tree("PERFORMANCE_MAX", CID, {"campaign": {}, "ad_groups": [{}]})
+        self.assertIn("ad_groups", str(caught.exception))
+        self.assertIn("asset_groups", str(caught.exception))
+
+    def test_bidding_outside_the_types_list_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.campaign_items(CID, launch_tree._Ids(), _campaign(), kind="search_campaign", channel_type="SEARCH",
+                                       bidding=frozenset({"MANUAL_CPC"}), shared_budget_ok=True)
+        self.assertIn("MANUAL_CPC", str(caught.exception))
+
+    def test_existing_budget_refused_when_type_needs_its_own(self):
+        answers = _campaign(budget_source="EXISTING", budget_id="123")
+        with self.assertRaises(ValueError) as caught:
+            launch_tree.campaign_items(CID, launch_tree._Ids(), answers, kind="search_campaign", channel_type="SEARCH",
+                                       bidding=launch_tree.SEARCH_BIDDING, shared_budget_ok=False)
+        self.assertIn("own budget", str(caught.exception))

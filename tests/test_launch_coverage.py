@@ -1,4 +1,4 @@
-"""No Google option missed: every field Google lets you set on what a Search launch creates is asked in the steps file,
+"""No Google option missed: every field Google lets you set on what a launch creates is asked in the steps file,
 or excluded with a reason. A new Google version that adds a field fails here until it is placed.
 
 Run with: ``uv run python -m unittest tests.test_launch_coverage``
@@ -9,8 +9,6 @@ from __future__ import annotations
 import unittest
 
 from google_ads_mcp.launch import coverage
-
-KINDS = ("search_campaign", "search_ad_group")
 
 
 class SettablePathsTests(unittest.TestCase):
@@ -24,23 +22,28 @@ class SettablePathsTests(unittest.TestCase):
         self.assertNotIn("serving_status", paths)
 
 
-class SearchCoverageTests(unittest.TestCase):
-    def test_every_settable_search_field_is_asked_or_excluded(self):
-        missing = coverage.uncovered("search", KINDS)
+class CoverageTests(unittest.TestCase):
+    def _check(self, family, kinds):
+        missing = coverage.uncovered(family, kinds)
         self.assertEqual(missing, {}, "fields neither asked nor excluded: " + "; ".join(
             f"{resource}: {', '.join(sorted(paths))}" for resource, paths in missing.items()))
-
-    def test_every_exclusion_has_a_reason(self):
-        for resource, paths in coverage.exclusions("search").items():
+        asked = coverage.asked_paths(kinds)
+        for resource, paths in coverage.exclusions(family).items():
             for path, reason in paths.items():
                 self.assertTrue(str(reason or "").strip(), f"{resource}.{path} has no reason")
-
-    def test_no_exclusion_is_also_asked(self):
-        asked = coverage.asked_paths(KINDS)
-        for resource, paths in coverage.exclusions("search").items():
-            for path in paths:
                 self.assertNotIn(f"{coverage.prefix(resource)}.{path}", asked, f"{resource}.{path} is asked and excluded")
 
+    def test_search(self):
+        self._check("search", ("search_campaign", "search_ad_group"))
+
+    def test_performance_max(self):
+        self._check("performance_max", ("pmax_campaign", "pmax_asset_group"))
+
+    def test_shopping(self):
+        self._check("shopping", ("shopping_campaign", "shopping_ad_group"))
+
+    def test_demand_gen(self):
+        self._check("demand_gen", ("demand_gen_campaign", "demand_gen_ad_group", "demand_gen_ad"))
 
 if __name__ == "__main__":
     unittest.main()

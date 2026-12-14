@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from mcp.types import TextContent
 
-from . import _engine
+# Re-exported: every area tool reads them as _area.digits / _area.micros.
+from ..settings import digits as digits
+from ..settings import micros as micros
+from .. import settings
+from . import _engine, _planning
 from ._engine import ItemChange
 
 #: Inputs every area tool takes, after its own ``items`` / ``operation`` (Google's Ads MCP conventions).
@@ -47,23 +52,28 @@ def customer_id(arguments: dict[str, Any]) -> str:
     return value
 
 
-def digits(value: Any, what: str) -> str:
-    text = str(value or "").replace("-", "").strip()
-    if not text.isdigit():
-        raise ValueError(f"{what} must be digits.")
-    return text
-
-
 #: Resource-name segment -> (resource, the fields a person knows the item by; the first one set wins).
 NAMED = {
     "campaigns": ("campaign", ("name",)),
     "adGroups": ("ad_group", ("name",)),
     "adGroupCriteria": ("ad_group_criterion", ("keyword.text",)),
     "labels": ("label", ("name",)),
+    "biddingStrategies": ("bidding_strategy", ("name",)),
     "sharedSets": ("shared_set", ("name",)),
+    "customConversionGoals": ("custom_conversion_goal", ("name",)),
     "assetGroups": ("asset_group", ("name",)),
     "assets": ("asset", ("youtube_video_asset.youtube_video_title", "name", "text_asset.text", "sitelink_asset.link_text", "callout_asset.callout_text",
-                         "structured_snippet_asset.header")),
+                         "structured_snippet_asset.header", "promotion_asset.promotion_target", "call_asset.phone_number", "demand_gen_carousel_card_asset.headline",
+                         "lead_form_asset.headline", "page_feed_asset.page_url")),
+    "assetSets": ("asset_set", ("name",)),
+    "conversionActions": ("conversion_action", ("name",)),
+    "userLists": ("user_list", ("name",)),
+    "customAudiences": ("custom_audience", ("name",)),
+    "combinedAudiences": ("combined_audience", ("name",)),
+    "userInterests": ("user_interest", ("name",)),
+    "lifeEvents": ("life_event", ("name",)),
+    "topicConstants": ("topic_constant", ("path",)),  # Google's own (topicConstants/{id}): its category path
+    "geoTargetConstants": ("geo_target_constant", ("name",)),  # Google's own (geoTargetConstants/{id}): the place
 }
 
 
@@ -74,8 +84,8 @@ def names(client: Any, cid: str, resource_names: list[str]) -> dict[str, str]:
     probes = []
     for rn in dict.fromkeys(resource_names):
         parts = rn.split("/")
-        if len(parts) == 4 and parts[2] in NAMED and "-" not in parts[3]:
-            resource, fields = NAMED[parts[2]]
+        if len(parts) in (2, 4) and parts[-2] in NAMED and "-" not in parts[-1]:
+            resource, fields = NAMED[parts[-2]]
             probes.append(ItemChange(resource=resource, key=rn, operation="UPDATE", fields=dict.fromkeys(fields)))
     current: dict[str, dict[str, Any]] = {}
     for kind in {probe.resource for probe in probes}:  # one kind failing keeps the others' names
@@ -85,7 +95,9 @@ def names(client: Any, cid: str, resource_names: list[str]) -> dict[str, str]:
             continue
     out = {}
     for rn, values in current.items():
-        value = next((values.get(f) for f in NAMED[rn.split("/")[2]][1] if values.get(f)), None)
+        value = next((values.get(f) for f in NAMED[rn.split("/")[-2]][1] if values.get(f)), None)
+        if isinstance(value, list):  # a topic's path: ["", "Sports", "Running"]
+            value = " > ".join(str(v) for v in value if v)
         if value:
             out[rn] = str(value)
     return out
@@ -110,23 +122,10 @@ def name_all(client: Any, cid: str, pending: list[tuple[ItemChange, Parts]]) -> 
 def resource_name(value: Any, cid: str, segment: str) -> str:
     """A resource name of this account and kind (``customers/{cid}/{segment}/...``); refuses anything else, so a
     quote or another account's item never reaches a query."""
-    import re
-
     text = str(value or "").strip()
     if not re.fullmatch(rf"customers/{cid}/{re.escape(segment)}/[A-Za-z0-9_~-]+", text):
         raise ValueError(f"'{text[:60]}' is not a {segment} resource name of this account.")
     return text
-
-
-def micros(amount: Any, what: str = "amount") -> int:
-    """An amount in the account's currency (e.g. 25.50) as micros; must be more than 0."""
-    try:
-        value = float(amount)
-    except (TypeError, ValueError):
-        raise ValueError(f"{what} must be a number in the account's currency.") from None
-    if value <= 0:
-        raise ValueError(f"{what} must be more than 0.")
-    return round(value * 1_000_000)
 
 
 def items_of(arguments: dict[str, Any]) -> list[dict[str, Any]]:
@@ -138,11 +137,80 @@ def items_of(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
-def status(value: Any) -> str:
+def status(value: Any, allowed: tuple[str, ...] = ("ENABLED", "PAUSED")) -> str:
+    """The status asked for; REMOVED only where the caller allows it (``removal`` then builds the change)."""
     text = str(value or "").upper()
-    if text not in ("ENABLED", "PAUSED"):
-        raise ValueError("status must be ENABLED or PAUSED.")
+    if text not in allowed:
+        *rest, last = allowed
+        raise ValueError(f"status must be {', '.join(rest) + ' or ' if rest else ''}{last}.")
     return text
+
+
+#: ``exempt_policy_keys`` for a tool that writes ads or keywords (``create_campaign_structure`` names the item too).
+EXEMPT_PROPERTY: dict[str, Any] = {
+    "type": "array",
+    "description": "Policy findings to exempt, [{policy_name, violating_text}] as the preview showed them exemptible; "
+    "only after the person explicitly agreed, having seen the policy and the text. Sent with every ad and keyword this "
+    "call creates or changes.",
+    "items": {"type": "object", "properties": {"policy_name": {"type": "string"}, "violating_text": {"type": "string"}},
+              "required": ["policy_name"]},
+}
+
+
+def exemptions(arguments: dict[str, Any]) -> list[dict[str, str]]:
+    """The call's policy violation keys, as Google takes them."""
+    keys = arguments.get("exempt_policy_keys") or []
+    if not isinstance(keys, list) or not all(isinstance(k, dict) and str(k.get("policy_name") or "").strip() for k in keys):
+        raise ValueError("exempt_policy_keys: give a list of {policy_name, violating_text} as the preview showed them.")
+    return [{"policy_name": str(k["policy_name"]).strip(), "violating_text": str(k.get("violating_text") or "")} for k in keys]
+
+
+_KEYWORDS = " AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.negative = FALSE"
+#: Resource-name segment -> what removing one stops: (child resource, what a person calls one, extra filter).
+STOPS = {
+    "campaigns": (("ad_group", "ad group", ""), ("ad_group_criterion", "keyword", _KEYWORDS + " AND ad_group.status != 'REMOVED'")),
+    "adGroups": (("ad_group_ad", "ad", ""), ("ad_group_criterion", "keyword", _KEYWORDS)),
+    "assetGroups": (("asset_group_asset", "asset", ""),),
+}
+
+
+def _resource_of(segment: str) -> str:
+    """``campaignBudgets`` -> ``campaign_budget``, ``adGroupCriteria`` -> ``ad_group_criterion``."""
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", segment).lower()
+    if snake.endswith("criteria"):
+        return snake.removesuffix("criteria") + "criterion"
+    return snake[:-3] + "y" if snake.endswith("ies") else snake.removesuffix("s")
+
+
+#: Most children a removal's preview counts (a very large campaign stays one quick read per kind).
+STOPS_CAP = 10_000
+
+
+def removal(client: Any, cid: str, rn: str, kind: str) -> ItemChange:
+    """A REMOVE of ``rn`` (a ``kind``: "campaign", "ad group"...) whose card says it is permanent and, for a campaign,
+    ad group or asset group, what it stops. A count that can't be read is left out: a count is never worth a refusal."""
+    parts = str(rn).split("/")
+    segment = parts[2] if len(parts) > 2 else ""
+    rn = resource_name(rn, cid, segment)
+    resource = _resource_of(segment)
+    # ponytail: reads status to confirm the removal; a kind with no status (user_list) clears ``reads`` after.
+    change = ItemChange(resource=resource, key=rn, operation="REMOVE", entity=kind[:1].upper() + kind[1:], reads=["status"],
+                        permanent=True, warnings=[f"Removing this {kind} is permanent: Google can't restore it."])
+    service = client.get_service("GoogleAdsService")
+    stops = []
+    try:
+        for child, word, extra in STOPS.get(segment, ()):
+            query = (f"SELECT {child}.resource_name FROM {child} WHERE {resource}.resource_name = '{rn}' "
+                     f"AND {child}.status != 'REMOVED'{extra} LIMIT {STOPS_CAP + 1}")
+            count = len(_planning.with_retry(lambda q=query: list(service.search(customer_id=cid, query=q))))
+            if count:
+                many = f"more than {STOPS_CAP:,}" if count > STOPS_CAP else str(count)
+                stops.append(f"{many} {word}{'' if count == 1 else 's'}")
+    except Exception:
+        stops = []
+    if stops:
+        change.warnings.append(f"It also stops {' and '.join(stops)}.")
+    return change
 
 
 def current(client: Any, cid: str, resource: str, key: str, paths: list[str]) -> dict[str, Any]:
@@ -179,8 +247,23 @@ def bid_note(strategy: str) -> str | None:
     """The card's warning for a max CPC bid Google won't use under ``strategy``."""
     if not strategy or strategy in USES_BIDS:
         return None
-    return (f"Google ignores this bid while the campaign bids with {strategy}; switch the campaign to MANUAL_CPC "
-            "(manage_campaigns) for bids to count.")
+    return (f"Google ignores this bid while the campaign bids with {_engine._enum_words(strategy)}; switch the campaign "
+            "to Manual CPC (manage_campaigns) for bids to count.")
+
+
+#: An ad group's own target -> the campaign strategies that use it (Google ignores it under any other).
+TARGET_USERS = {"target_cpa_micros": ("TARGET_CPA", "MAXIMIZE_CONVERSIONS"),
+                "target_roas": ("TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"), "target_cpm_micros": ("TARGET_CPM",),
+                "target_cpc_micros": ("TARGET_CPC",), "target_cpv_micros": ("TARGET_CPV",)}
+
+
+def target_note(path: str, strategy: str) -> str | None:
+    """The card's warning for an ad group target Google won't use under the campaign's ``strategy``."""
+    users = TARGET_USERS[path]
+    if not strategy or strategy in users:
+        return None
+    return (f"Google ignores this target while the campaign bids with {_engine._enum_words(strategy)}; it counts under "
+            f"{' or '.join(_engine._enum_words(s) for s in users)}.")
 
 
 def adjustment_note(kind: str, value: float, strategy: str, target_cpa: int) -> str | None:
@@ -193,7 +276,7 @@ def adjustment_note(kind: str, value: float, strategy: str, target_cpa: int) -> 
         used = strategy in USES_ADJUSTMENTS
     if used:
         return None
-    return (f"Google ignores this adjustment while the campaign bids with {strategy}"
+    return (f"Google ignores this adjustment while the campaign bids with {_engine._enum_words(strategy)}"
             + ("; only excluding the device (0) counts." if kind == "DEVICE" else "; only Manual CPC and Maximize clicks use it."))
 
 
@@ -215,8 +298,9 @@ def respond(
         validate_only=arguments.get("validate_only", True) is not False,
         checksum=arguments.get("checksum"),
         currency=str(arguments.get("_account_currency") or ""),
-        allow_large_change=bool(arguments.get("allow_large_change")),
+        allow_large_change=settings.switch(arguments.get("allow_large_change"), "allow_large_change"),
         atomic=atomic,
+        exemptions=exemptions(arguments),
     )
     if answer.get("status") == "REFUSED":
         # A refused preview stays a tool error here: Qore raises no approval card for an error.

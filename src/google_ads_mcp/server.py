@@ -33,18 +33,27 @@ from .instructions import INSTRUCTIONS
 from .tools import (
     check_fields,
     create_campaign_structure,
+    find_brands,
     find_locations,
     gaql_search,
+    audience_insights,
+    keyword_forecast,
     keyword_ideas,
     keyword_volumes,
+    list_invoices,
     list_customers,
     list_media,
+    manage_account,
     manage_ad_groups,
     manage_ads,
     manage_asset_groups,
     manage_assets,
+    manage_audiences,
+    manage_bid_strategies,
     manage_budgets,
     manage_campaigns,
+    manage_conversions,
+    manage_customer_goals,
     manage_experiments,
     manage_keywords,
     manage_label_associations,
@@ -79,11 +88,16 @@ TOOL_MODULES = [
     check_fields,
     keyword_ideas,
     keyword_volumes,
+    keyword_forecast,
+    audience_insights,
+    list_invoices,
     find_locations,
+    find_brands,
     list_media,
     # Writes — area tools on the shared engine (preview, confirm, verify)
     manage_campaigns,
     manage_budgets,
+    manage_account,
     manage_ad_groups,
     manage_ads,
     manage_keywords,
@@ -97,13 +111,17 @@ TOOL_MODULES = [
     manage_experiments,
     manage_labels,
     manage_label_associations,
+    manage_audiences,
+    manage_customer_goals,
+    manage_conversions,
+    manage_bid_strategies,
     # Launching — a whole campaign tree in one all-or-nothing request
     create_campaign_structure,
 ]
 
 
 #: Tools that report money and need the account's currency, which only the account map knows.
-_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes, create_campaign_structure)
+_CURRENCY_TOOLS = (keyword_ideas, keyword_volumes, keyword_forecast, create_campaign_structure)
 
 
 def _build_dispatch():

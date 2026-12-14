@@ -1,0 +1,269 @@
+"""A Performance Max launch as the operations of one all-or-nothing request, in Google's order.
+
+The tree is ``{"campaign": {...}, "asset_groups": [{...}]}`` (exactly one asset group with a new campaign, as Google's
+interface allows), or ``{"campaign_id": "<digits>", "asset_groups": [...]}`` to add asset groups to a campaign that
+exists (D63). The order is Google's (research/02 §5): the budget, every new asset, the campaign, its brand assets, its
+goals and criteria, then each asset group with all its asset links in one block, its signals and its product filters.
+
+Brand guidelines are on unless the person turns them off: the business name and logos then go on the campaign, else in
+each asset group. A retail asset group with no asset of its own (feed-only) needs no final URL and no minimums; one
+custom asset brings in the full set. Everything created is PAUSED; asset links and signals serve with their group.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .. import settings
+from ..tools import _area
+from ..tools._engine import ItemChange
+from . import listing_groups
+from .assets import Launch
+from .tree import (MAX_OPERATIONS, Refusals, _require, _rn, _text, _urls, campaign_items, operation_count,
+                   refuse_lifecycle, require_object)
+
+BIDDING = settings.BIDDING["PERFORMANCE_MAX"]
+#: answer -> (field type, what one is called, (fewest, most), characters)
+TEXTS = {
+    "headlines": ("HEADLINE", "headline", (3, 15), 30),
+    "long_headlines": ("LONG_HEADLINE", "long headline", (1, 5), 90),
+    "descriptions": ("DESCRIPTION", "description", (2, 5), 90),
+}
+SHORT_DESCRIPTION_CHARS = 60
+#: answer -> (field type, what one is called, (fewest, most)). Only field types a Performance Max asset group takes.
+IMAGES = {
+    "landscape_images": ("MARKETING_IMAGE", "landscape image", (1, 20)),
+    "square_images": ("SQUARE_MARKETING_IMAGE", "square image", (1, 20)),
+    "portrait_images": ("PORTRAIT_MARKETING_IMAGE", "portrait image", (0, 20)),
+}
+LOGOS = {"logos": ("LOGO", "square logo"), "landscape_logos": ("LANDSCAPE_LOGO", "landscape logo")}
+MAX_LOGOS, MAX_VIDEOS, NAME_CHARS, PATH_CHARS = 5, 15, 128, 15
+BUSINESS_NAME_CHARS = settings.BUSINESS_NAME_CHARS
+MAX_SEARCH_THEMES, SEARCH_THEME_WORDS = 50, 10
+#: Any of these in an asset group makes it a group with custom assets, which then needs Google's full set.
+CUSTOM_ASSETS = (*TEXTS, *IMAGES, *LOGOS, "business_name", "videos")
+#: An audience signal's segment -> (its field in Google's AudienceSegment, resource-name segment)
+SEGMENTS = {"user_list": ("user_list", "userLists"), "user_interest": ("user_interest_category", "userInterests"),
+            "custom_audience": ("custom_audience", "customAudiences")}
+
+
+def _id(key: str) -> str:
+    return key.rsplit("/", 1)[-1]
+
+
+class _Links:
+    """The asset links of one campaign or asset group, refusing the same asset twice in one field."""
+
+    def __init__(self, launch: Launch, owner_key: str, *, group: bool, where: str) -> None:
+        self.launch, self.owner_key, self.group, self.where = launch, owner_key, group, where
+        self.items: list[ItemChange] = []
+
+    def add(self, asset_key: str, field_type: str, label: str, ref: str) -> None:
+        resource, segment = ("asset_group_asset", "assetGroupAssets") if self.group else ("campaign_asset", "campaignAssets")
+        key = _rn(self.launch.cid, segment, f"{_id(self.owner_key)}~{_id(asset_key)}~{field_type}")
+        if any(item.key == key for item in self.items):
+            raise ValueError(f"{self.where}: {label} is given twice.")
+        owner = "asset_group" if self.group else "campaign"
+        self.items.append(ItemChange(resource=resource, key=key, operation="CREATE", name=f"{label} in {self.where}",
+                                     fields={owner: self.owner_key, "asset": asset_key, "field_type": field_type},
+                                     ref=ref))
+
+
+def _count(values: list, what: str, bounds: tuple[int, int], where: str, *, full: bool) -> None:
+    if full and len(values) < bounds[0]:
+        raise ValueError(f"{where}: {what}: {len(values)} of at least {bounds[0]}.")
+    if len(values) > bounds[1]:
+        raise ValueError(f"{where}: {what}: {len(values)}; the most is {bounds[1]}.")
+
+
+def _brand(links: _Links, a: dict[str, Any], ref: str, *, required: bool) -> None:
+    """Business name and logos (on the campaign with brand guidelines, else on each asset group)."""
+    launch, where = links.launch, links.where
+    if a.get("business_name"):
+        try:  # the shared builder (D68), the refusal placed
+            name = settings.business_name(a["business_name"])[1]
+        except ValueError as error:
+            raise ValueError(f"{where}: {error}") from None
+        links.add(launch.text(name, ref),
+                  "BUSINESS_NAME", "business name", f"{ref}.business_name")
+    elif required:
+        raise ValueError(f"{where} needs a business name (up to {BUSINESS_NAME_CHARS} characters).")
+    count = sum(len(a.get(key) or []) for key in LOGOS)
+    if count > MAX_LOGOS:
+        raise ValueError(f"{where}: {count} logos; the most is {MAX_LOGOS}, square and landscape together.")
+    if required and not a.get("logos"):
+        raise ValueError(f"{where} needs at least one square logo (1:1, at least 128x128).")
+    for key, (field_type, label) in LOGOS.items():
+        for i, entry in enumerate(a.get(key) or []):
+            item_ref = f"{ref}.{key}[{i}]"
+            links.add(launch.image(entry, field_type, f"{where}: {label} {i + 1}", item_ref), field_type,
+                      f"{label} {i + 1}", item_ref)
+
+
+def _campaign(launch: Launch, answers: dict[str, Any], group: dict[str, Any]) -> tuple[list[ItemChange], str, bool, bool]:
+    """The campaign's items in Google's order (its new assets come from ``launch.assets``), its key, and whether brand
+    guidelines are on and it is retail."""
+    head, campaign_key, _name = campaign_items(launch.cid, launch.ids, answers, kind="pmax_campaign",
+                                               channel_type="PERFORMANCE_MAX", bidding=BIDDING, shared_budget_ok=False)
+    a = _require("pmax_campaign", answers, "The campaign")
+    refuse_lifecycle(a)
+    budget, campaign, rest = head[0], head[1], head[2:]  # campaign_items gives the new budget, then the campaign
+    launch.assets += [i for i in rest if i.resource == "asset"]  # new sitelinks and callouts go before the campaign too
+    rest = [i for i in rest if i.resource != "asset"]
+    fields, brand_on, retail = campaign.fields, settings.switch(a["brand_guidelines"], "brand_guidelines"), settings.switch(a.get("retail"), "retail")
+    fields["brand_guidelines_enabled"] = brand_on
+    keys = [*settings.AUTOMATION, "main_color", "accent_color", "font"]
+    if retail:
+        fields["shopping_setting.merchant_id"] = int(_area.digits(a["merchant_id"], "The Merchant Center account"))
+        keys += ["feed_label", "shopping_ads_on_excluded_brands"]
+    answers = {**a, "shopping_ads_on_excluded_brands": settings.switch(a.get("shopping_ads_on_excluded_brands"), "shopping_ads_on_excluded_brands")}
+    own, hidden = settings.fields(keys, answers, launch.cid)
+    fields.update(own)
+    campaign.write_only += hidden
+    links = _Links(launch, campaign_key, group=False, where="The campaign")
+    if brand_on:
+        feed_only = retail and not any(group.get(k) for k in CUSTOM_ASSETS)
+        _brand(links, a, "campaign", required=not feed_only)
+    return [budget, campaign, *links.items, *rest], campaign_key, brand_on, retail
+
+
+def _signals(launch: Launch, group_key: str, a: dict[str, Any], where: str, ref: str) -> list[ItemChange]:
+    cid, out = launch.cid, []
+
+    def signal(fields: dict[str, Any], name: str, item_ref: str) -> None:
+        out.append(ItemChange(resource="asset_group_signal", key=_rn(cid, "assetGroupSignals", f"{_id(group_key)}~{launch.ids.next()}"),
+                              operation="CREATE", fields={"asset_group": group_key, **fields}, name=f"{name} in {where}",
+                              ref=item_ref))
+
+    themes = list(a.get("search_themes") or [])
+    _count(themes, "search themes", (0, MAX_SEARCH_THEMES), where, full=False)
+    for i, theme in enumerate(themes):
+        text = _text(theme, f"{where}: search theme {i + 1}", 80)
+        if len(text.split()) > SEARCH_THEME_WORDS:
+            raise ValueError(f"{where}: search theme '{text[:40]}' has {len(text.split())} words; the most is "
+                             f"{SEARCH_THEME_WORDS} words.")
+        signal({"search_theme.text": text}, f"search theme '{text}'", f"{ref}.search_themes[{i}]")
+    for i, entry in enumerate(a.get("audience_signals") or []):
+        if isinstance(entry, dict) and entry.get("lookalike"):
+            raise ValueError(f"{where}: Google serves lookalike audiences only in Demand Gen, not as a Performance Max "
+                             "audience signal. Use an existing audience list or a custom segment instead.")
+        given = [k for k in (*SEGMENTS, "audience") if isinstance(entry, dict) and entry.get(k)]
+        if len(given) != 1:
+            raise ValueError(f"{where}: audience signal {i + 1} names one segment: user_list, user_interest, "
+                             "custom_audience or audience, with its id.")
+        kind, ident, item_ref = given[0], _area.digits(entry[given[0]], given[0]), f"{ref}.audience_signals[{i}]"
+        if kind == "audience":
+            audience = _rn(cid, "audiences", ident)
+        else:  # a signal takes an Audience: one scoped to this asset group, made of the one segment
+            field, segment = SEGMENTS[kind]
+            audience = _rn(cid, "audiences", launch.ids.next())
+            out.append(ItemChange(
+                resource="audience", key=audience, operation="CREATE", temp_id=True, ref=item_ref,
+                fields={"scope": "ASSET_GROUP", "asset_group": group_key, "dimensions": [
+                    {"audience_segments": {"segments": [{kind: {field: _rn(cid, segment, ident)}}]}}]},
+                write_only=["dimensions"], name=f"audience of {kind.replace('_', ' ')} {ident} for {where}"))
+        signal({"audience.audience": audience}, f"audience signal {kind.replace('_', ' ')} {ident}", item_ref)
+    return out
+
+
+def _asset_group(launch: Launch, campaign_key: str, group: dict[str, Any], index: int, *, brand_on: bool | None,
+                 retail: bool | None) -> list[ItemChange]:
+    """One asset group, its asset links (one block), audiences, signals and product filters. ``brand_on`` / ``retail``
+    are None under an existing campaign (not read): Google's preview then has the last word on them."""
+    require_object(group, "Asset group", index)
+    a = _require("pmax_asset_group", group, f"Asset group '{group.get('name', '')}'")
+    name = _text(a["name"], "An asset group name", NAME_CHARS)
+    where, ref = f"asset group '{name}'", f"asset_groups[{index}]"
+    full = retail is False or any(a.get(k) for k in CUSTOM_ASSETS)  # a feed-only retail group needs none of it
+    key = _rn(launch.cid, "assetGroups", launch.ids.next())
+    fields: dict[str, Any] = {"name": name, "campaign": campaign_key, "status": "PAUSED"}
+    if a.get("path2") and not a.get("path1"):
+        raise ValueError(f"{where}: path 2 needs path 1.")
+    for path in ("path1", "path2"):
+        if a.get(path):
+            fields[path] = _text(a[path], f"{where}: {path}", PATH_CHARS)
+    links = _Links(launch, key, group=True, where=where)
+    for answer, (field_type, label, bounds, chars) in TEXTS.items():
+        values = [_text(v, f"{where}: {label} {i + 1}", chars) for i, v in enumerate(a.get(answer) or [])]
+        _count(values, f"{label}s", bounds, where, full=full)
+        for i, text in enumerate(values):
+            links.add(launch.text(text, ref), field_type, f"{label} '{text}'", f"{ref}.{answer}[{i}]")
+    descriptions = a.get("descriptions") or []
+    if full and not any(len(str(d).strip()) <= SHORT_DESCRIPTION_CHARS for d in descriptions):
+        raise ValueError(f"{where}: at least one description must be {SHORT_DESCRIPTION_CHARS} characters or fewer.")
+    for answer, (field_type, label, bounds) in IMAGES.items():
+        entries = list(a.get(answer) or [])
+        _count(entries, f"{label}s", bounds, where, full=full)
+        for i, entry in enumerate(entries):
+            item_ref = f"{ref}.{answer}[{i}]"
+            links.add(launch.image(entry, field_type, f"{where}: {label} {i + 1}", item_ref), field_type,
+                      f"{label} {i + 1}", item_ref)
+    brand_given = any(a.get(k) for k in ("business_name", *LOGOS))
+    if brand_on and brand_given:
+        raise ValueError(f"{where}: the business name and logos go on the campaign while its brand guidelines are on.")
+    if brand_on is not True:
+        _brand(links, a, ref, required=brand_on is False and full)
+    videos = list(a.get("videos") or [])
+    _count(videos, "videos", (0, MAX_VIDEOS), where, full=False)
+    for i, video in enumerate(videos):
+        links.add(launch.video(video, ref), "YOUTUBE_VIDEO", f"video {i + 1}", f"{ref}.videos[{i}]")
+
+    if full or a.get("final_urls"):
+        fields["final_urls"] = _urls(a.get("final_urls"), where)
+    items = [ItemChange(resource="asset_group", key=key, operation="CREATE", fields=fields, temp_id=True, name=where,
+                        ref=ref), *links.items, *_signals(launch, key, a, where, ref)]
+    filters, refused = a.get("listing_filters"), Refusals()
+    with refused.part(f"{ref}.listing_filters"):
+        pages = listing_groups.is_pages(filters)
+        if retail is False and filters and not pages:
+            raise ValueError(f"{where}: product filters need a Merchant Center feed; turn on retail for the campaign.")
+        if retail and pages:
+            raise ValueError(f"{where}: page filters are for a campaign without a product feed; a retail asset group "
+                             "filters products.")
+        if retail or filters:  # a retail group serves only with a filter tree: none given is "All products"
+            for item in listing_groups.asset_group_items(launch.cid, launch.ids, key, filters):
+                item.ref = f"{ref}.listing_filters"
+                items.append(item)
+    refused.check()
+    return items
+
+
+def check_asset_group_count(tree: dict[str, Any], *, empty_ok: bool = True) -> None:
+    """A new campaign takes exactly one asset group (more is refused before any question: their answers would be
+    wasted). ``empty_ok``: none given yet is still to be asked."""
+    count = len(tree.get("asset_groups") or [])
+    if not tree.get("campaign_id") and (count > 1 or (count == 0 and not empty_ok)):
+        raise ValueError(f"A new Performance Max campaign takes exactly one asset group ({count} given); add "
+                         "more once it exists.")
+
+
+def build(cid: str, tree: dict[str, Any], check_cap: bool = True) -> list[ItemChange]:
+    """The operations of a Performance Max launch (``tree.BUILDERS["PERFORMANCE_MAX"]``)."""
+    launch = Launch(cid)
+    groups = list(tree.get("asset_groups") or [])
+    if tree.get("campaign_id"):
+        campaign_key = _rn(cid, "campaigns", _area.digits(tree["campaign_id"], "campaign_id"))
+        head: list[ItemChange] = []
+        brand_on: bool | None = None
+        retail: bool | None = None
+        if not groups:
+            raise ValueError("Give the asset groups to add to the campaign.")
+    else:
+        if not isinstance(tree.get("campaign"), dict):
+            raise ValueError("Give the campaign's answers, or campaign_id to add asset groups to a campaign that exists.")
+        check_asset_group_count(tree, empty_ok=False)
+        refused = Refusals()
+        with refused.part("campaign"):
+            head, campaign_key, brand_on, retail = _campaign(launch, tree["campaign"],
+                                                              groups[0] if isinstance(groups[0], dict) else {})
+        refused.check()
+    children: list[ItemChange] = []
+    refused = Refusals()
+    for index, group in enumerate(groups):
+        with refused.part(f"asset_groups[{index}]"):
+            children += _asset_group(launch, campaign_key, group, index, brand_on=brand_on, retail=retail)
+    refused.check()
+    items = [*head[:1], *launch.assets, *head[1:], *children] if head else [*launch.assets, *children]
+    if check_cap and operation_count(items) > MAX_OPERATIONS:
+        raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
+    return items

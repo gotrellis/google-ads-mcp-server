@@ -12,20 +12,70 @@ their ad group); every setting the walkthrough covers is sent explicitly
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
-from ..tools._area import micros
+from .. import settings
+from ..settings import demographic
+from ..settings import text as _text
+from ..settings import urls as _urls
+from ..settings import micros
+from ..tools._media import MAX_SEARCH_IMAGES
 from ..tools._engine import ItemChange
 from . import steps
 
 MAX_OPERATIONS = 10_000
-MATCH_TYPES = ("EXACT", "PHRASE", "BROAD")
 HEADLINES, HEADLINE_CHARS = (3, 15), 30
 DESCRIPTIONS, DESCRIPTION_CHARS = (2, 4), 90
-PATH_CHARS, KEYWORD_CHARS, KEYWORD_WORDS, ADS_PER_GROUP = 15, 80, 10, 3
-LINK_TEXT_CHARS, SITELINK_DESCRIPTION_CHARS, CALLOUT_CHARS, SNIPPET_VALUE_CHARS = 25, 35, 25, 25
-SNIPPET_VALUES = (3, 10)
-DEMOGRAPHICS = {"AGE_RANGE": "age_range", "GENDER": "gender", "INCOME_RANGE": "income_range", "PARENTAL_STATUS": "parental_status"}
+PATH_CHARS, ADS_PER_GROUP = 15, 3
+#: Where a responsive search ad's headline or description can be pinned.
+PINS = {"headline": ("HEADLINE_1", "HEADLINE_2", "HEADLINE_3"), "description": ("DESCRIPTION_1", "DESCRIPTION_2")}
+
+
+def pinned(value: Any, kind: str, where: str) -> str:
+    """A headline's or description's pin (``kind`` "headline" or "description"), as Google names it."""
+    pin = str(value).upper()
+    if pin not in PINS[kind]:
+        raise ValueError(f"{where}: a {kind} pin is {', '.join(PINS[kind][:-1])} or {PINS[kind][-1]}.")
+    return pin
+
+
+class LaunchRefusal(ValueError):
+    """Parts of a launch tree that break a rule: (ref, reason) for each, ``ref`` being the part's place in the tree
+    (``campaign``, ``asset_groups[1]``, ``ad_groups[0].ads[2]``, ``ad_groups[0].product_groups``)."""
+
+    def __init__(self, refusals: list[tuple[str, str]]) -> None:
+        self.refusals = refusals
+        super().__init__("; ".join(reason for _, reason in refusals))
+
+
+class Refusals:
+    """Collects the refusals of a launch's parts, so one bad part does not hide the next one's."""
+
+    def __init__(self) -> None:
+        self.found: list[tuple[str, str]] = []
+
+    @contextmanager
+    def part(self, ref: str) -> Iterator[None]:
+        """Builds one part; its refusal is kept under ``ref`` (those of its own parts under theirs) and building goes on
+        after the block."""
+        try:
+            yield
+        except LaunchRefusal as exc:
+            self.found += exc.refusals
+        except ValueError as exc:
+            self.found.append((ref, str(exc)))
+
+    def check(self) -> None:
+        if self.found:
+            raise LaunchRefusal(self.found)
+
+
+def require_object(group: Any, word: str, index: int) -> None:
+    """Refuses a child of the tree (an ad group, an asset group) that is not an object of answers, in words."""
+    if not isinstance(group, dict):
+        raise ValueError(f"{word} {index + 1} must be an object holding its answers.")
 
 
 class _Ids:
@@ -48,65 +98,34 @@ def _date(value: Any, end: bool) -> str:
     return f"{text} {'23:59:59' if end else '00:00:00'}"
 
 
-def _text(value: Any, what: str, limit: int) -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise ValueError(f"{what} is empty.")
-    if len(text) > limit:
-        raise ValueError(f"{what} is {len(text)} characters; the most is {limit}.")
-    return text
-
-
-def _urls(value: Any, what: str) -> list[str]:
-    urls = [str(u).strip() for u in (value or []) if str(u).strip()]
-    if not urls or not all(u.startswith(("http://", "https://")) for u in urls):
-        raise ValueError(f"{what} needs a final URL starting with http:// or https://.")
-    return urls
-
-
 def _url_options(answers: dict[str, Any], fields: dict[str, Any], write_only: list[str]) -> None:
-    if answers.get("tracking_template"):
-        fields["tracking_url_template"] = str(answers["tracking_template"])
-    if answers.get("final_url_suffix"):
-        fields["final_url_suffix"] = str(answers["final_url_suffix"])
-    params = answers.get("custom_parameters")
-    if params:
-        if len(params) > 8:
-            raise ValueError("At most 8 custom parameters.")
-        fields["url_custom_parameters"] = [{"key": str(p["key"]), "value": str(p["value"])} for p in params]
-        write_only.append("url_custom_parameters")
+    url, hidden = settings.url_options(answers)
+    fields.update(url)
+    write_only += hidden
 
 
-def _bidding(a: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    strategy = a["bidding_strategy"]
-    if strategy == "MAXIMIZE_CONVERSIONS":
-        if a.get("target_cpa") is not None:
-            return {"maximize_conversions.target_cpa_micros": micros(a["target_cpa"], "target CPA")}, []
-        return {"maximize_conversions": {}}, ["maximize_conversions"]
-    if strategy == "MAXIMIZE_CONVERSION_VALUE":
-        if a.get("target_roas") is not None:
-            return {"maximize_conversion_value.target_roas": float(a["target_roas"]) / 100}, []
-        return {"maximize_conversion_value": {}}, ["maximize_conversion_value"]
-    if strategy == "TARGET_SPEND":
-        if a.get("max_cpc_limit") is not None:
-            return {"target_spend.cpc_bid_ceiling_micros": micros(a["max_cpc_limit"], "maximum CPC bid limit")}, []
-        return {"target_spend": {}}, ["target_spend"]
-    if strategy == "TARGET_IMPRESSION_SHARE":
-        return {
-            "target_impression_share.location": a["impression_share_location"],
-            "target_impression_share.location_fraction_micros": round(float(a["impression_share_percent"]) * 10_000),
-            "target_impression_share.cpc_bid_ceiling_micros": micros(a["impression_share_max_cpc"], "maximum CPC"),
-        }, []
-    if strategy == "MANUAL_CPC":
-        return {"manual_cpc": {}}, ["manual_cpc"]
-    raise ValueError(f"Bid strategy {strategy!r} is not offered for Search.")
+#: A lifecycle answer -> the account goal it needs (Performance Max and Shopping ask both).
+LIFECYCLE = {"customer_acquisition": "new-customer", "retention": "retention"}
+
+
+def refuse_lifecycle(a: dict[str, Any]) -> None:
+    """CampaignGoalConfig has no operation in GoogleAdsService.Mutate, so customer acquisition or retention can't ride
+    the atomic launch (F9): any answer but Google's default is refused in words."""
+    for key, goal in LIFECYCLE.items():
+        if a.get(key, "TARGET_ALL") != "TARGET_ALL":
+            raise ValueError("Google only sets this on a campaign that already exists: launch with Google's default (bid "
+                             "equally for new and existing customers), then change it on the campaign with "
+                             f"manage_customer_goals. The account needs its {goal} goal for that.")
 
 
 def _require(kind: str, answers: dict[str, Any], what: str) -> dict[str, Any]:
+    """The answers with Google's defaults, keeping only this kind's questions: an answer another campaign type asks
+    (a Search sitelink in a Performance Max tree) is never read."""
     missing = steps.missing_required(kind, answers)
     if missing:
         raise ValueError(f"{what} still needs: " + ", ".join(f"{q.key} ({q.text})" for q in missing))
-    return steps.with_defaults(kind, answers)
+    known = {q.key for q in steps.load(kind)}
+    return {k: v for k, v in steps.with_defaults(kind, answers).items() if k in known}
 
 
 def _criterion(cid: str, ids: _Ids, parent_key: str, parent: str, fields: dict[str, Any], name: str,
@@ -116,14 +135,21 @@ def _criterion(cid: str, ids: _Ids, parent_key: str, parent: str, fields: dict[s
                       fields={parent: parent_key, **fields}, name=name)
 
 
-def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[ItemChange], str, str]:
+SEARCH_BIDDING = settings.BIDDING["SEARCH"]
+
+
+def campaign_items(cid: str, ids: _Ids, answers: dict[str, Any], *, kind: str, channel_type: str,
+                   bidding: frozenset[str], shared_budget_ok: bool) -> tuple[list[ItemChange], str, str]:
+    """The budget, campaign, conversion goals, criteria and assets of any campaign type: ``kind`` names its steps file,
+    ``bidding`` the strategies it offers. A new budget is never shared; ``shared_budget_ok`` says whether the type may
+    use an existing (possibly shared) budget."""
     if answers.get("status") not in (None, "PAUSED"):
         raise ValueError("A new campaign is always created paused; turning it on is its own approval.")
-    a = _require("search_campaign", answers, "The campaign")
+    a = _require(kind, answers, "The campaign")
     name = _text(a["name"], "The campaign name", 255)
     items: list[ItemChange] = []
 
-    if a["budget_source"] == "NEW":
+    if a.get("budget_source", "NEW") == "NEW":  # types without the question always get a new budget
         budget_key = _rn(cid, "campaignBudgets", ids.next())
         amount = micros(a["budget_amount"], "budget")
         budget = {"name": f"{name} budget", "explicitly_shared": False, "delivery_method": a.get("delivery_method", "STANDARD")}
@@ -131,40 +157,41 @@ def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[
             budget.update(period="CUSTOM_PERIOD", total_amount_micros=amount)
         else:
             budget.update(period="DAILY", amount_micros=amount)
+        prioritization, hidden = settings.channel_prioritization(a.get("channel_prioritization"), channel_type)
+        budget.update(prioritization)
         # A campaign's own (unshared) budget takes the campaign's name in Google, whatever name is sent: the name is
         # sent but not read back.
         items.append(ItemChange(resource="campaign_budget", key=budget_key, operation="CREATE", fields=budget,
-                                name=f"budget for '{name}'", temp_id=True, write_only=["name"]))
+                                name=f"budget for '{name}'", temp_id=True,
+                                write_only=["name", *hidden]))
     else:
+        if (a.get("channel_prioritization") or {}).get("tier2") or (a.get("channel_prioritization") or {}).get("caps"):
+            raise ValueError("Channel prioritization can't be set from a launch on an existing budget; "
+                             "change it in Google Ads, or create a new budget.")
+        if not shared_budget_ok:
+            raise ValueError(f"{channel_type.replace('_', ' ').title()} campaigns need their own budget; create a new one.")
         budget_key = _rn(cid, "campaignBudgets", str(a["budget_id"]).strip())
 
     campaign_id = ids.next()
     campaign_key = _rn(cid, "campaigns", campaign_id)
-    bidding, write_only = _bidding(a)
+    bid_fields, write_only = settings.bidding(a, bidding)
+    search = channel_type == "SEARCH"  # network, AI Max and text automation are Search's own settings
+    own, hidden = settings.fields(["location_target_type", "location_exclude_type", "eu_political_ads"], a, cid)
     fields: dict[str, Any] = {
         "name": name,
         "status": "PAUSED",
-        "advertising_channel_type": "SEARCH",
+        "advertising_channel_type": channel_type,
         "campaign_budget": budget_key,
-        **bidding,
-        "network_settings.target_google_search": True,
-        "network_settings.target_search_network": bool(a["search_partners"]),
-        "network_settings.target_content_network": bool(a["display_network"]),
-        "geo_target_type_setting.positive_geo_target_type": a["location_target_type"],
-        "geo_target_type_setting.negative_geo_target_type": a["location_exclude_type"],
-        "contains_eu_political_advertising": a["eu_political_ads"],
-        "ai_max_setting.enable_ai_max": bool(a["ai_max"]),
-        "asset_automation_settings": [
-            {"asset_automation_type": "TEXT_ASSET_AUTOMATION",
-             "asset_automation_status": a.get("text_customization") or "OPTED_OUT"},
-            {"asset_automation_type": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
-             "asset_automation_status": a.get("final_url_expansion") or "OPTED_OUT"},
-        ],
-        "targeting_setting.target_restrictions": [
-            {"targeting_dimension": "AUDIENCE", "bid_only": a["audience_mode"] == "OBSERVATION"}
-        ],
+        **bid_fields,
+        **own,
     }
-    write_only += ["asset_automation_settings", "targeting_setting.target_restrictions"]
+    if search:
+        fields["network_settings.target_google_search"] = True
+        automation = {k: a.get(k) or "OPTED_OUT" for k in ("text_customization", "final_url_expansion")}
+        own, hidden = settings.fields(["search_partners", "display_network", "ai_max", "text_customization", "audience_mode"],
+                                      {**a, **automation}, cid)
+        fields.update(own)
+        write_only += hidden
     if a["budget_type"] == "TOTAL":
         fields["start_date_time"] = _date(a["total_start_date"], end=False)
         fields["end_date_time"] = _date(a["total_end_date"], end=True)
@@ -174,16 +201,10 @@ def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[
         if a.get("end_date") not in (None, "NONE"):
             fields["end_date_time"] = _date(a["end_date"], end=True)
     _url_options(a, fields, write_only)
-    if a.get("term_exclusions"):
-        fields["text_guidelines.term_exclusions"] = [_text(t, "A term exclusion", 30) for t in a["term_exclusions"]]
-    if a.get("messaging_restrictions"):
-        fields["text_guidelines.messaging_restrictions"] = [
-            {"restriction_text": _text(r, "A messaging restriction", 300), "restriction_type": "RESTRICTION_BASED_EXCLUSION"}
-            for r in a["messaging_restrictions"]
-        ]
-        write_only.append("text_guidelines.messaging_restrictions")
-    if a.get("excluded_account_assets"):
-        fields["excluded_parent_asset_field_types"] = list(a["excluded_account_assets"])
+    own, hidden = settings.fields([k for k in ("term_exclusions", "messaging_restrictions", "excluded_account_assets")
+                                   if a.get(k)], a, cid)
+    fields.update(own)
+    write_only += hidden
     items.append(ItemChange(resource="campaign", key=campaign_key, operation="CREATE", fields=fields,
                             name=f"campaign '{name}'", temp_id=True, write_only=write_only))
 
@@ -193,73 +214,55 @@ def _campaign_items(cid: str, ids: _Ids, answers: dict[str, Any]) -> tuple[list[
             items.append(ItemChange(
                 resource="campaign_conversion_goal", operation="UPDATE", on_new=True,
                 key=_rn(cid, "campaignConversionGoals", f"{campaign_id}~{goal['category']}~{goal['origin']}"),
-                fields={"biddable": bool(goal["biddable"])},
+                fields={"biddable": settings.switch(goal["biddable"], "biddable")},
                 name=f"conversion goal {goal['category']} ({goal['origin']}) on '{name}'",
             ))
 
-    items += _campaign_criteria(cid, ids, campaign_key, a, name)
+    items += _campaign_criteria(cid, ids, campaign_key, a, name, bid_adjustments=channel_type in ("SEARCH", "SHOPPING"))
     items += _campaign_assets(cid, ids, campaign_key, a, name)
     for item in items:
         item.ref = "campaign"
     return items, campaign_key, name
 
 
-def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name: str) -> list[ItemChange]:
+def _campaign_criteria(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name: str, *,
+                       bid_adjustments: bool = True) -> list[ItemChange]:
+    """``bid_adjustments`` False (Performance Max): no schedule adjustments, and a device can only be opted out."""
     out: list[ItemChange] = []
 
     def add(fields: dict[str, Any], label: str) -> None:
         out.append(_criterion(cid, ids, campaign, "campaign", fields, f"{label} on '{name}'", "campaign_criterion"))
 
-    for loc in a["locations"]:
+    for loc in a.get("locations") or []:  # Demand Gen sets them per ad group by default
         if str(loc).upper() != "ALL":
-            add({"location.geo_target_constant": f"geoTargetConstants/{loc}", "negative": False}, f"location {loc}")
+            add({**settings.location(loc), "negative": False}, f"location {loc}")
     for loc in a.get("excluded_locations") or []:
-        add({"location.geo_target_constant": f"geoTargetConstants/{loc}", "negative": True}, f"excluded location {loc}")
+        add({**settings.location(loc), "negative": True}, f"excluded location {loc}")
+    for lang in a.get("languages") or []:
+        add(settings.language(lang), f"language {lang}")
     for radius in a.get("radius_targets") or []:
-        proximity = {"proximity.radius": float(radius["radius"]), "proximity.radius_units": radius.get("units", "KILOMETERS")}
-        if "address" in radius:
-            proximity.update({f"proximity.address.{k}": v for k, v in radius["address"].items()})
-        else:
-            proximity.update({"proximity.geo_point.latitude_in_micro_degrees": round(float(radius["latitude"]) * 1e6),
-                              "proximity.geo_point.longitude_in_micro_degrees": round(float(radius["longitude"]) * 1e6)})
-        add(proximity, f"radius {radius['radius']} {radius.get('units', 'KILOMETERS').lower()}")
+        add(settings.radius(radius), f"radius {radius['radius']} {radius.get('units', 'KILOMETERS').lower()}")
     for audience in a.get("audiences") or []:
-        add(_audience_fields(cid, audience), f"audience {audience.get('user_list') or audience.get('user_interest')}")
+        add(settings.audience(cid, audience), f"audience {settings.audience_label(audience)}")
     for list_id in a.get("brand_inclusions") or []:
-        add({"brand_list.shared_set": _rn(cid, "sharedSets", list_id), "negative": False}, f"brand list {list_id}")
+        add({**settings.brand_list(cid, list_id), "negative": False}, f"brand list {list_id}")
     for list_id in a.get("brand_exclusions") or []:
-        add({"brand_list.shared_set": _rn(cid, "sharedSets", list_id), "negative": True}, f"excluded brand list {list_id}")
+        add({**settings.brand_list(cid, list_id), "negative": True}, f"excluded brand list {list_id}")
     for kw in a.get("negative_keywords") or []:
-        add({**_keyword_fields(kw, f"negative keyword on '{name}'"), "negative": True}, f"negative keyword '{kw['text']}'")
+        add({**settings.keyword(kw, f"negative keyword on '{name}'"), "negative": True}, f"negative keyword '{kw['text']}'")
     for ip in a.get("ip_exclusions") or []:
-        add({"ip_block.ip_address": str(ip), "negative": True}, f"excluded IP {ip}")
+        add({**settings.ip_block(ip), "negative": True}, f"excluded IP {ip}")
     for url in a.get("url_exclusions") or []:
-        add({"webpage.criterion_name": str(url)[:100],
-             "webpage.conditions": [{"operand": "URL", "operator": "CONTAINS", "argument": str(url)}], "negative": True},
-            f"URL exclusion {url}")
+        add({**settings.webpage(url), "negative": True}, f"URL exclusion {url}")
     for slot in a.get("ad_schedule") if isinstance(a.get("ad_schedule"), list) else []:
-        fields = {"ad_schedule.day_of_week": slot["day"], "ad_schedule.start_hour": int(slot["start_hour"]),
-                  "ad_schedule.start_minute": slot.get("start_minute", "ZERO"), "ad_schedule.end_hour": int(slot["end_hour"]),
-                  "ad_schedule.end_minute": slot.get("end_minute", "ZERO")}
-        if slot.get("bid_modifier") is not None:
-            fields["bid_modifier"] = float(slot["bid_modifier"])
-        add(fields, f"ad schedule {slot['day'].title()} {slot['start_hour']}-{slot['end_hour']}")
+        add(settings.ad_schedule(slot, bid_adjustments),
+            f"ad schedule {slot['day'].title()} {slot['start_hour']}-{slot['end_hour']}")
     for device in a.get("devices") or []:
-        add({"device.type_": device["device"], "bid_modifier": float(device["bid_modifier"])}, f"device {device['device']}")
+        add(settings.device(device, bid_adjustments), f"device {device['device']}")
     for item in out:
         if "webpage.conditions" in item.fields:
             item.write_only.append("webpage.conditions")
     return out
-
-
-def _audience_fields(cid: str, audience: dict[str, Any]) -> dict[str, Any]:
-    if audience.get("user_list"):
-        fields = {"user_list.user_list": _rn(cid, "userLists", audience["user_list"])}
-    else:
-        fields = {"user_interest.user_interest_category": _rn(cid, "userInterests", audience["user_interest"])}
-    if audience.get("bid_modifier") is not None:
-        fields["bid_modifier"] = float(audience["bid_modifier"])
-    return fields
 
 
 def _campaign_assets(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name: str) -> list[ItemChange]:
@@ -273,39 +276,33 @@ def _campaign_assets(cid: str, ids: _Ids, campaign: str, a: dict[str, Any], name
                               name=f"{label} on '{name}'"))
 
     for s in a.get("sitelinks") or []:
-        text = _text(s.get("link_text"), "A sitelink's link text", LINK_TEXT_CHARS)
-        fields = {"sitelink_asset.link_text": text, "final_urls": _urls(s.get("final_urls"), f"sitelink '{text}'")}
-        d1, d2 = s.get("description1"), s.get("description2")
-        if bool(d1) != bool(d2):
-            raise ValueError(f"sitelink '{text}' needs both descriptions or neither.")
-        if d1:
-            fields["sitelink_asset.description1"] = _text(d1, f"sitelink '{text}' description 1", SITELINK_DESCRIPTION_CHARS)
-            fields["sitelink_asset.description2"] = _text(d2, f"sitelink '{text}' description 2", SITELINK_DESCRIPTION_CHARS)
+        fields, text = settings.sitelink(s)
         add(fields, "SITELINK", f"sitelink '{text}'")
     for c in a.get("callouts") or []:
-        text = _text(c, "A callout", CALLOUT_CHARS)
-        add({"callout_asset.callout_text": text}, "CALLOUT", f"callout '{text}'")
+        fields, text = settings.callout(c)
+        add(fields, "CALLOUT", f"callout '{text}'")
     for snippet in a.get("snippets") or []:
-        values = [_text(v, f"snippet '{snippet.get('header')}' value", SNIPPET_VALUE_CHARS) for v in snippet.get("values") or []]
-        if not SNIPPET_VALUES[0] <= len(values) <= SNIPPET_VALUES[1]:
-            raise ValueError(f"snippet '{snippet.get('header')}' needs 3 to 10 values.")
-        add({"structured_snippet_asset.header": str(snippet["header"]), "structured_snippet_asset.values": values},
-            "STRUCTURED_SNIPPET", f"snippet '{snippet['header']}'")
+        add(settings.snippet(snippet), "STRUCTURED_SNIPPET", f"snippet '{snippet['header']}'")
+    pictures = a.get("images") or []
+    if len(pictures) > MAX_SEARCH_IMAGES:
+        raise ValueError(f"{len(pictures)} images; Google takes at most {MAX_SEARCH_IMAGES} per campaign.")
+    from . import images  # it builds on this module
+
+    seen: dict[str, str] = {}
+    for i, entry in enumerate(pictures):
+        what = f"image {i + 1}"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{what}: give an image as {{asset_id}} or {{image_base64, filename}}.")
+        made, asset_key = images.image_ref(cid, ids, entry, "AD_IMAGE", what, seen=seen)
+        if made:
+            out.append(made)
+        key = _rn(cid, "campaignAssets", f"{campaign}~{asset_key}~AD_IMAGE")
+        if any(item.key == key for item in out):
+            continue  # the same image again: Google refuses a second identical link
+        out.append(ItemChange(resource="campaign_asset", key=key,
+                              operation="CREATE", fields={"campaign": campaign, "asset": asset_key, "field_type": "AD_IMAGE"},
+                              name=f"{what} on '{name}'"))
     return out
-
-
-def _keyword_fields(kw: dict[str, Any], where: str) -> dict[str, Any]:
-    text = str(kw.get("text") or "").strip()
-    if not text:
-        raise ValueError(f"{where}: a keyword is empty.")
-    if len(text) > KEYWORD_CHARS:
-        raise ValueError(f"{where}: keyword '{text[:40]}' is {len(text)} characters; the most is {KEYWORD_CHARS}.")
-    if len(text.split()) > KEYWORD_WORDS:
-        raise ValueError(f"{where}: keyword '{text[:40]}' has {len(text.split())} words; the most is {KEYWORD_WORDS} words.")
-    match = str(kw.get("match_type") or "").upper()
-    if match not in MATCH_TYPES:
-        raise ValueError(f"{where}: keyword '{text}' needs a match type: EXACT, PHRASE or BROAD.")
-    return {"keyword.text": text, "keyword.match_type": match}
 
 
 def _ad_fields(ad: dict[str, Any], where: str) -> dict[str, Any]:
@@ -318,7 +315,7 @@ def _ad_fields(ad: dict[str, Any], where: str) -> dict[str, Any]:
             text, pin = (value.get("text"), value.get("pin")) if isinstance(value, dict) else (value, None)
             entry = {"text": _text(text, f"{where}: {kind} {i}", limit)}
             if pin:
-                entry["pinned_field"] = pin
+                entry["pinned_field"] = pinned(pin, kind, f"{where}: {kind} {i}")
             out.append(entry)
         return out
 
@@ -337,6 +334,7 @@ def _ad_fields(ad: dict[str, Any], where: str) -> dict[str, Any]:
 
 def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any], status: str,
                     index: int = 0) -> list[ItemChange]:
+    require_object(group, "Ad group", index)
     a = _require("search_ad_group", group, f"Ad group '{group.get('name', '')}'")
     name = _text(a["name"], "An ad group name", 255)
     where = f"ad group '{name}'"
@@ -348,10 +346,9 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
         fields["cpc_bid_micros"] = micros(a["default_bid"], f"{where} default bid")
     if a.get("target_cpa_override") is not None:
         fields["target_cpa_micros"] = micros(a["target_cpa_override"], f"{where} target CPA")
-    if a.get("target_roas_override") is not None:
-        fields["target_roas"] = float(a["target_roas_override"]) / 100
+    fields.update(settings.fields(["target_roas_override"], a, cid)[0])
     if "search_term_matching" in group and group["search_term_matching"] is not None:
-        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not bool(group["search_term_matching"])
+        fields["ai_max_ad_group_setting.disable_search_term_matching"] = not settings.switch(group["search_term_matching"], "search_term_matching")
     if a.get("audience_mode"):
         fields["targeting_setting.target_restrictions"] = [
             {"targeting_dimension": "AUDIENCE", "bid_only": a["audience_mode"] == "OBSERVATION"}]
@@ -369,7 +366,7 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
         items[-1].ref = item_ref
 
     for k, kw in enumerate(a["keywords"]):
-        kfields = _keyword_fields(kw, where)
+        kfields = settings.keyword(kw, where)
         if kw.get("cpc_bid") is not None:
             kfields["cpc_bid_micros"] = micros(kw["cpc_bid"], f"{where} keyword '{kw['text']}' bid")
         if kw.get("final_urls"):
@@ -377,21 +374,19 @@ def _ad_group_items(cid: str, ids: _Ids, campaign_key: str, group: dict[str, Any
         criterion(kfields, f"keyword '{kfields['keyword.text']}' ({kfields['keyword.match_type'].lower()})",
                   f"{ref}.keywords[{k}]")
     for kw in a.get("negative_keywords") or []:
-        criterion({**_keyword_fields(kw, where), "negative": True}, f"negative keyword '{kw['text']}'")
+        criterion({**settings.keyword(kw, where), "negative": True}, f"negative keyword '{kw['text']}'")
     for audience in a.get("audiences") or []:
-        criterion(_audience_fields(cid, audience), f"audience {audience.get('user_list') or audience.get('user_interest')}")
+        criterion(settings.audience(cid, audience), f"audience {settings.audience_label(audience)}")
     for demo in a.get("demographics") or []:
-        kind, value = demo["type"], demo["value"]
-        criterion({f"{DEMOGRAPHICS[kind]}.type_": value, "negative": True}, f"excluded {value.lower()}")
+        field, value = demographic(demo, where)
+        criterion({field: value, "negative": True}, f"excluded {value.lower()}")
     for list_id in a.get("brand_inclusions") or []:
-        criterion({"brand_list.shared_set": _rn(cid, "sharedSets", list_id)}, f"brand list {list_id}")
+        criterion(settings.brand_list(cid, list_id), f"brand list {list_id}")
     for url in a.get("url_inclusions") or []:
-        criterion({"webpage.criterion_name": str(url)[:100],
-                   "webpage.conditions": [{"operand": "URL", "operator": "CONTAINS", "argument": str(url)}]},
-                  f"URL inclusion {url}")
+        criterion(settings.webpage(url), f"URL inclusion {url}")
         items[-1].write_only.append("webpage.conditions")
     for loc in a.get("locations_of_interest") or []:
-        criterion({"location.geo_target_constant": f"geoTargetConstants/{loc}"}, f"location of interest {loc}")
+        criterion(settings.location(loc), f"location of interest {loc}")
 
     ads = list(a["ads"])
     if len(ads) > ADS_PER_GROUP:
@@ -417,15 +412,63 @@ def build_search_tree(cid: str, tree: dict[str, Any], *, check_cap: bool = True)
     else:
         if not isinstance(tree.get("campaign"), dict):
             raise ValueError("Give the campaign's answers, or campaign_id to add ad groups to a campaign that exists.")
-        items, campaign_key, _name = _campaign_items(cid, ids, tree["campaign"])
+        refused = Refusals()
+        with refused.part("campaign"):
+            items, campaign_key, _name = campaign_items(
+                cid, ids, tree["campaign"], kind="search_campaign", channel_type="SEARCH", bidding=SEARCH_BIDDING,
+                shared_budget_ok=True)
+        refused.check()
         group_status = "PAUSED"
         if not groups:
             raise ValueError("A new Search campaign needs at least one ad group with keywords and an ad.")
+    refused = Refusals()
     for index, group in enumerate(groups):
-        items += _ad_group_items(cid, ids, campaign_key, group, group_status, index)
+        with refused.part(f"ad_groups[{index}]"):
+            items += _ad_group_items(cid, ids, campaign_key, group, group_status, index)
+    refused.check()
     if check_cap and operation_count(items) > MAX_OPERATIONS:
         raise ValueError(f"This launch is {operation_count(items):,} operations; Google takes at most 10,000 in one request.")
     return items
+
+
+def _performance_max(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    from . import performance_max  # it builds on this module
+
+    return performance_max.build(cid, tree, check_cap)
+
+
+def _shopping(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    from . import shopping  # it builds on this module
+
+    return shopping.build(cid, tree, check_cap)
+
+
+def _demand_gen(cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    from . import demand_gen  # it builds on this module
+
+    return demand_gen.build(cid, tree, check_cap)
+
+
+#: The builder of each campaign type: (customer id, tree, check_cap) -> the launch's operations.
+BUILDERS: dict[str, Callable[..., list[ItemChange]]] = {"SEARCH": build_search_tree, "PERFORMANCE_MAX": _performance_max,
+                                                        "SHOPPING": _shopping, "DEMAND_GEN": _demand_gen}
+#: The tree key that holds each type's children (ad groups, or Performance Max's asset groups).
+CHILD_KEY = {"SEARCH": "ad_groups", "PERFORMANCE_MAX": "asset_groups", "SHOPPING": "ad_groups", "DEMAND_GEN": "ad_groups"}
+
+
+def check_children(campaign_type: str, tree: dict[str, Any]) -> None:
+    """Refuses a tree that holds another type's children (``ad_groups`` in a Performance Max launch)."""
+    if campaign_type not in CHILD_KEY:
+        raise ValueError(f"campaign_type must be one of {', '.join(CHILD_KEY)}.")
+    wrong = sorted(k for k in CHILD_KEY.values() if k != CHILD_KEY[campaign_type] and k in tree)
+    if wrong:
+        raise ValueError(f"A {campaign_type} launch holds {CHILD_KEY[campaign_type]!r}, not {wrong[0]!r}.")
+
+
+def build_tree(campaign_type: str, cid: str, tree: dict[str, Any], *, check_cap: bool = True) -> list[ItemChange]:
+    """The operations of a launch of ``campaign_type``, by that type's builder."""
+    check_children(campaign_type, tree)
+    return BUILDERS[campaign_type](cid, tree, check_cap=check_cap)
 
 
 def operation_count(items: list[ItemChange]) -> int:

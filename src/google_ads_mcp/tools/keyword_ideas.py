@@ -13,6 +13,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from .. import settings
 from . import _planning
 
 # ponytail: 50 keeps one answer under chat's 80,000-character tool limit; Q asks for more when it needs them.
@@ -86,9 +87,12 @@ def _concepts(idea: Any) -> list[dict[str, str]]:
 def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     customer_id = str(arguments["customer_id"]).replace("-", "").strip()
     seed_kind, seed = _seed(arguments)
-    limit = int(arguments.get("limit") or DEFAULT_LIMIT)
+    try:
+        limit = int(arguments.get("limit") or DEFAULT_LIMIT)
+    except (TypeError, ValueError):
+        limit = 0
     if not 1 <= limit <= MAX_LIMIT:
-        raise ValueError(f"limit must be 1 to {MAX_LIMIT}.")
+        raise ValueError(f"limit must be a whole number from 1 to {MAX_LIMIT}.")
     locations = _planning.location_resources(arguments.get("locations"))
     network, network_name = _planning.network_enum(client, arguments.get("network"))
     language = _planning.language_resource(client, customer_id, arguments.get("language"))
@@ -98,7 +102,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         "customer_id": customer_id,
         "geo_target_constants": locations,
         "keyword_plan_network": network,
-        "include_adult_keywords": bool(arguments.get("include_adult")),
+        "include_adult_keywords": settings.switch(arguments.get("include_adult"), "include_adult"),
         "keyword_annotation": [client.enums.KeywordPlanKeywordAnnotationEnum.KEYWORD_CONCEPT],
         "page_size": limit,
         seed_kind: seed,

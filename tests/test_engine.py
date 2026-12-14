@@ -195,7 +195,7 @@ class CommitTests(unittest.TestCase):
 
     def test_a_per_item_refusal_is_not_applied_with_googles_reason(self):
         ads = FakeAds(_budget_state())
-        with mock.patch.object(_engine, "_failed_indexes", return_value={0: "Too low."}):
+        with mock.patch.object(_engine, "_partial_failures", return_value=({0: "Too low."}, "")):
             out = self._propose_then(ads)
         self.assertEqual(out["results"][0]["outcome"], "not_applied")
         self.assertEqual(out["results"][0]["reason"], "Too low.")
@@ -222,6 +222,42 @@ class FailedIndexesTests(unittest.TestCase):
                        value=GoogleAdsFailure.serialize(failure))
         response = SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[detail]))
         self.assertEqual(_engine._failed_indexes(response), {1: "Too low."})
+
+    def test_an_error_tied_to_no_operation_is_reported_apart(self):
+        from google.ads.googleads.v26.errors.types.errors import GoogleAdsError, GoogleAdsFailure
+        from google.protobuf.any_pb2 import Any as AnyPb
+
+        failure = GoogleAdsFailure(errors=[GoogleAdsError(message="Request level.")])
+        detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                       value=GoogleAdsFailure.serialize(failure))
+        response = SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[detail]))
+        self.assertEqual(_engine._partial_failures(response), ({}, "Request level."))
+        self.assertEqual(_engine._partial_failures(SimpleNamespace(partial_failure_error=SimpleNamespace(code=3, details=[], message="Bad."))),
+                         ({}, "Bad."))
+
+    def test_a_create_is_unknown_when_google_reports_an_error_it_cannot_place(self):
+        from google.ads.googleads.v26.errors.types.errors import GoogleAdsError, GoogleAdsFailure
+        from google.protobuf.any_pb2 import Any as AnyPb
+
+        class Loose(FakeAds):
+            def mutate(self, request):
+                out = super().mutate(request)
+                if request.get("validate_only"):
+                    return out
+                failure = GoogleAdsFailure(errors=[GoogleAdsError(message="Request level.")])
+                detail = AnyPb(type_url="type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                               value=GoogleAdsFailure.serialize(failure))
+                out.partial_failure_error = SimpleNamespace(code=3, details=[detail])
+                return out
+
+        ads = Loose({})
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"name": "B", "amount_micros": 5_000_000}, entity="Campaign budget")
+        kw = dict(currency="USD")
+        preview = _engine.run(_client(ads), CID, [item], validate_only=True, checksum=None, **kw)
+        out = _engine.run(_client(ads), CID, [item], validate_only=False, checksum=preview["checksum"], **kw)
+        self.assertEqual(out["results"][0]["outcome"], "unknown")
+        self.assertIn("Request level.", out["results"][0]["reason"])
 
     def test_no_partial_failure_is_empty(self):
         self.assertEqual(_engine._failed_indexes(SimpleNamespace(partial_failure_error=None)), {})
@@ -265,11 +301,61 @@ class NotSetTests(unittest.TestCase):
         self.assertEqual(_engine._readable("target_cpa_micros", 0, "USD"), "not set")
 
 
+class WordsTests(unittest.TestCase):
+    def test_a_switch_reads_on_or_off(self):
+        self.assertEqual([_engine._readable("ai_max_setting.enable_ai_max", v, "USD") for v in (True, False)], ["on", "off"])
+
+    def test_lead_form_field_words_go_only_on_the_lead_form_path(self):
+        fields = [{"input_type": "FULL_NAME"}, {"input_type": "EMAIL"}]
+        self.assertEqual(_engine._readable("lead_form_asset.fields", fields, "USD"), "full name, email")
+        self.assertNotEqual(_engine._readable("fields", fields, "USD"), "full name, email")
+
+    def test_product_names_keep_googles_casing(self):
+        self.assertEqual(_engine._enum_words("PERFORMANCE_MAX_OPT_IN"), "Performance Max opt in")
+        self.assertEqual([_engine.lower_words(v) for v in ("PERFORMANCE_MAX", "DEMAND_GEN", "SEARCH", "YOUTUBE_VIDEO")],
+                         ["Performance Max", "Demand Gen", "search", "YouTube video"])
+
+    def test_maximize_clicks_is_named_as_google_names_it(self):
+        self.assertEqual(_engine._readable("bidding_strategy_type", "TARGET_SPEND", "USD"), "Maximize clicks")
+
+    def test_int64_digit_strings_compare_exactly(self):
+        big = 2 ** 53 + 1
+        self.assertFalse(_engine._same({"amount_micros": str(big)}, {"amount_micros": big - 1}))  # equal as floats
+        self.assertTrue(_engine._same({"amount_micros": str(big)}, {"amount_micros": big}))
+        self.assertTrue(_engine._same({"bid": 2.0, "x": [1]}, {"bid": "2", "x": [1.0]}))
+
+
+class OwnServiceMixTests(unittest.TestCase):
+    def test_an_own_service_kind_is_still_refused_beside_others_without_a_custom_send(self):
+        audience = ItemChange(resource="custom_audience", key=f"customers/{CID}/customAudiences/-1", operation="CREATE",
+                              fields={"name": "x"})
+        with self.assertRaisesRegex(ValueError, "sent on their own"):
+            _engine.run(_client(FakeAds(_budget_state())), CID, [_budget_change(18_000_000), audience], validate_only=True,
+                        checksum=None, currency="USD")
+
+
 class ListValueTests(unittest.TestCase):
     def test_a_list_of_text_assets_reads_and_compares_as_texts(self):
         read = _engine._plain([SimpleNamespace(text="A"), SimpleNamespace(text="B")])
         self.assertEqual(read, ["A", "B"])
         self.assertEqual(_engine._comparable([{"text": "A"}, {"text": "B"}]), ["A", "B"])
+
+
+class ExemptionTests(unittest.TestCase):
+    KEY = {"policy_name": "X", "violating_text": "y"}
+
+    def test_keys_go_where_each_operation_takes_them(self):
+        new_kw = ItemChange(resource="ad_group_criterion", key="customers/1/adGroupCriteria/7~-1", operation="CREATE",
+                            fields={"keyword.text": "x"})
+        ad = ItemChange(resource="ad_group_ad", key="customers/1/adGroupAds/7~9", operation="UPDATE", fields={"status": "PAUSED"})
+        budget = ItemChange(resource="campaign_budget", key=BUDGET, operation="UPDATE", fields={"amount_micros": 1})
+        removed = ItemChange(resource="ad_group_ad", key="customers/1/adGroupAds/7~9", operation="REMOVE")
+        self.assertEqual(_engine._operation(new_kw, [self.KEY])["ad_group_criterion_operation"]["exempt_policy_violation_keys"],
+                         [self.KEY])
+        self.assertEqual(_engine._operation(ad, [self.KEY])["ad_group_ad_operation"]["policy_validation_parameter"],
+                         {"exempt_policy_violation_keys": [self.KEY]})
+        self.assertNotIn("policy_validation_parameter", _engine._operation(budget, [self.KEY])["campaign_budget_operation"])
+        self.assertEqual(_engine._operation(removed, [self.KEY]), {"ad_group_ad_operation": {"remove": removed.key}})
 
 
 class DisplayTests(unittest.TestCase):
@@ -282,7 +368,7 @@ class DisplayTests(unittest.TestCase):
     def test_references_to_other_items_are_not_shown_as_lines(self):
         item = ItemChange(resource="ad_group_criterion", key="k", operation="CREATE",
                           fields={"ad_group": "customers/1/adGroups/7", "keyword.text": "rugs"}, name="rugs")
-        self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
+        self.assertEqual([line["field_readable"] for line in _engine._change_items([item], {}, "USD")], ["keyword text"])
 
     def test_the_jump_message_uses_the_items_label(self):
         ads = FakeAds({BUDGET: ("campaign_budget", {"name": "B", "amount_micros": 10_000})})
@@ -298,7 +384,7 @@ class DisplayTests(unittest.TestCase):
     def test_a_field_labelled_empty_is_not_shown(self):
         item = ItemChange(resource="campaign_criterion", key="k", operation="CREATE",
                           fields={"negative": True, "keyword.text": "x"}, labels={"negative": ""})
-        self.assertEqual([l["field_readable"] for l in _engine._change_items([item], {}, "USD")], ["keyword text"])
+        self.assertEqual([line["field_readable"] for line in _engine._change_items([item], {}, "USD")], ["keyword text"])
 
     def test_no_bid_adjustment_reads_as_none_not_zero(self):
         item = ItemChange(resource="campaign_criterion", key="k", operation="UPDATE", fields={"bid_modifier": 0.8})
@@ -410,7 +496,7 @@ class CreateCeilingTests(unittest.TestCase):
         from google_ads_mcp.tools import _limits
 
         item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
-                          fields={"amount_micros": _limits.max_amount_micros() + 1}, name="Summer budget", temp_id=True)
+                          fields={"amount_micros": _limits.max_amount_micros("USD") + 1}, name="Summer budget", temp_id=True)
         with self.assertRaises(ValueError) as ctx:
             self._prepare(item)
         self.assertIn("Summer budget", str(ctx.exception))
@@ -420,11 +506,36 @@ class CreateCeilingTests(unittest.TestCase):
         from google_ads_mcp.tools import _limits
 
         item = ItemChange(resource="ad_group_criterion", key=f"customers/{CID}/adGroupCriteria/1~-2", operation="CREATE",
-                          fields={"keyword.text": "shoes", "cpc_bid_micros": _limits.max_cpc_bid_micros() + 1},
+                          fields={"keyword.text": "shoes", "cpc_bid_micros": _limits.max_cpc_bid_micros("USD") + 1},
                           name="keyword 'shoes'")
         with self.assertRaises(ValueError) as ctx:
             self._prepare(item)
         self.assertIn("keyword 'shoes'", str(ctx.exception))
+
+    def test_krw_budget_under_ceiling(self):
+        """Review Focus 4: an ordinary budget in a currency of small units is not a typo. 20 million won a day (about
+        14,000 dollars) was over the dollar ceiling as a number; scaled to won it passes, and the ceiling still holds."""
+        from google_ads_mcp.tools import _limits
+
+        budget = 20_000_000 * 1_000_000
+        self.assertGreater(budget, _limits.max_amount_micros("USD"))
+        item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
+                          fields={"amount_micros": budget}, name="Seoul budget", temp_id=True)
+        _engine._prepare([item], {}, "KRW", allow_large_change=False)
+        item.fields["amount_micros"] = _limits.max_amount_micros("KRW") + 1
+        with self.assertRaisesRegex(ValueError, "Seoul budget.*ceiling"):
+            _engine._prepare([item], {}, "KRW", allow_large_change=False)
+        self.assertEqual(_limits.max_cpc_bid_micros("krw"), _limits.max_cpc_bid_micros("USD") * 1000)
+
+    def test_usd_ceiling_unchanged(self):
+        from google_ads_mcp.tools import _limits
+
+        self.assertEqual((_limits.max_amount_micros("USD"), _limits.max_cpc_bid_micros("USD")),
+                         (10_000_000_000_000, 10_000_000_000))
+        _limits._factor.cache_clear()  # it warns once per currency: an earlier test may have asked already
+        with self.assertLogs("google_ads_mcp.tools._limits", "WARNING") as logged:
+            self.assertEqual(_limits.max_amount_micros("XYZ"), 10_000_000_000_000)  # unknown: the dollar value
+        self.assertIn("XYZ", logged.output[0])
 
     def test_a_create_under_the_ceiling_passes(self):
         item = ItemChange(resource="campaign_budget", key=f"customers/{CID}/campaignBudgets/-1", operation="CREATE",
@@ -670,3 +781,65 @@ class GaqlNameTests(unittest.TestCase):
         self.assertNotIn("type_", ads.queries[0])
         self.assertIn("ad_group.type", ads.queries[0])
         self.assertIn("ad_group.device.type", ads.queries[0])
+
+
+class AssetReferenceTests(unittest.TestCase):
+    """An update can name assets (an ad's images or videos), some of them made in the same request."""
+
+    def test_an_asset_reference_reads_as_its_resource_name(self):
+        read = [SimpleNamespace(asset=f"customers/{CID}/assets/5"), SimpleNamespace(asset=f"customers/{CID}/assets/6")]
+        self.assertEqual(_engine._plain(read), [f"customers/{CID}/assets/5", f"customers/{CID}/assets/6"])
+        self.assertTrue(_engine._same([{"asset": f"customers/{CID}/assets/5"}, {"asset": f"customers/{CID}/assets/6"}],
+                                      _engine._plain(read)))
+
+    def test_an_update_naming_an_asset_made_in_the_same_request_is_applied(self):
+        ad = f"customers/{CID}/ads/99"
+        temp = f"customers/{CID}/assets/-1"
+
+        class Google(FakeAds):
+            def mutate(self, request):
+                if request.get("validate_only"):
+                    return SimpleNamespace(mutate_operation_responses=[], partial_failure_error=None)
+                responses = []
+                for op in request["mutate_operations"]:
+                    (_kind, body), = op.items()
+                    if "create" in body:
+                        responses.append(SimpleNamespace(resource_name=f"customers/{CID}/assets/700"))
+                        self.state[f"customers/{CID}/assets/700"] = ("asset", {"youtube_video_asset.youtube_video_id": "abcdefghijk"})
+                    else:  # Google stores the real name of the asset made just before
+                        videos = [{"asset": v["asset"].replace(temp, f"customers/{CID}/assets/700")}
+                                  for v in body["update"]["demand_gen_video_responsive_ad"]["videos"]]
+                        self.state[ad][1]["demand_gen_video_responsive_ad.videos"] = videos
+                        responses.append(SimpleNamespace(resource_name=ad))
+                return SimpleNamespace(mutate_operation_responses=responses, partial_failure_error=None)
+
+        def items():
+            return [ItemChange(resource="asset", key=temp, operation="CREATE", temp_id=True,
+                               fields={"youtube_video_asset.youtube_video_id": "abcdefghijk"}),
+                    ItemChange(resource="ad", key=ad, operation="UPDATE",
+                               fields={"demand_gen_video_responsive_ad.videos": [{"asset": temp}]})]
+
+        ads = Google({ad: ("ad", {"demand_gen_video_responsive_ad.videos": [{"asset": f"customers/{CID}/assets/5"}]})})
+        preview = _engine.run(_client(ads), CID, items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        out = _engine.run(_client(ads), CID, items(), validate_only=False, checksum=preview["checksum"], currency="USD",
+                          atomic=True)
+        self.assertEqual([r["outcome"] for r in out["results"]], ["applied", "applied"])
+
+        # Google stored another asset than the one made in the request: the update is not applied.
+        class Keeps(Google):
+            def mutate(self, request):
+                response = super().mutate(request)
+                self.state[ad][1]["demand_gen_video_responsive_ad.videos"] = [{"asset": f"customers/{CID}/assets/5"}]
+                return response
+
+        ads = Keeps({ad: ("ad", {"demand_gen_video_responsive_ad.videos": [{"asset": f"customers/{CID}/assets/5"}]})})
+        preview = _engine.run(_client(ads), CID, items(), validate_only=True, checksum=None, currency="USD", atomic=True)
+        out = _engine.run(_client(ads), CID, items(), validate_only=False, checksum=preview["checksum"], currency="USD",
+                          atomic=True)
+        self.assertEqual([r["outcome"] for r in out["results"]], ["applied", "not_applied"])
+
+
+class GoalConfigServiceTests(unittest.TestCase):
+    def test_campaign_goal_configs_go_through_their_own_service(self):
+        self.assertEqual(_engine.OWN_SERVICE["campaign_goal_config"],
+                         ("CampaignGoalConfigService", "mutate_campaign_goal_configs"))

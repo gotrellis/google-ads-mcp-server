@@ -1,4 +1,4 @@
-"""Tool: manage_label_associations — put a label on, or take it off, a campaign, ad group, keyword or the account.
+"""Tool: manage_label_associations — put a label on, or take it off, a campaign, ad group, ad, keyword or the account.
 Inputs as Google's own Ads MCP server (``labels.py``)."""
 
 from __future__ import annotations
@@ -15,17 +15,21 @@ TYPES = {
     "CAMPAIGN": ("campaign_label", "campaignLabels", "campaign", "campaigns"),
     "AD_GROUP": ("ad_group_label", "adGroupLabels", "ad_group", "adGroups"),
     "AD_GROUP_CRITERION": ("ad_group_criterion_label", "adGroupCriterionLabels", "ad_group_criterion", "adGroupCriteria"),
+    "AD": ("ad_group_ad_label", "adGroupAdLabels", "ad_group_ad", "adGroupAds"),
     "CUSTOMER": ("customer_label", "customerLabels", None, None),
 }
 
 #: association_type -> what the label is on, in words.
-NOUNS = {"CAMPAIGN": "campaign", "AD_GROUP": "ad group", "AD_GROUP_CRITERION": "keyword"}
+NOUNS = {"CAMPAIGN": "campaign", "AD_GROUP": "ad group", "AD_GROUP_CRITERION": "keyword", "AD": "ad"}
+
+#: v26 resource -> the fields this tool changes on items that exist (tests/test_change_coverage.py).
+CHANGES: dict[str, frozenset[str]] = {}  # puts labels on items and takes them off
 
 TOOL = Tool(
     name="manage_label_associations",
     description=(
         "Labels on items, as Google's Ads MCP server: operation CREATE or REMOVE, association_type CAMPAIGN, AD_GROUP, "
-        "AD_GROUP_CRITERION (resource_id '{ad_group_id}~{criterion_id}') or CUSTOMER, resource_id, label_id; or "
+        "AD (resource_id '{ad_group_id}~{ad_id}'), AD_GROUP_CRITERION (resource_id '{ad_group_id}~{criterion_id}') or CUSTOMER, resource_id, label_id; or "
         "association_resource_name for REMOVE." + _area.PREVIEW_NOTE
     ),
     inputSchema={
@@ -46,8 +50,8 @@ TOOL = Tool(
 def _resource_id(value: Any, kind: str) -> str:
     text = str(value or "").strip()
     parts = text.split("~")
-    if not all(p.isdigit() for p in parts) or len(parts) != (2 if kind == "AD_GROUP_CRITERION" else 1):
-        raise ValueError("resource_id must be digits ('{ad_group_id}~{criterion_id}' for a keyword).")
+    if not all(p.isdigit() for p in parts) or len(parts) != (2 if kind in ("AD_GROUP_CRITERION", "AD") else 1):
+        raise ValueError("resource_id must be digits ('{ad_group_id}~{criterion_id}' for a keyword, '{ad_group_id}~{ad_id}' for an ad).")
     return text
 
 
@@ -56,7 +60,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
     operation = str(arguments.get("operation") or "").upper()
     kind = str(arguments.get("association_type") or "").upper()
     if kind not in TYPES or operation not in ("CREATE", "REMOVE"):
-        raise ValueError("operation must be CREATE or REMOVE; association_type CAMPAIGN, AD_GROUP, AD_GROUP_CRITERION or CUSTOMER.")
+        raise ValueError("operation must be CREATE or REMOVE; association_type CAMPAIGN, AD_GROUP, AD, AD_GROUP_CRITERION or CUSTOMER.")
     resource, segment, parent_field, parent_segment = TYPES[kind]
     if operation == "REMOVE" and arguments.get("association_resource_name"):
         key = _area.resource_name(arguments["association_resource_name"], cid, segment)
