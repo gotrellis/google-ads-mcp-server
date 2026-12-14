@@ -4,6 +4,8 @@ negative keywords), rename it, remove it, attach it to or detach it from campaig
 
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 from mcp.types import TextContent, Tool
@@ -52,12 +54,16 @@ TOOL = Tool(
 )
 
 
+#: A brand's id as Google gives it: a knowledge-graph id such as /g/11v9yks6t9, or digits.
+_BRAND_ID = re.compile(r"/[a-z]/[\w-]+|\d+")
+
+
 def _brands(item: dict[str, Any]) -> list[tuple[str, str]]:
     """(brand id, name) of each brand an item gives; a bare id is accepted, a name from find_brands is better."""
     out = []
     for brand in item.get("brands") or []:
         brand_id = str(brand.get("id") if isinstance(brand, dict) else brand).strip()
-        if not brand_id.isdigit():
+        if not _BRAND_ID.fullmatch(brand_id):
             raise ValueError("Each brand is {id, name} as find_brands returned it.")
         out.append((brand_id, str((brand.get("name") if isinstance(brand, dict) else "") or f"brand {brand_id}")))
     if not out:

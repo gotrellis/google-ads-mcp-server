@@ -145,7 +145,10 @@ class BrandTests(unittest.TestCase):
         class Service:
             def suggest_brands(self, request):
                 seen.update(request)
-                return _ns(brands=[_ns(entity_id="b1", display_name="Acme", primary_url="acme.com", status=_ns(name="APPROVED"))])
+                # The real v26 message, so a field name it lacks fails here as it did live.
+                from google.ads.googleads.v26.services.types.brand_suggestion_service import BrandSuggestion
+
+                return _ns(brands=[BrandSuggestion(id="b1", name="Acme", urls=["acme.com"], state="APPROVED")])
 
         out = json.loads(find_brands.call(_ns(get_service=lambda n: Service()), {"customer_id": CID, "prefix": "Ac"})[0].text)
         self.assertEqual(out["brands"], [{"id": "b1", "name": "Acme", "url": "acme.com", "state": "APPROVED"}])
@@ -154,11 +157,11 @@ class BrandTests(unittest.TestCase):
     def test_create_brand_list_with_brands(self):
         ads = FakeAds({})
         out = _call(manage_shared_negative_lists, ads, operation="CREATE",
-                    items=[{"name": "Rivals", "type": "BRAND", "brands": [{"id": "11", "name": "Acme"}, {"id": "12", "name": "Zeta"}]}])
+                    items=[{"name": "Rivals", "type": "BRAND", "brands": [{"id": "/g/11v9yks6t9", "name": "Acme"}, {"id": "12", "name": "Zeta"}]}])
         ops = _ops(ads)
         self.assertEqual(len(ads.requests), 1)
         self.assertEqual(ops[0]["create"], {"resource_name": f"customers/{CID}/sharedSets/-1", "name": "Rivals", "type": "BRANDS"})
-        self.assertEqual([o["create"] for o in ops[1:]], [{"shared_set": f"customers/{CID}/sharedSets/-1", "brand": {"entity_id": "11"}},
+        self.assertEqual([o["create"] for o in ops[1:]], [{"shared_set": f"customers/{CID}/sharedSets/-1", "brand": {"entity_id": "/g/11v9yks6t9"}},
                                                            {"shared_set": f"customers/{CID}/sharedSets/-1", "brand": {"entity_id": "12"}}])
         shown = " ".join(str(c) for c in out["change_items"])
         self.assertIn("Acme", shown)

@@ -42,6 +42,6 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         response = client.get_service("BrandSuggestionService").suggest_brands(request=request)
     except GoogleAdsException as exc:
         raise RuntimeError(google_ads_error_message(exc)) from exc
-    brands = [{"id": str(b.entity_id), "name": b.display_name, "url": b.primary_url, "state": _text(b.status)}
+    brands = [{"id": str(b.id), "name": b.name, "url": next(iter(b.urls), ""), "state": _text(b.state)}
               for b in response.brands]
     return [TextContent(type="text", text=json.dumps({"prefix": prefix, "brands": brands}))]
