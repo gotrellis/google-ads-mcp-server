@@ -128,7 +128,7 @@ TOOL = Tool(
         "custom_parameters, term_exclusions, messaging_restrictions, excluded_account_assets, main_color, accent_color, "
         "font, brand_inclusions (AI Max: the whole list of brand list ids to show for), brand_guidelines (true only, alone in its call: can't be turned off), campaign_priority, feed_label, "
         "local_products, shopping_ads_on_excluded_brands, product_feed, inventory_filter (Shopping: [{dimension, value}], "
-        "the whole filter), frequency_caps, view_through_optimization, campaign_budget_id (move onto another budget), "
+        "the whole filter), frequency_caps, view_through_optimization, campaign_budget_id (move onto another budget of the same kind, daily or total), "
         "conversion_goals (biddable on/off), custom_conversion_goal_id (null: the account's goals). Only the keys given "
         "change; money in the account's currency. A started campaign's start date can't move. A campaign on a portfolio bid "
         "strategy changes it with manage_bid_strategies, not here."

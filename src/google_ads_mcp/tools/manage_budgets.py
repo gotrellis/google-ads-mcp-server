@@ -27,7 +27,7 @@ TOOL = Tool(
         "name, delivery_method, shared: true, channel_prioritization). A budget is daily or a total for the campaign's whole run; the amount is of the kind the budget "
         "already is, and the preview says which, so read the budget first and give a total for a total budget. Or create a budget (CREATE: name, amount, budget_type DAILY|TOTAL, shared, delivery_method), or REMOVE one no campaign uses (permanent). A budget shared by several campaigns is shown "
         "with all of them: ask whether they mean all of them; to change only one campaign, create a budget (CREATE with shared false: Performance Max can't use a shared one) and move the campaign onto it "
-        "(manage_campaigns campaign_budget_id). A budget can't switch between daily and total, or become unshared." + _area.PREVIEW_NOTE
+        "(manage_campaigns campaign_budget_id). A budget can't switch between daily and total, or become unshared, and a campaign can't move onto a budget of the other kind: only a new campaign can have it. Asked for a daily amount on a total budget (or the reverse), say so and offer to change the amount it has." + _area.PREVIEW_NOTE
     ),
     inputSchema={
         "type": "object",
