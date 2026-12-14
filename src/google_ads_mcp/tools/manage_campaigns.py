@@ -95,6 +95,11 @@ BIDDING_READ = ["bidding_strategy_type", "bidding_strategy", *(path for path, _ 
                  "target_cpm.target_frequency_goal.target_count", "target_cpm.target_frequency_goal.time_unit"]
 #: Strategies that are an empty message: a switch to one sends it, a person sees ``bidding_strategy_type`` change.
 EMPTY_STRATEGIES = ("manual_cpm", "manual_cpv", "target_cpv")
+#: A strategy message with fields, sent with none set -> the field an update names instead (left empty).
+EMPTY_LEAF = {"maximize_conversions": "maximize_conversions.target_cpa_micros",
+              "maximize_conversion_value": "maximize_conversion_value.target_roas",
+              "target_spend": "target_spend.cpc_bid_ceiling_micros",
+              "manual_cpc": "manual_cpc.enhanced_cpc_enabled"}
 _SETTING_PATHS = {p for key in (*settings.CAMPAIGN_KEYS, *settings.BID_KEYS) for p in settings.SETTINGS[key].paths}
 OWN_KEYS = ("campaign_id", "status", "name", "start_date", "end_date", "campaign_budget_id", "bidding_strategy",
             "clear_existing_targets", "conversion_goals", "custom_conversion_goal_id", "brand_guidelines", "inventory_filter",
@@ -210,6 +215,10 @@ def bidding_change(item: dict[str, Any], now: dict[str, Any], channel: str) -> I
         answers.setdefault("impression_share_max_cpc", (now.get("target_impression_share.cpc_bid_ceiling_micros") or 0) / 1e6)
     # The channel's set limits a switch only: a campaign keeps a strategy Google no longer offers for new ones.
     fields, empty = settings.bidding(answers, settings.BIDDING[channel] if switch else None)
+    if len(fields) == 1 and (leaf := EMPTY_LEAF.get(next(iter(fields)))) and not next(iter(fields.values())):
+        # A strategy with nothing set: Google refuses a mask naming its message ("a field with subfields") and takes one
+        # of its fields named and left empty (proven live). A new campaign keeps the message (the launch builds it).
+        fields, empty = {leaf: None}, [leaf]
     if not switch:  # only what was asked: not the strategy's own message, not the inputs kept
         asked = {p for k in given for p in settings.SETTINGS[k].paths}
         return ItemChange(resource="campaign", key="", operation="UPDATE",

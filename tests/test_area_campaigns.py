@@ -340,7 +340,22 @@ class EveryCampaignSettingTests(unittest.TestCase):
         ads = SharedFake(_state())
         out = _change(ads, bidding_strategy="MANUAL_CPC", clear_existing_targets=True)
         self.assertEqual(_lines(out), [("Bid strategy", "Maximize conversions", "Manual CPC")])
-        self.assertEqual(_update(ads)["update_mask"], {"paths": ["manual_cpc"]})
+        # Proven live (validate_only): Google refuses a mask naming the message ("The field mask updated a field with
+        # subfields: 'manual_cpc'") and accepts one of its fields, named and left empty.
+        self.assertEqual(_update(ads)["update_mask"], {"paths": ["manual_cpc.enhanced_cpc_enabled"]})
+
+    def test_a_switch_to_a_strategy_with_no_target_names_one_of_its_fields(self):
+        """Seen live: every switch to Maximize clicks, or to Maximize conversions with no target, failed first."""
+        for strategy, path in (("TARGET_SPEND", "target_spend.cpc_bid_ceiling_micros"),
+                               ("MAXIMIZE_CONVERSION_VALUE", "maximize_conversion_value.target_roas")):
+            with self.subTest(strategy=strategy):
+                ads = SharedFake(_state())
+                out = _change(ads, bidding_strategy=strategy, clear_existing_targets=True)
+                self.assertEqual(_update(ads)["update_mask"], {"paths": [path]})
+                self.assertEqual(out["change_items"][0]["value_readable"], manage_campaigns.strategy_words(strategy))
+        ads = SharedFake(_state({"bidding_strategy_type": "TARGET_SPEND", "maximize_conversions.target_cpa_micros": 0}))
+        _change(ads, bidding_strategy="MAXIMIZE_CONVERSIONS")
+        self.assertEqual(_update(ads)["update_mask"], {"paths": ["maximize_conversions.target_cpa_micros"]})
 
     def test_zero_max_cpc_limit_removes_it(self):
         ads = SharedFake(_state({"bidding_strategy_type": "TARGET_SPEND", "maximize_conversions.target_cpa_micros": 0,
