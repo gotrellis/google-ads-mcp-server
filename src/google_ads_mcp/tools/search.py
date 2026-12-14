@@ -27,6 +27,7 @@ import proto
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
+from . import _field_hints
 from ._errors import google_ads_error_message
 
 TOOL = Tool(
@@ -171,6 +172,7 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
         # Re-raise with a clean message; server.py lets it propagate so the SDK
         # marks the result isError=True (the parent relies on that to detect
         # read failures rather than silently parsing an error as zero rows).
-        raise RuntimeError(google_ads_error_message(exc)) from exc
+        hint = _field_hints.search_hint(client, exc)
+        raise RuntimeError(google_ads_error_message(exc) + (f" {hint}" if hint else "")) from exc
 
     return [TextContent(type="text", text=json.dumps({"rows": rows, "row_count": len(rows)}))]

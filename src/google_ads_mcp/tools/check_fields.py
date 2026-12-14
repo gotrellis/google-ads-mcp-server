@@ -14,6 +14,7 @@ from typing import Any
 from google.ads.googleads.errors import GoogleAdsException
 from mcp.types import TextContent, Tool
 
+from . import _field_hints
 from ._errors import google_ads_error_message
 
 TOOL = Tool(
@@ -74,7 +75,12 @@ def call(client: Any, arguments: dict[str, Any]) -> list[TextContent]:
 
     resource_info = found.get(resource)
     if resource_info is None or _enum_name(resource_info.category) != "RESOURCE":
-        raise ValueError(f"Unknown resource {resource!r}. Use a FROM resource such as 'campaign' or 'ad_group'.")
+        try:
+            near = _field_hints.closest(resource, _field_hints.resources(client))
+        except Exception:  # a hint is a nicety
+            near = []
+        offer = ", ".join(f"'{name}'" for name in near) or "'campaign' or 'ad_group'"
+        raise ValueError(f"Unknown resource {resource!r}. Closest real resources: {offer}.")
     selectable_with = set(resource_info.selectable_with)
     if not fields:
         payload: dict[str, Any] = {"resource": resource, "selectable_with": sorted(selectable_with)}
