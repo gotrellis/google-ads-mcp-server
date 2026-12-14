@@ -761,9 +761,19 @@ def _same(asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     return str(asked) == str(read)
 
 
+#: Fields Google keeps as a set: it reads them back in its own order (a list's conversion actions, its pages).
+UNORDERED = ("basic_user_list.actions", "inclusive_operands", "exclusive_operands")
+
+
+def _set_key(value: Any) -> str:
+    return json.dumps(_message(_comparable(value)), sort_keys=True, default=str)
+
+
 def _same_field(path: str, asked: Any, read: Any, tolerance: float = 0.0) -> bool:
     """``_same`` for one field. Google never starts a campaign in the past: a start asked for earlier today (midnight)
     begins when it is created, so a start read back later the same day is the start that was asked for."""
+    if path.endswith(UNORDERED) and isinstance(asked, list) and isinstance(read, list):
+        return sorted(map(_set_key, asked)) == sorted(map(_set_key, read))
     # Google moves a past-visitors request on to FINISHED once it has added them.
     if path.endswith("prepopulation_status") and asked == "REQUESTED":
         return read in ("REQUESTED", "FINISHED")

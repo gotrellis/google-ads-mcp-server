@@ -599,3 +599,14 @@ class RuleReadBackTests(unittest.TestCase):
         stored = UserList(rule_based_user_list={"flexible_rule_user_list": {"inclusive_operands": [as_stored]}})
         read = _engine._get(stored, "rule_based_user_list.flexible_rule_user_list.inclusive_operands")
         self.assertTrue(_engine._same_field(manage_audiences.RULES + "inclusive_operands", [asked], read))
+
+
+class UnorderedReadBackTests(unittest.TestCase):
+    """Live 2026-12-14: a list of people who converted read back as not applied, its actions in Google's order."""
+
+    def test_conversion_actions_in_another_order_read_as_asked(self):
+        from google_ads_mcp.tools import _engine
+
+        a, b = {"conversion_action": f"customers/{CID}/conversionActions/1"}, {"conversion_action": f"customers/{CID}/conversionActions/2"}
+        self.assertTrue(_engine._same_field("basic_user_list.actions", [a, b], [b, a]))
+        self.assertFalse(_engine._same_field("basic_user_list.actions", [a, b], [a]))
