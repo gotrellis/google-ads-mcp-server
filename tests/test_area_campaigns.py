@@ -135,6 +135,20 @@ class EveryCampaignSettingTests(unittest.TestCase):
         _change(ads, bidding_strategy="TARGET_CPA", target_cpa=50)
         self.assertEqual(_update(ads)["update"]["maximize_conversions"], {"target_cpa_micros": 50_000_000})
 
+    def test_a_demand_gen_campaign_refuses_a_frequency_cap_in_words(self):
+        """Proven live (validate_only): Google refuses a Demand Gen frequency cap at every level with only "The
+        operation is not allowed for the given context"."""
+        ads = SharedFake(_state({"advertising_channel_type": "DEMAND_GEN"}))
+        with self.assertRaisesRegex(ValueError, "Demand Gen"):
+            _change(ads, frequency_caps=[{"cap": 3, "time_unit": "WEEK"}])
+        self.assertEqual(ads.requests, [])
+
+    def test_a_demand_gen_campaigns_asset_automation_points_to_its_ads(self):
+        ads = SharedFake(_state({"advertising_channel_type": "DEMAND_GEN"}))
+        with self.assertRaisesRegex(ValueError, "manage_ads"):
+            _change(ads, image_enhancement="OPTED_IN")
+        self.assertEqual(ads.requests, [])
+
     def test_ratio_target_roas_refused(self):
         ads = SharedFake(_state({"bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "maximize_conversions.target_cpa_micros": 0,
                                  "maximize_conversion_value.target_roas": 3.5}))

@@ -949,6 +949,9 @@ def asset_automation(a: dict[str, Any], current: Iterable[dict[str, Any]] = (),
 
 
 def _asset_automation(a: dict[str, Any], cid: str) -> Built:
+    if a.get("advertising_channel_type") == "DEMAND_GEN":  # Google refuses every campaign-level switch there
+        raise ValueError("A Demand Gen campaign's asset automation is set on each ad: manage_ads UPDATE with "
+                         f"{', '.join(AD_AUTOMATION)} (OPTED_IN or OPTED_OUT).")
     return {"asset_automation_settings": asset_automation(a, _current(a, "asset_automation_settings") or ())}, [
         "asset_automation_settings"]
 
@@ -1038,6 +1041,9 @@ CAP_EVENTS, CAP_UNITS, CAP_LEVELS = ("IMPRESSION", "VIDEO_VIEW"), ("DAY", "WEEK"
 def _frequency_caps(a: dict[str, Any], cid: str) -> Built:
     """[{cap, event_type, time_unit, level, time_length}] (level CAMPAIGN and time_length 1 by default): the whole list,
     an empty one removes every cap."""
+    if a.get("advertising_channel_type") == "DEMAND_GEN":
+        raise ValueError("Google doesn't let Qore set a frequency cap on a Demand Gen campaign: it refuses one at the "
+                         "campaign, ad group and ad level.")
     out = []
     for cap in a["frequency_caps"] or []:
         if not isinstance(cap, dict) or not str(cap.get("cap", "")).isdigit() or int(cap["cap"]) < 1:
