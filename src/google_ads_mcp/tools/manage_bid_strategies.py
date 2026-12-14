@@ -191,7 +191,7 @@ def _campaign_now(client: Any, cid: str, item: dict[str, Any]) -> tuple[str, dic
 
 #: A portfolio type -> the campaign strategy it stands for, where Google names them apart (a portfolio's target CPA
 #: is Maximize conversions with a target on a campaign of its own).
-PORTFOLIO_AS = {"TARGET_CPA": "MAXIMIZE_CONVERSIONS", "TARGET_ROAS": "MAXIMIZE_CONVERSION_VALUE"}
+PORTFOLIO_AS = settings.STANDS_FOR
 
 
 def _attach(client: Any, cid: str, item: dict[str, Any]) -> ItemChange:

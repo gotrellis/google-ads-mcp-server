@@ -195,6 +195,8 @@ def bidding_change(item: dict[str, Any], now: dict[str, Any], channel: str) -> I
                          "off it (DETACH) and then change its own strategy here.")
     kind = str(now.get("bidding_strategy_type") or "")
     strategy = str(item.get("bidding_strategy") or kind).upper()
+    if strategy != kind and strategy not in settings.BIDDING[channel] and settings.STANDS_FOR.get(strategy) in settings.BIDDING[channel]:
+        strategy = settings.STANDS_FOR[strategy]  # the same target, where this type keeps it
     switch = strategy != kind
     given = [k for k in settings.BID_KEYS if item.get(k) is not None]
     for key in given:

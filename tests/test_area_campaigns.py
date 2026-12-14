@@ -122,6 +122,19 @@ class EveryCampaignSettingTests(unittest.TestCase):
         self.assertIn(("Bid strategy", "Manual CPC", "Target ROAS"), _lines(out))
         self.assertEqual(_update(ads)["update"]["target_roas"], {"target_roas": 4.0})
 
+    def test_target_roas_on_search_is_maximize_conversion_value_with_a_target(self):
+        """Seen live: Q told the person a Search campaign can't use target ROAS. Google holds it as Maximize conversion
+        value with a target there, as a portfolio's target ROAS already is."""
+        ads = SharedFake(_state({"bidding_strategy_type": "MAXIMIZE_CONVERSIONS", "maximize_conversions.target_cpa_micros": 0}))
+        out = _change(ads, bidding_strategy="TARGET_ROAS", target_roas=300)
+        self.assertEqual(_update(ads)["update"]["maximize_conversion_value"], {"target_roas": 3.0})
+        self.assertIn(("Bid strategy", "Maximize conversions", "Maximize conversion value"), _lines(out))
+
+    def test_target_cpa_on_search_is_maximize_conversions_with_a_target(self):
+        ads = SharedFake(_state({"bidding_strategy_type": "TARGET_SPEND", "maximize_conversions.target_cpa_micros": 0}))
+        _change(ads, bidding_strategy="TARGET_CPA", target_cpa=50)
+        self.assertEqual(_update(ads)["update"]["maximize_conversions"], {"target_cpa_micros": 50_000_000})
+
     def test_ratio_target_roas_refused(self):
         ads = SharedFake(_state({"bidding_strategy_type": "MAXIMIZE_CONVERSION_VALUE", "maximize_conversions.target_cpa_micros": 0,
                                  "maximize_conversion_value.target_roas": 3.5}))

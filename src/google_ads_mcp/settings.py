@@ -83,6 +83,9 @@ BIDDING: dict[str, frozenset[str]] = {
     "DISPLAY": frozenset({"MANUAL_CPC", "TARGET_SPEND", "MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE", "MANUAL_CPM"}),
     "VIDEO": frozenset({"MANUAL_CPV", "TARGET_CPV", "MANUAL_CPM", "TARGET_CPM", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"}),
 }
+#: A target strategy -> what Google holds it as where the target sits on the smart strategy instead (a Search
+#: campaign's target ROAS is Maximize conversion value with a target; a portfolio's target CPA, Maximize conversions).
+STANDS_FOR = {"TARGET_CPA": "MAXIMIZE_CONVERSIONS", "TARGET_ROAS": "MAXIMIZE_CONVERSION_VALUE"}
 #: The answers each bid strategy takes beside ``bidding_strategy``. CPM and CPV amounts are set per ad group.
 TAKES: dict[str, tuple[str, ...]] = {
     "MANUAL_CPC": ("enhanced_cpc",),
