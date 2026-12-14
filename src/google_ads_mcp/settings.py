@@ -152,7 +152,10 @@ def micros(amount: Any, what: str = "amount") -> int:
 def digits(value: Any, what: str) -> str:
     text = str(value or "").replace("-", "").strip()
     if not text.isdigit():
-        raise ValueError(f"{what} must be digits.")
+        # A resource path ('customers/1/adGroupCriteria/2~3'): name the number to send, never take it silently.
+        last = re.findall(r"\d+", text.rsplit("/", 1)[-1].rsplit("~", 1)[-1]) if "/" in text or "~" in text else []
+        hint = f": give {last[-1]}, the last number of {value!r}, not the path" if last else ""
+        raise ValueError(f"{what} must be digits{hint}.")
     return text
 
 
