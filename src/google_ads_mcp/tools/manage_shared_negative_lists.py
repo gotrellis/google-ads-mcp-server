@@ -29,7 +29,8 @@ TOOL = Tool(
         "ACCOUNT_KEYWORD is the account's own negative list (one per account; add keywords with manage_negative_keywords "
         "level ACCOUNT). CREATE type BRAND with brands [{id, name}] from find_brands makes a brand list; ADD_BRANDS / "
         "REMOVE_BRANDS: items [{shared_set_id, brands}] change one. RENAME: items [{shared_set_id, name}]. REMOVE: items "
-        "[{shared_set_id}], permanent. ATTACH / DETACH: items [{shared_set_id, campaign_id}] links or unlinks a list and a "
+        "[{shared_set_id}], permanent. A brand list is excluded from a campaign with manage_targeting (kind BRAND_LIST, "
+        "brand_list_id), never ATTACH. ATTACH / DETACH: items [{shared_set_id, campaign_id}] links or unlinks a list and a "
         "campaign; leave campaign_id out to attach the account's negative list or a placement list to the whole account. "
         "Add keywords or placements to a list with manage_negative_keywords level SHARED_SET." + _area.PREVIEW_NOTE
     ),

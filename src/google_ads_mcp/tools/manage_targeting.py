@@ -58,7 +58,9 @@ TOOL = Tool(
     name="manage_targeting",
     description=(
         "Campaign (or ad group) targeting. items: [{campaign_id, ad_group_id?, kind, action, ...}]. Kinds and what they "
-        "take: LOCATION (location_id from find_locations), LANGUAGE (language name or code); on an ad group only in a "
+        "take: LOCATION (location_id from find_locations), LANGUAGE (language name or code; on a Search campaign Google "
+        "still takes one but no longer narrows who sees the ads by it: the ads match on their own language, so say so); "
+        "on an ad group only in a "
         "Demand Gen campaign with per-ad-group targeting. AD_SCHEDULE (day MONDAY..SUNDAY, start_hour, end_hour 0-24, "
         "start_minute/end_minute 0, 15, 30 or 45). DEVICE (device MOBILE/DESKTOP/TABLET/CONNECTED_TV; SET_ADJUSTMENT "
         "only, 0 excludes the device). AUDIENCE (audience_id = a user list, or custom_audience_id = a custom segment "
