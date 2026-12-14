@@ -168,6 +168,21 @@ class GoogleRefusalsNameTheFixTests(unittest.TestCase):
         message = _errors.google_ads_error_message(NS(failure=GoogleAdsFailure(errors=[error]), request_id=None))
         self.assertIn("This account can only change channel prioritization in the Google Ads console.", message)
 
+    def test_an_error_newer_than_the_api_version_names_the_field_it_hit(self):
+        from google.ads.googleads.v26.errors.types.errors import (
+            ErrorCode, ErrorLocation, GoogleAdsError, GoogleAdsFailure)
+        from google.ads.googleads.v26.errors.types.request_error import RequestErrorEnum
+
+        path = [ErrorLocation.FieldPathElement(field_name="operations", index=0),
+                ErrorLocation.FieldPathElement(field_name="update"),
+                ErrorLocation.FieldPathElement(field_name="bidding_strategy")]
+        error = GoogleAdsError(message="The error code is not in this version.",
+                               error_code=ErrorCode(request_error=RequestErrorEnum.RequestError.UNKNOWN),
+                               location=ErrorLocation(field_path_elements=path))
+        message = _errors.google_ads_error_message(NS(failure=GoogleAdsFailure(errors=[error]), request_id=None))
+        self.assertIn("bidding_strategy", message)
+        self.assertIn("newer", message)
+
     def test_an_unknown_refusal_is_left_as_google_wrote_it(self):
         message = _errors.google_ads_error_message(NS(failure=NS(errors=[NS(message="Too low.")]), request_id=None))
         self.assertEqual(message, "Google Ads API error: Too low.")
