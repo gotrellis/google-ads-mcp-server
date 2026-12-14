@@ -77,6 +77,7 @@ FIELD_WORDS = {
     "post_submit_description": "description after sending", "post_submit_call_to_action_type": "button after sending",
     "desired_intent": "lead quality", "background_image_asset": "background image", "text_asset.text": "business name",
     "page_url": "page", "synthetic_content_info.advertiser_attestation.status": "made with AI",
+    "synthetic_content_info.advertiser_attestation.source": "",
     "structured_snippet_asset.header": "header", "type_": "",
 }
 #: Google's words for the choices on an asset, as a person reads them.
@@ -272,8 +273,7 @@ def _update(client: Any, cid: str, item: dict[str, Any], kind: str, currency: st
     if kind in (*MEDIA_KINDS, "BUSINESS_NAME"):
         if kind == "BUSINESS_NAME" or any(item.get(k) for k in MEDIA_CONTENT) or not {"name", "ai_generated"} & set(item):
             raise ValueError(f"Google doesn't change a {word} once it is made; {REPLACE}.")
-        if item.get("ai_generated") is not None:
-            fields["synthetic_content_info.advertiser_attestation.status"] = "IS_SYNTHETIC" if item["ai_generated"] else "NOT_SYNTHETIC"
+        fields.update(_attested(item))
     elif kind == "PAGE_FEED":
         fields = settings.page_feed(item, partial=True)
     elif kind in LINKED:
@@ -398,6 +398,14 @@ def _place(kind: str, level: str, item: dict[str, Any], cid: str, reads: _Reads)
     return "SEARCH"
 
 
+def _attested(item: dict[str, Any]) -> dict[str, str]:
+    """The advertiser's made-with-AI answer; Google refuses a status without its source ("The field's value is invalid")."""
+    if item.get("ai_generated") is None:
+        return {}
+    return {"synthetic_content_info.advertiser_attestation.status": "IS_SYNTHETIC" if item["ai_generated"] else "NOT_SYNTHETIC",
+            "synthetic_content_info.advertiser_attestation.source": "ADVERTISER_ATTESTED"}
+
+
 def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: str, level: str, reads: _Reads):
     """(new asset or None, link change or None, name parts, the card's media entry) for one image, logo or video."""
     new = None
@@ -423,9 +431,14 @@ def _media_item(cid: str, item: dict[str, Any], index: int, kind: str, action: s
                 fields = {}
             else:
                 reads.seen[digest] = asset
+        if fields:
+            fields.update(_attested(item))
         new = None if not fields else ItemChange(resource="asset", key=asset, operation="CREATE", fields=fields, temp_id=True, entity=kind.title(),
                          name=f'{kind.title()} "{name}"', write_only=["image_asset.data"],
-                         labels={"image_asset.data": "", "name": "name", "youtube_video_asset.youtube_video_id": "YouTube video"})
+                         labels={"image_asset.data": "", "name": "name", "youtube_video_asset.youtube_video_id": "YouTube video",
+                                 "synthetic_content_info.advertiser_attestation.status": "made with AI",
+                                 "synthetic_content_info.advertiser_attestation.source": ""},
+                         shown_as=dict(CHOICE_WORDS))
         label: str | tuple[str, str] = f'{kind.title()} "{name}"'
     else:
         asset = f"customers/{cid}/assets/{_area.digits(item.get('asset_id'), 'asset_id')}"

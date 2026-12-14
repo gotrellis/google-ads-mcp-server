@@ -117,8 +117,9 @@ class AssetEditTests(unittest.TestCase):
         out = _call(manage_assets, ads, items=[{"kind": "IMAGE", "action": "UPDATE", "level": "ACCOUNT", "asset_id": "77",
                                                 "name": "Hero", "ai_generated": True}])
         self.assertEqual(_ops(ads)[0]["asset_operation"]["update"]["synthetic_content_info"],
-                         {"advertiser_attestation": {"status": "IS_SYNTHETIC"}})
+                         {"advertiser_attestation": {"status": "IS_SYNTHETIC", "source": "ADVERTISER_ATTESTED"}})
         self.assertIn(("made with AI", "Yes"), [(ln["field_readable"], ln["value_readable"]) for ln in out["change_items"]])
+        self.assertNotIn("ADVERTISER_ATTESTED", str(out["change_items"]))
 
     def test_pause_link(self):
         link = f"customers/{CID}/campaignAssets/11~77~SITELINK"
@@ -462,6 +463,17 @@ class MediaAssetTests(unittest.TestCase):
         self.assertEqual(ops[0]["asset_operation"]["create"]["image_asset"], {"data": data})
         self.assertEqual(ops[1]["campaign_asset_operation"]["create"]["field_type"], "AD_IMAGE")
         self.assertEqual(out["change_items"][0]["primary_key_readable"], 'Image "summer-hero.png" (square) on campaign "Summer Sale"')
+
+    def test_a_new_image_carries_its_made_with_ai_answer(self):
+        from tests.test_media import png
+
+        ads = FakeAds(_media_state())
+        out = _call(manage_assets, ads, items=[
+            {"kind": "IMAGE", "action": "ADD", "level": "CAMPAIGN", "campaign_id": "11",
+             "image_base64": _b64(png(1200, 1200)), "image_filename": "hero.png", "ai_generated": True}])
+        self.assertEqual(_ops(ads)[0]["asset_operation"]["create"]["synthetic_content_info"],
+                         {"advertiser_attestation": {"status": "IS_SYNTHETIC", "source": "ADVERTISER_ATTESTED"}})
+        self.assertIn(("made with AI", "Yes"), [(ln["field_readable"], ln["value_readable"]) for ln in out["change_items"]])
 
     def test_image_bytes_never_appear_in_change_items_or_the_answer(self):
         from tests.test_media import png
