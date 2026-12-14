@@ -306,11 +306,13 @@ class RemarketingListTests(unittest.TestCase):
                 "prepopulation_status": "REQUESTED",
                 "flexible_rule_user_list": {
                     "inclusive_rule_operator": "OR",
-                    "inclusive_operands": [_visits(("CONTAINS", "/shoes"), ("STARTS_WITH", "https://shop.example/boots"), days=60)],
+                    # One operand per page: Google refuses several pages in one operand ("Too many", live).
+                    "inclusive_operands": [_visits(("CONTAINS", "/shoes"), days=60),
+                                           _visits(("STARTS_WITH", "https://shop.example/boots"), days=60)],
                     "exclusive_operands": [_visits(("CONTAINS", "/thank-you"), days=60)]}}})
         lines = {line["field_readable"]: line["value_readable"] for line in out["change_items"]}
-        self.assertEqual(lines["visitors"], "Visited a page whose URL contains /shoes or whose URL starts with "
-                         "https://shop.example/boots in the last 60 days")
+        self.assertEqual(lines["visitors"], "Visited a page whose URL contains /shoes in the last 60 days or a page whose "
+                         "URL starts with https://shop.example/boots in the last 60 days")
         self.assertEqual(lines["left out"], "Not those who visited a page whose URL contains /thank-you in the last 60 days")
         self.assertNotIn("inclusive rule operator", lines)
         self.assertEqual(lines["past visitors"], "Add people who visited in the last 30 days")

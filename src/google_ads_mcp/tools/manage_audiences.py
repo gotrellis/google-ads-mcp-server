@@ -263,7 +263,9 @@ def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], wh
     fields = {}
     for path, given in (("inclusive_operands", urls), ("exclusive_operands", excluded)):
         if given is not None:
-            fields[RULES + path] = [_url_rule(given, days or kept_days, where)] if given else []
+            # One operand per page, OR between operands: Google refuses several pages in one operand ("Too many",
+            # live 2026-12-14), on a new list and on a change.
+            fields[RULES + path] = [_url_rule([entry], days or kept_days, where) for entry in given or []]
         elif days is not None and now.get(RULES + path):  # the same rules for the new number of days
             fields[RULES + path] = [{**operand, "lookback_window_days": days} for operand in now[RULES + path]]
     if urls is not None:

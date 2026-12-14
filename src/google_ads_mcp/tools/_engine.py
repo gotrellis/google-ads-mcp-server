@@ -265,7 +265,7 @@ def _page(operand: dict[str, Any]) -> str:
 
 def _visited(v: list[dict[str, Any]]) -> str:
     """Who a website visitor list takes (its inclusive operands; Qore makes one, a visit to any of its pages)."""
-    return "Visited " + "; ".join(_page(o) for o in v) if v else "no one"
+    return "Visited " + " or ".join(_page(o) for o in v) if v else "no one"
 
 
 def _left_out(v: list[dict[str, Any]]) -> str:
