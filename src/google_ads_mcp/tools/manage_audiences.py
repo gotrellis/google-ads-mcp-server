@@ -224,7 +224,9 @@ def _url_rule(entries: Any, days: int, where: str) -> dict[str, Any]:
         if re.search(r"[\s\"'()]", value):  # Google: no newlines, quotes, tabs or parentheses in a URL rule
             raise ValueError(f"{where}: a URL rule can't contain spaces, quotes or parentheses.")
         groups.append({"rule_items": [{"name": "url__", "string_rule_item": {"operator": operator, "value": value}}]})
-    return {"rule": {"rule_type": "OR_OF_ANDS", "rule_item_groups": groups}, "lookback_window_days": days}
+    # No rule_type: OR of ANDs is Google's default, which it stores as unset, so naming it made every read-back differ
+    # from the ask and a list Google created read as not applied (found live 2026-12-14).
+    return {"rule": {"rule_item_groups": groups}, "lookback_window_days": days}
 
 
 def _remarketing(client: Any, cid: str, rn: str | None, item: dict[str, Any], where: str, now: dict[str, Any]) -> dict[str, Any]:

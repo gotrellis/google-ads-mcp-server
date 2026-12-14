@@ -286,7 +286,7 @@ def _list_call(ads, **args):
 
 
 def _visits(*rules, days=30):
-    return {"rule": {"rule_type": "OR_OF_ANDS", "rule_item_groups": [
+    return {"rule": {"rule_item_groups": [
         {"rule_items": [{"name": "url__", "string_rule_item": {"operator": op, "value": value}}]} for op, value in rules]},
         "lookback_window_days": days}
 
@@ -580,3 +580,20 @@ class RegisteredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RuleReadBackTests(unittest.TestCase):
+    """Live 2026-12-14: a website list Google created read back as not applied, because the ask named OR_OF_ANDS
+    (Google's default) and Google stores the default as unset."""
+
+    def test_a_rule_as_google_stores_it_reads_as_asked(self):
+        from google.ads.googleads.v26.resources.types.user_list import UserList
+
+        from google_ads_mcp.tools import _engine
+
+        asked = manage_audiences._url_rule([{"value": "gotrellis.com/pricing"}], 30, "item 1")
+        # As Google stores it: the default rule type unset.
+        as_stored = {**asked, "rule": {k: v for k, v in asked["rule"].items() if k != "rule_type"}}
+        stored = UserList(rule_based_user_list={"flexible_rule_user_list": {"inclusive_operands": [as_stored]}})
+        read = _engine._get(stored, "rule_based_user_list.flexible_rule_user_list.inclusive_operands")
+        self.assertTrue(_engine._same_field(manage_audiences.RULES + "inclusive_operands", [asked], read))
